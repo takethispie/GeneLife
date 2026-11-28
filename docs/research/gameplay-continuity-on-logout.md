@@ -331,6 +331,13 @@ policy is server-side for everyone, so no per-player mode, no settings field, no
 | 6 | Make the hiring and job-seek exclusions **conditional** the same way | `HiringSystem.cs:42`, `JobSeekerSystem.cs:36` | "behave like other NPC": an absent genos can be hired and job-hunt; an online one must not be auto-managed behind the player's back |
 | 7 | One per-entity marker, set on disconnect and cleared on reconnect | `WorldHub.cs:199` → `MarkPlayerDisconnected`; `SimulationEngine.cs:146`, cleared at `:1190` | the query filter cannot call a dictionary, so presence has to become a component (`WithNone<Absent>`), excluded the way `Dead` is |
 | 8 | Tests per row, plus the reconnect handover | `Genelife.Domain.Tests` needs/system suites | prove: no decay offline, no starvation death offline, AI acts only for absent, online untouched, eat-once-then-quiet, reconnect resumes decay |
+| 9 | **Establish the marker at world load, not only on disconnect** | new `PlayerPresenceSystem`, registered from the engine; source of truth `SimulationEngine.cs:146` | `disconnectedPlayers` is an in-memory `ConcurrentDictionary` — never persisted, and cleared in the engine's reset paths. After a fresh start, a reset, or a world load, *no* player is marked absent, so every player-owned genos would sit in exactly the state this ruling exists to fix. Nobody is connected during load, so absent is the correct initial state; `MarkPlayerConnected` clears it on login. |
+
+**Row 9 was added at implementation review** (tech-leader, 2026-11-28). Rows 1–8 fix the *transition*
+into absence but never the *initial* state, and the failure mode is both silent and total: with rows 1–8
+alone, every player's genoses would still starve from server start until that player happened to log in
+and out at least once. It landed with the implementation as `PlayerPresenceSystem` plus a test named
+`LoadedPlayerGenosStartsAbsentAndDoesNotDecay`.
 
 Existing machinery to reuse, rather than invent: `disconnectedPlayers` (`SimulationEngine.cs:146`,
 written at `:1196-1200`, cleared at `:1190`) is already the authoritative "owner is away" signal, and
