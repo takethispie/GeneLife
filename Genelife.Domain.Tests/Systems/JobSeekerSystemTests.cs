@@ -85,4 +85,20 @@ public class JobSeekerSystemTests
         Assert.True(world.IsAlive(minor));
         Assert.Equal(18, world.Get<Alive>(adult).Age);
     }
+
+    [Fact]
+    public void Update_MakesAnAbsentPlayerAdultASeekerButNotAnOnlineOne()
+    {
+        var world = World.Create();
+        var away = world.Create(new Alive(20), new PlayerControlled("away"), new Absent(1));
+        var here = world.Create(new Alive(20), new PlayerControlled("here"));
+        var system = new JobSeekerSystem(world, 0);
+
+        system.Update();
+
+        // The offline player's genos recovers a JobSeeker like an NPC; the online
+        // player's genos is managed by the player, not the AI.
+        Assert.True(world.Has<JobSeeker>(away));
+        Assert.False(world.Has<JobSeeker>(here));
+    }
 }

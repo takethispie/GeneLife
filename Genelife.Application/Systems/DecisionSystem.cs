@@ -7,7 +7,13 @@ using Genelife.Enums;
 namespace Genelife.Application.Systems;
 
 /// <summary>
-/// Picks a need-fulfilling action for idle genoses.
+/// Picks a need-fulfilling action for idle genoses. Runs for every genos EXCEPT
+/// one that is online — a player-controlled genos whose owner is present is driven
+/// by player intents and must not be managed by the AI. An offline player's genos
+/// carries the <see cref="Absent"/> marker and is decided for exactly like an NPC,
+/// which (with its needs frozen) is what produces eat-once-then-go-quiet: it acts
+/// only below <c>CriticalThreshold</c>, the action tops the need up, and with no
+/// decay there is nothing left to decide until the owner returns.
 /// </summary>
 public class DecisionSystem : ISimulationSystem
 {
@@ -33,7 +39,7 @@ public class DecisionSystem : ISimulationSystem
         this.world = world;
         queryDescription = new QueryDescription()
             .WithAll<CurrentAction, Needs>()
-            .WithNone<PlayerControlled, Dead>();
+            .WithNone<Dead>();
         decide = (Entity entity, ref CurrentAction action, ref Needs needs) =>
             Decide(world, entity, ref action, ref needs);
     }
@@ -52,6 +58,12 @@ public class DecisionSystem : ISimulationSystem
     private static void Decide(World world, Entity entity, ref CurrentAction action, ref Needs needs)
     {
         if (action.Type != ActionType.Idle)
+            return;
+
+        // An online player's genos is driven by player intents, never by the AI.
+        // Only an ABSENT owner's genos is decided for; an NPC carries neither
+        // PlayerControlled nor Absent and is therefore never online.
+        if (GenosPresence.IsOnline(world, entity))
             return;
 
         // A work shift owns the working action; WorkScheduleSystem decides
