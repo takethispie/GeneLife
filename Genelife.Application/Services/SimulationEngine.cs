@@ -5,6 +5,7 @@ using Arch.Core;
 using Arch.Core.Extensions;
 using Genelife.Api.Appearance;
 using Genelife.Api.Consumption;
+using Genelife.Application.Causes;
 using Genelife.Api.DTOs;
 using Genelife.Api.Social;
 using Genelife.Appearance;
@@ -451,7 +452,7 @@ private readonly NetworkIdRegistry networkIds = new();
             systems.Register(new FamilyHouseholdSystem(world, economy, relationshipIndex, this.relationshipOptions, this.familyHousingPolicy, cadenceOffset: 8 * stagger));
             systems.Register(new TrustSystem(economy, trustService, cadenceOffset: 12 * stagger));
             systems.Register(new StateCareSystem(world, economy, cadenceOffset: 10 * stagger));
-            systems.Register(new RelationshipExposureSystem(world, economy, relationshipIndex, this.relationshipOptions, relationshipCache, cadenceOffset: 0));
+            systems.Register(new RelationshipExposureSystem(world, economy, relationshipIndex, this.relationshipOptions, relationshipCache, mapContext.Options, cadenceOffset: 0));
             systems.Register(new AttractionSystem(world, economy, relationshipIndex, this.relationshipOptions, relationshipCache, cadenceOffset: 3 * stagger));
             systems.Register(new PairingSystem(world, economy, relationshipService!, relationshipIndex, this.relationshipOptions, relationshipCache, cadenceOffset: 6 * stagger));
             systems.Register(new StageProgressionSystem(world, economy));
@@ -4391,6 +4392,28 @@ private readonly NetworkIdRegistry networkIds = new();
             if (!AppearanceMapper.TryDerive(world, entity, out _))
                 return null;
             return Genelife.Api.Appearance.AppearanceReadModel.Build(world, entity);
+        }
+    }
+
+    /// <summary>
+    /// The structured cause payload for one genos: facts only, phrased by the client
+    /// (GDD ch.08 §8.5(2)). Returns null when the genos does not exist.
+    /// </summary>
+    public GenosCausesStatus? BuildCauses(ulong genosNetworkId)
+    {
+        using (ReadLock())
+        {
+            if (world is null || !networkIds.TryGetEntity(new NetworkId(genosNetworkId), out var entity))
+                return null;
+            if (!world.IsAlive(entity))
+                return null;
+
+            var name = world.TryGet<GenName>(entity, out var genName) ? genName.Name : string.Empty;
+            return new GenosCausesStatus(
+                genosNetworkId,
+                name,
+                tick,
+                CauseReadModel.Build(world, entity, tick, economy?.Ledger));
         }
     }
 
