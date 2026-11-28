@@ -16,6 +16,10 @@ public sealed class WorldMap
     private readonly Dictionary<LotId, MapLot> lots = new();
     private readonly HashSet<TileCoord> reserved = new();
 
+    /// <summary>Lots in generator id order, with the contiguous id ranges each zone occupies.</summary>
+    private IReadOnlyList<MapLot> lotsById = Array.Empty<MapLot>();
+    private readonly List<(MapZone Zone, int Start, int Count)> lotZoneRanges = new();
+
     public MapOptions Options { get; private set; } = MapOptions.Default;
     public GeneratedMap? Layout { get; private set; }
     public int Version { get; private set; } = 1;
@@ -36,8 +40,58 @@ public sealed class WorldMap
         reserved.Clear();
         lots.Clear();
 
+        lotsById = layout.Lots;
+        lotZoneRanges.Clear();
+        for (var start = 0; start < lotsById.Count;)
+        {
+            var zone = lotsById[start].Zone;
+            var end = start;
+            while (end < lotsById.Count && lotsById[end].Zone == zone)
+                end++;
+            lotZoneRanges.Add((zone, start, end - start));
+            start = end;
+        }
+
         foreach (var lot in layout.Lots)
             lots[lot.Id] = lot;
+    }
+
+    /// <summary>
+    /// Lots in the historical placement order: preferred zone first, then
+    /// <see cref="MapZone.Mixed"/>, then every other zone — ties broken by
+    /// <see cref="LotId"/> ascending. The old implementation materialised and
+    /// sorted the whole lot list (<c>Where(...).OrderBy(...).ThenBy(...)</c>),
+    /// which is <c>O(lots log lots)</c> per candidate: at 32000² that is ~1.8e6
+    /// lots per placement and 57 placements took ~14 s of a world create.
+    /// <see cref="MapGenerator"/> assigns zones in id order, so a zone is a
+    /// contiguous id range and the identical order is enumerated from those ranges
+    /// in <c>O(1)</c> setup and lazily thereafter.
+    /// </summary>
+    private IEnumerable<MapLot> LotsInPlacementOrder(MapZone preferred)
+    {
+        foreach (var (zone, start, count) in lotZoneRanges)
+        {
+            if (zone != preferred)
+                continue;
+            for (var i = 0; i < count; i++)
+                yield return lotsById[start + i];
+        }
+
+        foreach (var (zone, start, count) in lotZoneRanges)
+        {
+            if (zone != MapZone.Mixed || zone == preferred)
+                continue;
+            for (var i = 0; i < count; i++)
+                yield return lotsById[start + i];
+        }
+
+        foreach (var (zone, start, count) in lotZoneRanges)
+        {
+            if (zone == preferred || zone == MapZone.Mixed)
+                continue;
+            for (var i = 0; i < count; i++)
+                yield return lotsById[start + i];
+        }
     }
 
     public void ResetGeneration(GeneratedMap layout)
@@ -100,7 +154,8 @@ public sealed class WorldMap
         TileCoord anchor,
         string district,
         out MapLot? lot,
-        out string? message)
+        out string? message,
+        MapLot? knownLot = null)
     {
         lot = null;
         message = null;
@@ -119,7 +174,12 @@ public sealed class WorldMap
         }
 
         var preferredZone = ZoneFor(kind);
-        lot = FindLot(bounds, preferredZone);
+        // A caller that already walked the lot list (TryChooseAnchor /
+        // FindAvailableLot) passes the lot it is testing: re-deriving it here
+        // would scan every lot in the world once per candidate.
+        lot = knownLot is { } known && known.Bounds.Contains(bounds)
+            ? known
+            : FindLot(bounds, preferredZone);
         if (lot is null)
         {
             message = $"No {preferredZone} lot can fit {footprint} at {anchor}.";
@@ -333,16 +393,13 @@ public sealed class WorldMap
     public MapLot? FindAvailableLot(BuildingKind kind, Footprint footprint)
     {
         var preferred = ZoneFor(kind);
-        var ordered = lots.Values
-            .Where(lot => !lot.IsReserved && lot.CanFit(footprint))
-            .OrderBy(lot => lot.Zone == preferred ? 0 : lot.Zone == MapZone.Mixed ? 1 : 2)
-            .ThenBy(lot => lot.Id.Value)
-            .ToList();
-
-        foreach (var lot in ordered)
+        foreach (var lot in LotsInPlacementOrder(preferred))
         {
+            if (lot.IsReserved || !lot.CanFit(footprint))
+                continue;
+
             var anchor = new TileCoord(lot.Bounds.MinX, lot.Bounds.MinY);
-            if (CanPlace(kind, footprint, anchor, string.Empty, out _, out _) == PlacementError.None)
+            if (CanPlace(kind, footprint, anchor, string.Empty, out _, out _, lot) == PlacementError.None)
                 return lot;
         }
 
@@ -358,13 +415,13 @@ public sealed class WorldMap
         out string? message)
     {
         var preferred = ZoneFor(kind);
-        foreach (var candidate in lots.Values
-                     .Where(item => !item.IsReserved && item.CanFit(footprint))
-                     .OrderBy(item => item.Zone == preferred ? 0 : item.Zone == MapZone.Mixed ? 1 : 2)
-                     .ThenBy(item => item.Id.Value))
+        foreach (var candidate in LotsInPlacementOrder(preferred))
         {
+            if (candidate.IsReserved || !candidate.CanFit(footprint))
+                continue;
+
             var candidateAnchor = new TileCoord(candidate.Bounds.MinX, candidate.Bounds.MinY);
-            var error = CanPlace(kind, footprint, candidateAnchor, district, out lot, out message);
+            var error = CanPlace(kind, footprint, candidateAnchor, district, out lot, out message, candidate);
             if (error == PlacementError.None)
             {
                 anchor = candidateAnchor;

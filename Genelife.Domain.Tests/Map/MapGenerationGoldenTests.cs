@@ -10,14 +10,27 @@ namespace Genelife.UnitTests.Map;
 /// — while the phase-1 rewrite itself was behaviour-preserving.
 ///
 /// <para>
-/// These digests were then re-pinned once, deliberately, by the building-sizing
+/// These digests were then re-pinned deliberately, by the building-sizing
 /// migration (<c>docs/research/building-sizing-and-world-scale.md</c>): the
 /// default <see cref="MapGenerationOptions.RoadSpacing"/> rose from 12 to 24 so a
 /// lot can contain a properly-sized footprint, and water is no longer placed
 /// inside a lot interior (a dry parcel). Both change the world on purpose, so
 /// <see cref="MapGenerator.GeneratorVersion"/> was bumped to 3 in the same change
-/// and the pins below follow it. A failure here now means the generator moved
-/// again without the version (or this pin) moving with it.
+/// and the pins below followed it.
+/// </para>
+///
+/// <para>
+/// They were re-pinned a second time when water stopped being a global sequential
+/// rejection sample and became a per-coordinate predicate
+/// (<see cref="MapGenerator"/>'s <c>WaterField</c>): the water fill was the last
+/// <c>O(world area)</c> structure in the generator and made a 32000² world take
+/// tens of minutes. <b>The scattered water tiles therefore moved, on purpose and
+/// unavoidably</b> — a global sequential sample has no closed form, so no
+/// <c>O(1)</c> predicate can reproduce it bit-for-bit. The character of the world
+/// is unchanged (scattered water, dry centre, dry lot interiors) and the
+/// water-free <see cref="Water_free_world_is_unchanged"/> digest below did not
+/// move at all, which is the evidence that only the water draw changed.
+/// <see cref="MapGenerator.GeneratorVersion"/> went to 4 in the same change.
 /// </para>
 /// </summary>
 public class MapGenerationGoldenTests
@@ -46,7 +59,7 @@ public class MapGenerationGoldenTests
             MapGenerationOptions.Default);
 
         Assert.Equal(
-            "86454ED7400118DBD35C72F6590A82F5305B0EC1E1A4582DD4322D31FA055B6B",
+            "6AA6A06B8E5D6DD8153B863CA20EC26DBBE626486D965BB50C957835EF97D3DB",
             TileDigest(map));
         Assert.Equal(100, map.Lots.Count);
         Assert.Equal(9, map.SpawnPoints.Count);
@@ -60,7 +73,7 @@ public class MapGenerationGoldenTests
             new MapGenerationOptions { RoadSpacing = 10, WaterFraction = 0.01f });
 
         Assert.Equal(
-            "F7EDCC87C14F339E387D58CE0D968F0342FB1A0F5611E0F0F6FD7F906E0777F7",
+            "F9B5A7E8667EF34B8BE362D8E0911AD862AF3F80F6E02B7CF6809FC61621CF1B",
             TileDigest(map));
         Assert.Equal(36, map.Lots.Count);
         Assert.Equal(9, map.SpawnPoints.Count);
@@ -72,7 +85,7 @@ public class MapGenerationGoldenTests
         var map = new MapGenerator().Generate(new MapOptions { Seed = 42, Width = 64, Height = 64 });
 
         Assert.Equal(
-            "7520FDFB163F0D9F9BC5CF6DE4E4E588723E211A821F96D2A3F55BD92C9DBC4D",
+            "508B252F9E112027E358A74CBC71DBA51ECE13D2B6B7B01BE8F95EE7C7A835AB",
             TileDigest(map));
         Assert.Equal(4, map.Lots.Count);
     }
@@ -106,7 +119,7 @@ public class MapGenerationGoldenTests
             MapGenerationOptions.Default);
 
         Assert.Equal(
-            "F7BC46A66631A9D2925E3499986FD0C15957691A82E8D8D6BA64C99C49336DA6",
+            "1E01F9C486DB58E5AEA992EFDDF7A70AE0FDDA65D92D6AFFC7AD72A4BEC43FE8",
             map.CanonicalSignature);
     }
 
