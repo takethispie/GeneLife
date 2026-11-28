@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core;
 
 namespace Genelife.Map;
@@ -177,6 +177,28 @@ public sealed class SpatialIndex
 
         results.Sort((a, b) => a.Item2.CompareTo(b.Item2));
         return results;
+    }
+
+    /// <summary>
+    /// Visits every entity within <paramref name="radius"/> of <paramref name="center"/>
+    /// through a caller-supplied sink, without materialising or sorting a result
+    /// list. Callers that only need the SET of neighbours (order and distance are
+    /// irrelevant) should prefer this over <see cref="GetNeighbors"/>: the sort and
+    /// the intermediate list are pure overhead for them, and at scale they dominate
+    /// the monthly relationship pass.
+    /// </summary>
+    public void CollectNeighbors(Vector2 center, float radius, Func<Entity, Vector2> getPosition, Action<Entity> sink)
+    {
+        float radiusSq = radius * radius;
+        var minCell = Cell(new Vector2(center.X - radius, center.Y - radius));
+        var maxCell = Cell(new Vector2(center.X + radius, center.Y + radius));
+
+        for (int cx = minCell.cx; cx <= maxCell.cx; cx++)
+        for (int cy = minCell.cy; cy <= maxCell.cy; cy++)
+            if (cells.TryGetValue((cx, cy), out var list))
+                foreach (var entity in list)
+                    if (Vector2.DistanceSquared(center, getPosition(entity)) <= radiusSq)
+                        sink(entity);
     }
 
     public IEnumerable<(int cx, int cy)> GetOccupiedCellsInRadius(Vector2 center, float radius)
