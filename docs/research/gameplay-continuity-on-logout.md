@@ -327,8 +327,10 @@ policy is server-side for everyone, so no per-player mode, no settings field, no
 | 2 | Exempt the needs death gate too | `NeedsDeathSystem.cs:29` — same exclusion | freezing decay alone still kills a genos that logged off at hunger 0, 200 ticks later (main-dev's point) |
 | 3 | Let an offline genos be hired | `HiringSystem.cs:42` — drop `PlayerControlled` | "behave like other NPC for anything else" |
 | 4 | Let an offline genos job-seek | `JobSeekerSystem.cs:36` — drop `PlayerControlled` | same |
-| 5 | Decide the need-action exclusion | `DecisionSystem.cs:36` | with decay frozen, need actions are only needed to *restore* a genos that logged off below threshold — see edge case 1 |
-| 6 | AI-side guard while the owner is connected | the AI side of `SimulationEngine.cs` | the intent path writes `CurrentAction` unconditionally (`:1579`, `:3053`), so the AI must skip an entity whose owner is online |
+| 5 | Make the need-action exclusion **conditional**: run for absent owners, skip for online ones | `DecisionSystem.cs:36` | gives "eat once, then freeze" for free — the threshold check (`:14`, `:81-103`) stops it once needs are topped up (see edge case 1) |
+| 6 | Make the hiring and job-seek exclusions **conditional** the same way | `HiringSystem.cs:42`, `JobSeekerSystem.cs:36` | "behave like other NPC": an absent genos can be hired and job-hunt; an online one must not be auto-managed behind the player's back |
+| 7 | One per-entity marker, set on disconnect and cleared on reconnect | `WorldHub.cs:199` → `MarkPlayerDisconnected`; `SimulationEngine.cs:146`, cleared at `:1190` | the query filter cannot call a dictionary, so presence has to become a component (`WithNone<Absent>`), excluded the way `Dead` is |
+| 8 | Tests per row, plus the reconnect handover | `Genelife.Domain.Tests` needs/system suites | prove: no decay offline, no starvation death offline, AI acts only for absent, online untouched, eat-once-then-quiet, reconnect resumes decay |
 
 Existing machinery to reuse, rather than invent: `disconnectedPlayers` (`SimulationEngine.cs:146`,
 written at `:1196-1200`, cleared at `:1190`) is already the authoritative "owner is away" signal, and
@@ -337,10 +339,28 @@ also fill the unused wire slot.
 
 ### Edge cases the ruling does not settle
 
-1. **A genos that logs off already starving.** Freezing at hunger 0 freezes a corpse-in-waiting: with
-   the death gate exempt it survives, but it returns to the player at zero. Either clamp needs to a
-   floor on disconnect, or keep `DecisionSystem` active for offline genoses so they eat *once* and
-   then freeze. This is the one real design choice left.
+1. **A genos that logs off already starving — RESOLVED: eat once, then freeze.** *(PO decision,
+   2026-11-28.)* No floor-clamping; instead `DecisionSystem` runs for **absent** genoses only. The
+   mechanism is self-terminating and needs no extra state: `DecisionSystem` acts only while a need is
+   below its threshold (`CriticalThreshold = 50f`, `DecisionSystem.cs:14`, `:81-103`), and
+   `ActionSystem` restores needs to full when the action completes (hunger is set to `100f`,
+   `ActionSystem.cs:97`). Decay is frozen for the absent genos, so once it has topped a need up it
+   never falls below the threshold again and the decision layer goes quiet on its own. "Eat once,
+   then freeze" therefore needs no special case — it is the natural result of *decay skipped + AI
+   enabled*.
+
+   The predicate is one rule for all four systems, and it is worth stating once rather than per
+   system: **AI systems run only for absent genoses; decay and the needs death gate run only for
+   present ones.**
+
+   | System | When the owner is **absent** | When the owner is **online** |
+   |---|---|---|
+   | `NeedsDecaySystem`, `NeedsDeathSystem` (needs gate) | skipped | applies |
+   | `DecisionSystem`, `HiringSystem`, `JobSeekerSystem` | applies | skipped (player intent owns the genos) |
+
+   Note the inversion: today `DecisionSystem` excludes player entities *unconditionally*, so this is
+   not "remove an exclusion" but "make the exclusion conditional on presence" — which is why a single
+   per-entity marker (`WithNone<Absent>`, excluded the way `Dead` already is) is the right seam.
 2. **Death from other causes.** "Behave like other NPC for anything else" implies ageing, elder
    decline and illness still apply. Confirm that is intended — those do not depend on `Needs`.
 3. **Reconnect mid-action.** The genos may be mid-shift or mid-travel when the player returns; the
@@ -357,10 +377,10 @@ also fill the unused wire slot.
 
 ### Effort
 
-**~1 day with tests** — six small edits across four systems, one new exclusion mechanism (a per-entity
-marker excluded the same way `Dead` is, which is main-dev's recommended seam: there is no per-entity
-skip point inside the decay query), plus a test per row above and one proving the reconnect handover
-respects GDD 04.3.
+**~1 day with tests** — one new per-entity marker component, five query filters made conditional on
+presence, one AI-side guard, and a test per row above plus one proving the reconnect handover respects
+GDD 04.3. The marker is main-dev's recommended seam: there is no per-entity skip point inside the decay
+query, so presence has to be a component.
 
 ---
 
