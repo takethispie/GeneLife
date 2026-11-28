@@ -53,10 +53,13 @@ matching passage. But three chapters settle the intent by implication, and all t
 
 - **GDD 04.1** — *"Systems run on cadences … The town's clock never stops for a player."* A frozen
   genos is a stopped clock.
-- **GDD 04.3** — *"Each genos picks, from its due needs and its obligations … the next action; an
-  in-flight need action must be allowed to complete, and no second system may overwrite a running
-  action. This ordering is an **invariant**, not a nicety: violating it silently disables need
-  restoration."* — "each genos", not "each NPC genos". The code's `WithNone<PlayerControlled>` is a
+- **GDD 04.3** — verbatim, `GDD/04-simulation-core.md:29-32`: *"Each genos picks, from its due needs
+  and its obligations (shift, school, the shop), the **next action**; an in-flight need action must be
+  allowed to complete, and no second system may overwrite a running action (work schedules defer to
+  in-flight needs). This ordering is an **invariant**, not a nicety: violating it silently disables
+  need restoration."* (main-dev could not locate this in the repo — the GDD **is** tracked: 30 files
+  under `GDD/` on `origin/develop`, and `git check-ignore` confirms it is not ignored. The phrasing
+  above is exact.) — "each genos", not "each NPC genos". The code's `WithNone<PlayerControlled>` is a
   **divergence from chapter 04**, and the GDD itself names the exact failure mode it produces:
   silently disabled need restoration.
 - **GDD 05.5** — *"Death is not the end of a playthrough — the player continues as an heir."* Death
@@ -92,6 +95,34 @@ other system picks a need action: `WorkScheduleSystem` only sets Working/Idle fo
 That is not option 1. It is option 1's clock with option 2's absence of relief: guaranteed
 starvation. Option 1 is therefore a *small diff* (lift the exclusion while the owner is offline), not
 "zero code".
+
+#### The precedence guard (main-dev's answer, verified)
+
+The guard that protects GDD 04.3 is **not** the `PlayerControlled` exclusion. Inside `DecisionSystem`
+the early return `if (action.Type != ActionType.Idle) return;` (`DecisionSystem.cs:54`) is the
+"no second system may overwrite a running action" rule, and it is independent of ownership. Lifting
+the exclusion therefore changes **who may start the next action**, not whether a running one can be
+overwritten — the invariant survives the lift. That is the single precedence point.
+
+It is asymmetric, though, and the asymmetry must be closed by hand: the **player intent path
+overwrites unconditionally**, with no Idle check
+(`SimulationEngine.cs:1579` `current = new CurrentAction(...)`, and `:3053`; the line numbers
+main-dev quoted of `1519-1524` / `2993-2996` are from `develop @ b92fbbd` and have since drifted).
+AI→player is safe because player authority wins; player→AI needs an explicit rule on the AI side
+(e.g. skip a genos whose owner is connected). No new invariant, one new guard.
+
+#### Option 1 touches three exclusions, not one
+
+"Behaves like an NPC" is defined by three separate player exclusions, all verified on develop:
+
+| System | Filter | What an offline player's genos never does today |
+|---|---|---|
+| `DecisionSystem.cs:36` | `.WithNone<PlayerControlled, Dead>` | never chooses to eat, sleep, shower, use the toilet |
+| `HiringSystem.cs:42` | `.WithNone<Employee, Dead, PlayerControlled>` | is never hired into a vacancy |
+| `JobSeekerSystem.cs:36` | `.WithNone<Employee, JobSeeker, Dead, PlayerControlled>` | never seeks a job after losing one |
+
+So "keeps decaying and can move" is one exclusion; **"exactly like an NPC" is three**. That is the
+honest cost boundary for option 1, and it is the first cost question the PO should answer.
 
 #### The decision the PO actually has to make
 
@@ -155,7 +186,11 @@ by plumbing rather than simulation.
 Estimates assume the author knows the systems (they are small, ordered `ISimulationSystem`s with
 `Cadence`); units are honest working time, not hopium.
 
-### Option 1 — ≈ half a day to a day
+### Option 1 — ≈ half a day (decay only) to ~1.5 days (literal NPC parity)
+
+Scope note: the low end lifts `DecisionSystem.cs:36` only — the offline genos feeds and washes itself.
+The high end also lifts `HiringSystem.cs:42` and `JobSeekerSystem.cs:36`, so an unemployed offline
+genos can be hired and can job-hunt. Decide which product promise is meant before costing it.
 
 1. **Know who is offline.** Cheapest correct source is the engine's existing
    `disconnectedPlayers` dictionary (`SimulationEngine.cs:146`) — it already tracks exactly the
@@ -165,9 +200,11 @@ Estimates assume the author knows the systems (they are small, ordered `ISimulat
    `WithNone<PlayerControlled, Dead>` with `WithNone<Dead>` and, inside the loop, skip an entity
    whose `PlayerControlled.PlayerId` is present (i.e. online). One query + one guard
    (`DecisionSystem.cs:36`, `:52`).
-3. **Precedence rule.** An online player's in-flight action must not be overwritten; an intent must
-   pre-empt an idle AI action. This is the same invariant as GDD 04.3 and belongs in one place, not
-   in every system.
+3. **Precedence: nothing to add on the AI side of the invariant, one guard on the player side.**
+   `DecisionSystem.cs:54` (`if (action.Type != ActionType.Idle) return;`) already prevents an AI
+   overwrite, so online play does not regress. What is missing is the reverse: the intent path writes
+   `CurrentAction` unconditionally (`SimulationEngine.cs:1579`, `:3053`), so the AI-side guard needed
+   is "skip this entity while its owner is connected".
 4. **Tests.** (a) an offline player's genos feeds itself across a simulated starvation window;
    (b) an online player's action is not overwritten by a decision; (c) the GDD 04.3 invariant holds
    for both populations. The repo already has `NeedsDeathSystem`/needs tests to extend.
