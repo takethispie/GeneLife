@@ -17,6 +17,7 @@ import { WorldHubClient, type HubLogger } from "../net/hub-connection";
 import type { HubHandlers } from "../net/events";
 import { IntentClient } from "../net/intent-client";
 import { LatencyRecorder } from "../net/latency";
+import { MapProtocolClient } from "../net/map-protocol-client";
 import { recoverSession } from "../net/recovery";
 import { TrafficMeter } from "../net/traffic";
 import {
@@ -27,7 +28,11 @@ import {
 import { Camera } from "../render/camera";
 import { DebugOverlay } from "../render/debug-overlay";
 import { PixiScene } from "../render/pixi-app";
-import { SceneRenderer, type SceneStats } from "../render/render-loop";
+import { SceneRenderer, type MapStreamView, type SceneStats } from "../render/render-loop";
+import { MapSession, type MapTransport } from "../simulation/map/map-session";
+import { computeViewport, type MapViewport } from "../simulation/map/map-viewport";
+import { createFixtureMapTransport } from "../test/fixtures/map-stream-fixture";
+import { buildViewportMap, seedFromSpec } from "../simulation/map/viewport-map";
 import { SimulationStore } from "../simulation/store";
 import { AudioCuePlayer, type AudioCue } from "../ui/audio/audio";
 import { Hud } from "../ui/hud";
@@ -109,6 +114,79 @@ export async function startClient(options: StartClientOptions): Promise<ClientRu
   const camera = new Camera({ reducedMotion: settings.prefersReducedMotion() });
   const session = new SessionController({ apiBaseUrl: config.apiBaseUrl });
   const traffic = new TrafficMeter();
+
+  // ---------------------------------------------------------------------------
+  // Streamed world (live mode): the two-tier viewport. The whole-map SignalR
+  // snapshot is unusable at 32000 tiles and is suppressed; tiles come from the
+  // HTTP chunk protocol, the whole-map view is the Tier-A cartogram, and only the
+  // chunks under the camera rect are requested. Fixture mode keeps the legacy
+  // whole-map snapshot path so the small fixture worlds are unaffected.
+  // ---------------------------------------------------------------------------
+  const mapProtocol = new MapProtocolClient({
+    baseUrl: config.apiBaseUrl,
+    token: () => session.store.token
+  });
+  let mapSession: MapSession | null = null;
+  let streamingActive = false;
+  let mapStreamSuppressed = !useFixtures;
+  let currentViewport: MapViewport | null = null;
+  let streamingWindowKey = "";
+  let streamingInFlight = false;
+
+  function getMapStream(): MapStreamView | null {
+    if (!streamingActive || mapSession === null || currentViewport === null) return null;
+    const manifest = mapSession.manifest;
+    if (manifest === null || !manifest.hasMap) return null;
+    return {
+      manifest,
+      cartogram: mapSession.cartogram,
+      cache: mapSession.cache,
+      viewportTiles: currentViewport.tiles,
+      showTiles: currentViewport.showTiles,
+      seed: seedFromSpec(manifest)
+    };
+  }
+
+  function refreshStreamingWindow(): void {
+    if (!streamingActive || mapSession === null || currentViewport === null) return;
+    store.applyViewportMap(buildViewportMap(mapSession, currentViewport));
+  }
+
+  function tickMapStream(): void {
+    if (!streamingActive || mapSession === null) return;
+    const manifest = mapSession.manifest;
+    if (manifest === null || !manifest.hasMap) return;
+    const view = computeViewport(
+      {
+        centerX: camera.center.x,
+        centerY: camera.center.y,
+        pixelsPerTile: camera.pixelsPerTile,
+        screenWidth: pixi.screenWidth,
+        screenHeight: pixi.screenHeight
+      },
+      manifest,
+      GAME_CONSTANTS.streamPrefetchChunks,
+      GAME_CONSTANTS.streamMinPixelsPerTile
+    );
+    const key = `${view.tiles.minX},${view.tiles.minY},${view.tiles.maxX},${view.tiles.maxY},${view.showTiles}`;
+    if (key === streamingWindowKey) return;
+    streamingWindowKey = key;
+    currentViewport = view;
+    refreshStreamingWindow();
+    if (!streamingInFlight) {
+      const sessionRef = mapSession;
+      streamingInFlight = true;
+      void sessionRef
+        .loadViewport(view)
+        .catch(() => undefined)
+        .finally(() => {
+          streamingInFlight = false;
+          refreshStreamingWindow();
+        });
+    }
+  }
+
+  pixi.addFrameCallback(tickMapStream);
 
   ui.patch({
     playerId,
@@ -232,7 +310,8 @@ export async function startClient(options: StartClientOptions): Promise<ClientRu
         mapId: store.map?.mapId ?? "",
         mapVersion: store.map?.version ?? 0
       });
-    }
+    },
+    getMapStream
   });
   renderer.init();
   renderer.setTickInterval(40);
@@ -363,6 +442,9 @@ export async function startClient(options: StartClientOptions): Promise<ClientRu
     },
     onMapSnapshot: (snapshot) => {
       traffic.addPayload(snapshot);
+      // A streamed world carries its tiles over the chunk protocol; a whole-map
+      // snapshot at 32000² is ~11 GB and must never be decoded. Keep the cartogram.
+      if (mapStreamSuppressed) return;
       try {
         store.applyMapSnapshot(snapshot);
       } catch (error) {
@@ -456,7 +538,15 @@ export async function startClient(options: StartClientOptions): Promise<ClientRu
       });
       notify("info", "world_reset", "The world was replaced; reloading map and world state.");
       void hub?.requestWelcome();
-      void hub?.requestMapSnapshot();
+      if (streamingActive) {
+        // Re-open the protocol: a new spec hash purges every cached chunk.
+        streamingWindowKey = "";
+        currentViewport = null;
+        store.applyViewportMap(null);
+        void startMapStream();
+      } else {
+        void hub?.requestMapSnapshot();
+      }
       void hub?.requestSnapshot(null);
     },
     onStateChange: (state) => {
@@ -694,7 +784,9 @@ export async function startClient(options: StartClientOptions): Promise<ClientRu
       bytesPerSecond: state.bytesPerSecond,
       reconnectCount: state.reconnectCount,
       renderer: state.renderer,
-      buildStamp: state.buildStamp
+      buildStamp: state.buildStamp,
+      streamShowTiles: stats?.streamShowTiles ?? false,
+      residentChunks: stats?.residentChunks ?? 0
     };
   }
 
@@ -725,6 +817,35 @@ export async function startClient(options: StartClientOptions): Promise<ClientRu
     } else if (outcome === "auth-failed") {
       notify("error", "auth_expired", "Your session expired. Sign in again.");
     }
+  }
+
+  /**
+   * Opens the streamed map protocol: fetch the manifest + overview once, set the
+   * camera's world extent from the manifest (so the whole 32000-tile world is
+   * frameable), and switch the renderer to the two-tier path. Returns false when
+   * the server has no usable map, so the caller can fall back to the whole-map
+   * snapshot path.
+   */
+  async function startMapStream(transport?: MapTransport): Promise<boolean> {
+    if (mapSession === null) mapSession = new MapSession(transport ?? mapProtocol);
+    const ok = await mapSession.open();
+    const manifest = mapSession.manifest;
+    if (!ok || manifest === null || !manifest.hasMap) return false;
+
+    streamingActive = true;
+    mapStreamSuppressed = true;
+    streamingWindowKey = "";
+    camera.setWorldExtent(
+      { minX: manifest.minX, minY: manifest.minY, maxX: manifest.maxX, maxY: manifest.maxY },
+      1
+    );
+    ui.patch({ mapId: manifest.specHash, mapVersion: 1 });
+    if (!sceneReady) {
+      sceneReady = true;
+      loading.setStep("scene", "done");
+      loading.hide();
+    }
+    return true;
   }
 
   async function ensureAuthenticated(player: string): Promise<boolean> {
@@ -764,6 +885,15 @@ export async function startClient(options: StartClientOptions): Promise<ClientRu
     try {
       await client.connect(token);
       ui.patch({ connection: client.currentState, playerId: player });
+
+      // Prefer the streamed two-tier viewport. If the server has no usable map
+      // manifest, fall back to the legacy whole-map snapshot path.
+      const streamed = await startMapStream();
+      if (!streamed) {
+        mapStreamSuppressed = false;
+        void hub?.requestMapSnapshot();
+      }
+
       void chatPanel.refresh();
       void relationshipsPanel.refresh();
       void venuePanel.refresh();
@@ -777,6 +907,7 @@ export async function startClient(options: StartClientOptions): Promise<ClientRu
 
   async function startFixtures(player: string): Promise<void> {
     loading.setStep("auth", "done", "fixture mode");
+    const streamingFixture = isStreamingFixture();
     try {
       const base = import.meta.env.BASE_URL || "/";
       const set = resolveFixtureSet();
@@ -791,15 +922,24 @@ export async function startClient(options: StartClientOptions): Promise<ClientRu
       const snapshot = validateWorldSnapshot(await snapshotResponse.json());
       const own = snapshot.genoses.find((genos) => genos.isPlayerControlled);
       store.setOwnGenos(own?.networkId ?? 0);
-      const decoded = store.applyMapSnapshot(map);
-      camera.setMap(decoded);
+
+      if (streamingFixture) {
+        // Drive the two-tier viewport from a procedural chunk-streamed world: no
+        // whole-map array is ever built, exactly as with a live server.
+        const started = await startMapStream(createFixtureMapTransport());
+        if (!started) throw new Error("Streaming fixture world could not be opened");
+      } else {
+        const decoded = store.applyMapSnapshot(map);
+        camera.setMap(decoded);
+      }
+
       store.applySnapshot(snapshot, performance.now());
       ui.patch({
         connection: "connected",
         playerId: player,
         ownGenosNetworkId: own?.networkId ?? 0,
-        mapId: map.mapId,
-        mapVersion: map.version,
+        mapId: mapSession?.manifest?.specHash ?? map.mapId,
+        mapVersion: streamingFixture ? 1 : map.version,
         tick: snapshot.tick,
         totalGenoses: snapshot.genoses.length
       });
@@ -927,6 +1067,17 @@ function isFixtureRequested(): boolean {
   if (typeof window === "undefined") return false;
   try {
     return new URL(window.location.href).searchParams.get("fixtures") === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** `?fixtures=1&streaming=1` drives the two-tier viewport from a procedural world. */
+function isStreamingFixture(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const params = new URL(window.location.href).searchParams;
+    return params.get("fixtures") === "1" && params.get("streaming") === "1";
   } catch {
     return false;
   }

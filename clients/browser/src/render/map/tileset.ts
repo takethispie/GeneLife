@@ -1,4 +1,7 @@
-import { hasFlag, inBounds, type DecodedMap } from "../../simulation/map/rle-decoder";
+import { inBounds, type DecodedMap } from "../../simulation/map/rle-decoder";
+
+/** Reads the flag bits at a world tile; missing/out-of-chunk tiles return 0. */
+export type TileFlagReader = (x: number, y: number) => number;
 
 export interface TileVisual {
   terrainColor: number;
@@ -22,21 +25,25 @@ export function hashTile(x: number, y: number, seed: number): number {
 }
 
 /** Road neighbour bitmask used to pick a straight, corner or intersection shape. */
-export function roadMask(map: DecodedMap, x: number, y: number): number {
+export function roadMaskAt(readFlags: TileFlagReader, x: number, y: number): number {
   let mask = 0;
-  if (isRoad(map, x, y - 1)) mask |= 1;
-  if (isRoad(map, x + 1, y)) mask |= 2;
-  if (isRoad(map, x, y + 1)) mask |= 4;
-  if (isRoad(map, x - 1, y)) mask |= 8;
+  if ((readFlags(x, y - 1) & 2) !== 0) mask |= 1;
+  if ((readFlags(x + 1, y) & 2) !== 0) mask |= 2;
+  if ((readFlags(x, y + 1) & 2) !== 0) mask |= 4;
+  if ((readFlags(x - 1, y) & 2) !== 0) mask |= 8;
   return mask;
 }
 
-export function tileVisual(map: DecodedMap, x: number, y: number): TileVisual {
-  const index = (y - map.minY) * map.width + (x - map.minX);
-  const bits = inBounds(map, x, y) ? (map.flags[index] ?? 0) : 0;
-  const variant = hashTile(x, y, map.seed) % LAND_VARIANTS.length;
+/**
+ * The per-tile presentation, derived from flag bits alone. Both the whole-map
+ * tier and the streamed chunk tier call this, so a tile looks identical whichever
+ * source it came from.
+ */
+export function tileVisualAt(readFlags: TileFlagReader, x: number, y: number, seed: number): TileVisual {
+  const bits = readFlags(x, y);
+  const variant = hashTile(x, y, seed) % LAND_VARIANTS.length;
 
-  if (hasFlag(bits, "Water")) {
+  if ((bits & 16) !== 0) {
     return {
       terrainColor: WATER,
       terrainAlpha: 1,
@@ -48,9 +55,9 @@ export function tileVisual(map: DecodedMap, x: number, y: number): TileVisual {
   }
 
   let terrainColor = LAND_VARIANTS[variant] ?? LAND_VARIANTS[0] ?? 0x2f5d3a;
-  if (hasFlag(bits, "Occupied")) terrainColor = OCCUPIED;
+  if ((bits & 4) !== 0) terrainColor = OCCUPIED;
 
-  if (!hasFlag(bits, "Road")) {
+  if ((bits & 2) === 0) {
     return {
       terrainColor,
       terrainAlpha: 1,
@@ -61,7 +68,7 @@ export function tileVisual(map: DecodedMap, x: number, y: number): TileVisual {
     };
   }
 
-  const mask = roadMask(map, x, y);
+  const mask = roadMaskAt(readFlags, x, y);
   const north = (mask & 1) !== 0;
   const east = (mask & 2) !== 0;
   const south = (mask & 4) !== 0;
@@ -80,6 +87,15 @@ export function tileVisual(map: DecodedMap, x: number, y: number): TileVisual {
   };
 }
 
+/** The whole-map tier's entry point: reads flags from a decoded map. */
+export function tileVisual(map: DecodedMap, x: number, y: number): TileVisual {
+  const read = (tx: number, ty: number): number => {
+    if (!inBounds(map, tx, ty)) return 0;
+    return map.flags[(ty - map.minY) * map.width + (tx - map.minX)] ?? 0;
+  };
+  return tileVisualAt(read, x, y, map.seed);
+}
+
 export function buildingColor(kind: string, seed: number): number {
   const palette: Record<string, number> = {
     house: 0x8a6a4a,
@@ -95,10 +111,4 @@ export function buildingColor(kind: string, seed: number): number {
   const base = palette[kind.toLowerCase()];
   if (base !== undefined) return base;
   return 0x666f7a - (hashTile(kind.length, seed, 17) % 0x101010);
-}
-
-function isRoad(map: DecodedMap, x: number, y: number): boolean {
-  if (!inBounds(map, x, y)) return false;
-  const bits = map.flags[(y - map.minY) * map.width + (x - map.minX)] ?? 0;
-  return (bits & 2) !== 0;
 }
