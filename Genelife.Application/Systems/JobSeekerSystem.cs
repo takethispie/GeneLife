@@ -31,9 +31,11 @@ public class JobSeekerSystem : ISimulationSystem
         this.world = world;
         this.economy = economy;
         this.cadenceInterval = cadenceInterval;
+        // PlayerControlled is NOT excluded: an offline player's genos recovers a
+        // JobSeeker like an NPC. Online players are skipped per-entity in Update.
         queryDescription = new QueryDescription()
             .WithAll<Alive>()
-            .WithNone<Employee, JobSeeker, Dead, PlayerControlled>();
+            .WithNone<Employee, JobSeeker, Dead>();
     }
 
     public string Name => "JobSeeker";
@@ -47,6 +49,11 @@ public class JobSeekerSystem : ISimulationSystem
         var eligible = new List<Entity>();
         world.Query(in queryDescription, (Entity entity, ref Alive alive) =>
         {
+            // An online player's genos is managed by player intents, not the AI;
+            // an absent one is an NPC and is served here.
+            if (GenosPresence.IsOnline(world, entity))
+                return;
+
             if (world.Has<Lifecycle>(entity))
             {
                 if (world.Get<Lifecycle>(entity).Stage == LifeStage.Work)

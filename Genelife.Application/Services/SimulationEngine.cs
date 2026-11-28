@@ -149,6 +149,13 @@ private readonly NetworkIdRegistry networkIds = new();
         new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, int> pendingPlayerCommands = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> disconnectedPlayers = new(StringComparer.Ordinal);
+
+    // Positive presence: a player is here only after MarkPlayerConnected. The
+    // Absent marker (and therefore whether a player's genos runs the AI) is DERIVED
+    // from this set by PlayerPresenceSystem, so a world load, a never-connected
+    // player and an heir attached to an away player are all absent without anyone
+    // having to remember to set a flag.
+    private readonly ConcurrentDictionary<string, byte> connectedPlayers = new(StringComparer.Ordinal);
     private const int MaxPendingPlayerCommands = 8;
     private const int MaxAuditRowsPerPlayer = 50;
     private readonly IEventConsumerProbe? eventConsumerProbe;
@@ -430,6 +437,7 @@ private readonly NetworkIdRegistry networkIds = new();
             playerCommandAudit.Clear();
             pendingPlayerCommands.Clear();
             disconnectedPlayers.Clear();
+            connectedPlayers.Clear();
             playerRelationships = new Genelife.Family.PlayerRelationshipService(
                 world,
                 economy,
@@ -467,6 +475,9 @@ private readonly NetworkIdRegistry networkIds = new();
                 mapContext.Map);
 
             systems = new SystemRegistry(samplingInterval: 5);
+            // Presence first: it derives the per-entity Absent marker from the
+            // connected-player registry, and NeedsDecay/Decision below read it.
+            systems.Register(new PlayerPresenceSystem(world, connectedPlayers));
             systems.Register(new NeedsDecaySystem(world));
             systems.Register(new PathfindingSystem(world, mapContext.Map, movementIndex, MovementOptions.PathRequestBudgetPerTick, MovementOptions.MaxPathIterationsPerTick));
             systems.Register(new MovementSystem(world, mapContext.Map, movementIndex, MovementOptions.PlayerSpeedTilesPerSecond));
@@ -602,6 +613,7 @@ private readonly NetworkIdRegistry networkIds = new();
             playerCommandAudit.Clear();
             pendingPlayerCommands.Clear();
             disconnectedPlayers.Clear();
+            connectedPlayers.Clear();
             systems = null;
             history.Clear();
             networkIds.Clear();
@@ -1241,16 +1253,30 @@ private readonly NetworkIdRegistry networkIds = new();
         }
     }
 
+    /// <summary>
+    /// Marks a player present: their genoses stop being absent (needs resume
+    /// decaying, the AI stops managing them) and their commands are accepted again.
+    /// </summary>
     public void MarkPlayerConnected(string playerId)
     {
-        if (!string.IsNullOrWhiteSpace(playerId))
-            disconnectedPlayers.TryRemove(playerId, out _);
+        if (string.IsNullOrWhiteSpace(playerId))
+            return;
+
+        connectedPlayers[playerId] = 0;
+        disconnectedPlayers.TryRemove(playerId, out _);
     }
 
+    /// <summary>
+    /// Marks a player away: their genoses become absent (needs frozen, AI-managed)
+    /// and their commands are rejected until they reconnect.
+    /// </summary>
     public void MarkPlayerDisconnected(string playerId)
     {
-        if (!string.IsNullOrWhiteSpace(playerId))
-            disconnectedPlayers[playerId] = 0;
+        if (string.IsNullOrWhiteSpace(playerId))
+            return;
+
+        disconnectedPlayers[playerId] = 0;
+        connectedPlayers.TryRemove(playerId, out _);
     }
 
     public PlayerCommandResult? GetPlayerCommandResult(Guid commandId) =>
@@ -9799,8 +9825,51 @@ private readonly NetworkIdRegistry networkIds = new();
 
             if (!state.BalanceBackfilled)
                 BackfillBalanceStock(state, tick);
+
+            // A load starts with NOBODY connected: every restored player-owned genos
+            // is absent until its owner logs in (MarkPlayerConnected, which also drops
+            // PlayerPresenceSystem's derived marker). Without this the marker would
+            // only ever appear on a disconnect, so a restart left every offline
+            // player decaying and undecided — the bug this rule fixes.
+            EstablishAbsenceForLoadedPlayers();
         }
     }
+
+    /// <summary>
+    /// Marks every player-owned genos absent at the end of a world load. Nobody is
+    /// connected during a load, so this is the correct initial state, and it is
+    /// established here rather than waiting for the first tick so the marker is
+    /// already correct before any system runs. <c>MarkPlayerConnected</c> clears it
+    /// on login (and <see cref="PlayerPresenceSystem"/> keeps it in step afterwards).
+    ///
+    /// This is the fix for the load/reset case: without it, a genos was only ever
+    /// marked on a disconnect, so a server restart left every offline player's genos
+    /// decaying and undecided — exactly the state the offline-continuity rule exists
+    /// to prevent.
+    /// </summary>
+    private void EstablishAbsenceForLoadedPlayers()
+    {
+        if (world is null)
+            return;
+
+        var owned = new List<Entity>();
+        world.Query(in PlayerOwnedQuery, (Entity entity, ref PlayerControlled _) => owned.Add(entity));
+
+        foreach (var entity in owned)
+        {
+            if (!world.IsAlive(entity) || !world.Has<PlayerControlled>(entity))
+                continue;
+
+            if (string.IsNullOrWhiteSpace(world.Get<PlayerControlled>(entity).PlayerId))
+                continue;
+
+            if (!world.Has<Absent>(entity))
+                world.Add(entity, new Absent(tick));
+        }
+    }
+
+    private static readonly QueryDescription PlayerOwnedQuery =
+        new QueryDescription().WithAll<PlayerControlled>();
 
     /// <summary>
     /// One-time migration for saves created before the 2026-11 balance pass.

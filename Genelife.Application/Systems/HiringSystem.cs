@@ -39,7 +39,9 @@ public class HiringSystem : ISimulationSystem
         this.cadenceInterval = cadenceInterval;
         jobPostingsQuery = new QueryDescription().WithAll<JobPosting>();
         openPositionsQuery = new QueryDescription().WithAll<OpenPosition>();
-        jobSeekersQuery = new QueryDescription().WithAll<JobSeeker>().WithNone<Employee, Components.Gen.Dead, Components.Gen.PlayerControlled>();
+        // PlayerControlled is NOT excluded: an offline player's genos seeks work like
+        // an NPC. Online players are skipped per-entity in CollectSeekers instead.
+        jobSeekersQuery = new QueryDescription().WithAll<JobSeeker>().WithNone<Employee, Components.Gen.Dead>();
         applicationsQuery = new QueryDescription().WithAll<JobApplication>();
     }
 
@@ -131,6 +133,11 @@ public class HiringSystem : ISimulationSystem
         var seekers = new List<(Entity Entity, JobSeeker Seeker)>();
         world.Query(in jobSeekersQuery, (Entity entity, ref JobSeeker seeker) =>
         {
+            // An online player's genos applies for work through player intents, not
+            // the AI; an absent one is an NPC and is served here.
+            if (GenosPresence.IsOnline(world, entity))
+                return;
+
             if (seeker.IsLookingForWork)
                 seekers.Add((entity, seeker));
         });
