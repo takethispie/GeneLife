@@ -19,6 +19,10 @@ export interface DebugMetrics {
   reconnectCount: number;
   renderer: string;
   buildStamp: string;
+  /** Streamed map: true when the tile tier is drawn, false when the cartogram carries the view. */
+  streamShowTiles: boolean;
+  /** Streamed map: decoded chunks currently resident in the cache. */
+  residentChunks: number;
 }
 
 const EMPTY: DebugMetrics = {
@@ -41,7 +45,9 @@ const EMPTY: DebugMetrics = {
   bytesPerSecond: 0,
   reconnectCount: 0,
   renderer: "",
-  buildStamp: "dev"
+  buildStamp: "dev",
+  streamShowTiles: false,
+  residentChunks: 0
 };
 
 /** Developer diagnostics. Never includes tokens or full player records. */
@@ -66,6 +72,7 @@ export class DebugOverlay {
       `map ${metrics.mapId || "-"} v${metrics.mapVersion}  renderer ${metrics.renderer || "-"}`,
       `camera ${metrics.cameraX.toFixed(1)},${metrics.cameraY.toFixed(1)} zoom ${metrics.zoom.toFixed(2)}`,
       `visible tiles ${metrics.visibleTiles}  buildings ${metrics.visibleBuildings}  genoses ${metrics.visibleGenoses}/${metrics.totalGenoses}`,
+      `tier ${metrics.streamShowTiles ? "tiles" : "cartogram"}  resident chunks ${metrics.residentChunks}`,
       `tick ${metrics.tick}  buffer ${metrics.bufferFrames}  interp ${metrics.interpolationDelayMs}ms`,
       `input ack p50 ${metrics.inputAckP50Ms.toFixed(0)}ms  p95 ${metrics.inputAckP95Ms.toFixed(0)}ms`,
       `rx ${(metrics.bytesPerSecond / 1024).toFixed(1)} KiB/s  reconnects ${metrics.reconnectCount}`,

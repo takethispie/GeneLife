@@ -86,8 +86,20 @@ export class SimulationStore {
     companies: 0
   };
 
+  private viewportMap: DecodedMap | null = null;
+
   get map(): DecodedMap | null {
-    return this.mapCache.current;
+    return this.viewportMap ?? this.mapCache.current;
+  }
+
+  /**
+   * Installs a viewport-scoped map window for a streamed world. It takes
+   * precedence over the whole-map cache: downstream consumers (targeting,
+   * selection, the render loop) read a moving window assembled from the resident
+   * chunks — never a whole 32000² tile array.
+   */
+  applyViewportMap(map: DecodedMap | null): void {
+    this.viewportMap = map;
   }
 
   get genoses(): ReadonlyMap<number, GenosStatus> {
@@ -255,6 +267,7 @@ export class SimulationStore {
 
   reset(): void {
     this.mapCache.clear();
+    this.viewportMap = null;
     this.genosesById = new Map();
     this.companiesById = new Map();
     this.frames = [];
