@@ -1,0 +1,247 @@
+# Gameplay continuity on logout — options, fit, complexity, implementation
+
+**Status:** research, for the PO to rule.
+**Author:** roberto · 2026-11-28
+**Scope:** design + implementation-surface analysis only. No code changes, nothing in the balance or
+performance area (standing product ruling).
+
+---
+
+## 0. The status quo, measured — and why it matters
+
+The question "what should happen when the player logs off" is not a greenfield choice. The code
+already picks an answer today, and it is the one the theme exists to avoid: **the player's genos
+decays and dies of idleness.**
+
+| System | Query filter | Consequence for an offline player's genos |
+|---|---|---|
+| `NeedsDecaySystem` | `.WithAll<Needs>().WithNone<Dead>` | **decays** — no player exclusion (`NeedsDecaySystem.cs:18`) |
+| `NeedsDeathSystem` | `.WithAll<Alive, Needs>().WithNone<Dead>` | **can die** — no player exclusion (`NeedsDeathSystem.cs:29`) |
+| `ActionSystem` | `.WithAll<CurrentAction, Needs>().WithNone<Dead>` | applies whatever action is set — for everyone (`ActionSystem.cs:19`) |
+| `DecisionSystem` | `.WithAll<CurrentAction, Needs>()**.WithNone<PlayerControlled, Dead>()**` | **never picks a need action for a player's genos** (`DecisionSystem.cs:36`) — the *only* system in the repo that excludes player entities |
+
+`DecisionSystem` is the need-fulfilling AI: it reads `Needs` + `NeedsModifier`, ranks needs by
+staleness, and sets `CurrentAction` to Eating/Sleeping/etc. Player-controlled genoses are excluded
+from it **unconditionally**, online or offline. While online that is correct — the player issues
+intents instead (GDD 05.2). While offline there is nothing left to feed the genos, so needs drain to
+zero and `NeedsDeathSystem` kills it.
+
+Disconnection today only gates **commands**, not simulation:
+`SimulationEngine.cs:1250` rejects an intent with `PlayerCommandStatus.Rejected, "disconnected"`.
+Nothing in the tick loop asks whether the owner is present.
+
+Two more measured facts that shape every option below:
+
+- **`PresenceState.Offline` exists but is never written.** `Genelife.Domain/Social/Presence.cs:3`
+  defines `{ Online, Afk, InVenue, Offline }`, and `PublicPresence` already carries
+  `State` + `LastSeenTick`. The only writes in the engine are `InVenue`/`Online`
+  (`SimulationEngine.cs:4334`). So the wire already has an offline slot; the server never fills it.
+- **There is no player settings store.** No `PlayerSettings`/`GameSettings`/preferences persistence
+  exists outside profile display prefs (`PlayerRegistry.cs:51` mentions profile preferences and life
+  bindings only). Option 3 therefore has no host today.
+
+### 0.1 What the GDD says (and this is the strongest evidence of all)
+
+The design bible is at repo root `GDD/` (12 chapters). It contains **no rule about logging off** — I
+searched all of `GDD/*.md` for log off / logout / offline / disconnect / absent / away and found no
+matching passage. But three chapters settle the intent by implication, and all three point at
+**option 1**:
+
+- **GDD 04.1** — *"Systems run on cadences … The town's clock never stops for a player."* A frozen
+  genos is a stopped clock.
+- **GDD 04.3** — *"Each genos picks, from its due needs and its obligations … the next action; an
+  in-flight need action must be allowed to complete, and no second system may overwrite a running
+  action. This ordering is an **invariant**, not a nicety: violating it silently disables need
+  restoration."* — "each genos", not "each NPC genos". The code's `WithNone<PlayerControlled>` is a
+  **divergence from chapter 04**, and the GDD itself names the exact failure mode it produces:
+  silently disabled need restoration.
+- **GDD 05.5** — *"Death is not the end of a playthrough — the player continues as an heir."* Death
+  while away is already survivable by design, which removes the sharpest objection to option 1.
+
+So: the status quo is not a design position, it is a divergence. That changes the shape of the
+recommendation — this is less "pick a feature" and more "close a gap the GDD already answers".
+
+---
+
+## 1. The three options, defined against this code
+
+### Option 1 — keep simulating it exactly like an NPC
+
+**Behaviour:** while the owner is offline, the player's genos runs the same decision→action loop as
+every other genos. It eats, sleeps, showers, works its shift, pays rent, can fall into arrears, can
+die. Nothing is paused.
+
+**Fit:** highest. It is what GDD 04.1/04.3 already say, it needs no new player-facing concept, and it
+makes the offline genos indistinguishable from the town around it — which is the pillar the game is
+built on ("the player's household lives inside a society … all simulated, all consequential",
+GDD 05.4).
+
+**The real work is not "add AI to offline players", it is conflict resolution while online.** Once
+player entities can be decided for, a player intent and an AI decision can both want
+`CurrentAction`. GDD 04.3 already gives the rule (do not overwrite a running action); the extra rule
+needed is *intents outrank decisions* when the owner is present.
+
+### Option 2 — freeze needs so idleness cannot kill
+
+**Behaviour:** the player's genos is exempt from `NeedsDecaySystem` (and, if taken to its end, from
+`NeedsDeathSystem`) while offline. It re-enters the world exactly as it left it.
+
+**Fit:** medium. It is a direct promise the player can understand ("your life waits for you"), and it
+is trivially safe for the *individual*. It contradicts GDD 04.1 and it is an **asymmetry in a shared,
+closed economy**: an offline household stops consuming (needs → no grocery trips, no utility use)
+while presumably still holding a home, a job and a wage. Two players in one market under different
+consumption rules is the fairness question that decides this option.
+
+**The design question that must be answered first:** what else freezes? If only *needs* freeze but
+rent, payroll and consumption continue, the genos stops eating while still paying — it starves in
+slow motion with money. If *everything* freezes, the setting becomes an exploit: log off to dodge
+arrears, eviction, utility bills, tax.
+
+### Option 3 — both, player-selectable in game settings
+
+**Behaviour:** the player chooses, in their settings, whether absence = "live on" or "wait for me".
+One active at a time.
+
+**Fit:** lowest, for now. It sells the choice rather than making it, which is a product question the
+PO can answer better than the code can. Mechanically it is option 1 + option 2 + a persisted setting
+that must be replicated so the client can display it and the server can honour it.
+
+**Blocking gap:** there is no settings persistence to hang it off (§0). This is net-new storage, a
+new wire field, an admin/read-model surface and a migration — the only option whose cost is dominated
+by plumbing rather than simulation.
+
+---
+
+## 2. Implementation surface, per option
+
+Estimates assume the author knows the systems (they are small, ordered `ISimulationSystem`s with
+`Cadence`); units are honest working time, not hopium.
+
+### Option 1 — ≈ half a day to a day
+
+1. **Know who is offline.** Cheapest correct source is the engine's existing
+   `disconnectedPlayers` dictionary (`SimulationEngine.cs:146`) — it already tracks exactly the
+   players whose commands are rejected. Alternative, better long-term: actually write
+   `PresenceState.Offline` (§0), which also fills the unused wire slot.
+2. **Stop excluding player entities from `DecisionSystem`.** Replace
+   `WithNone<PlayerControlled, Dead>` with `WithNone<Dead>` and, inside the loop, skip an entity
+   whose `PlayerControlled.PlayerId` is present (i.e. online). One query + one guard
+   (`DecisionSystem.cs:36`, `:52`).
+3. **Precedence rule.** An online player's in-flight action must not be overwritten; an intent must
+   pre-empt an idle AI action. This is the same invariant as GDD 04.3 and belongs in one place, not
+   in every system.
+4. **Tests.** (a) an offline player's genos feeds itself across a simulated starvation window;
+   (b) an online player's action is not overwritten by a decision; (c) the GDD 04.3 invariant holds
+   for both populations. The repo already has `NeedsDeathSystem`/needs tests to extend.
+
+**Risk:** the systems are ordered and cadenced; the only subtle failure is the in-flight-action
+invariant, which the GDD already flags as silently catastrophic if violated. Test (b) is the one that
+matters.
+
+### Option 2 — ≈ a few hours mechanically, days in policy
+
+1. **Freeze needs:** add the offline guard to `NeedsDecaySystem` (`:18`) and, if desired, to
+   `NeedsDeathSystem` (`:29`). Same offline source as option 1.
+2. **Decide what does *not* freeze.** Rent, payroll, utilities, consumption, aging, work shifts.
+   This is not a code question — every choice here is an exploit surface (log off to stop paying) or
+   an unfairness (offline player still billed for a life they are not living).
+3. **Return path.** On reconnect, the genos resumes with stale `CurrentAction`, possibly an expired
+   work shift and a household that missed bills. Needs care.
+4. **Tests:** decay stops, death cannot occur offline, and the documented non-frozen systems keep
+   applying in the chosen policy.
+
+**Risk:** the code is easy; the policy is the whole cost. Freeze "needs only" and you have a
+zero-consumption ghost household; freeze everything and you have a free holiday from the economy.
+
+### Option 3 — ≈ a week or more, dominated by plumbing
+
+1. **Everything in option 1** (the "live on" branch) **and option 2** (the "wait" branch).
+2. **Settings persistence.** New store + model + migration; no host exists (§0).
+3. **Wire.** New field on the player/profile payload so the client can render and change it;
+   contract change, shared with the Godot client, so it lands with the client side or not at all.
+4. **Admin/read model.** Whatever shows player settings must exist for support and tests.
+5. **Test matrix.** Every continuity test now runs twice (two modes) plus a mode-switch test.
+
+**Risk:** two rule sets coexisting in one market, permanently. And the setting is a *promise*: once
+shipped, players choose whether the world can touch their genos while away, which constrains every
+future absence feature (holiday wage accrual, offline penalties, hairstyle…).
+
+---
+
+## 3. Comparison
+
+| | Option 1 — live as NPC | Option 2 — freeze needs | Option 3 — both, selectable |
+|---|---|---|---|
+| GDD fit | **Native** (04.1, 04.3, 05.5) | Contradicts 04.1 | Sells a choice the GDD already made |
+| Code cost | **smallest** — offline source + one guard | small mechanically, policy-heavy | largest — persistence + wire + matrix |
+| Economy effect | none new; an offline household consumes and earns like any NPC | **new asymmetry**: stops consuming while holding home/job | both at once, player-chosen |
+| Failure mode if wrong | player returns to debt, arrears, or a dead genos (survivable via heir, GDD 05.5) | "log off to dodge the world" becomes a strategy | fairness debate, permanent |
+| Player promise | "your life continues, as it does for everyone" | "your life waits for you" | "your choice" |
+| Reversible? | yes, trivially | yes, but expectations set | **no** — a shipped setting is a contract |
+
+Consistency note: today's code delivers the *worst* cell of this table — it behaves like option 1 in
+decay and death, and like nothing in need-satisfaction, i.e. guaranteed starvation.
+
+---
+
+## 4. Recommendation
+
+**Ship option 1, and do not ship option 3 in this pass.**
+
+1. **Option 1 is not a new feature, it is closing a GDD divergence.** `DecisionSystem`'s
+   `WithNone<PlayerControlled>` is the only player exclusion in the simulation, chapter 04 says every
+   genos decides, and the chapter names the exact bug that exclusion causes. Fixing it is a small
+   diff with a clear invariant to test.
+2. **Option 2 should not be a player setting.** If the PO wants the "wait for me" promise, the honest
+   version is a **time-boxed offline grace** (e.g. needs freeze for N days, then the world resumes) —
+   a server policy, not a per-player rule, which avoids two rule sets in one market.
+3. **Option 3 only after the above has shipped and been played.** It needs a settings store that does
+   not exist, a contract change shared with the Godot client, and its cost is plumbing, not gameplay.
+
+**Cost of being wrong in each direction.** Option 1 wrong: a player returns to a genos that made poor
+choices — recoverable, and exactly what the heir rule is for. Option 2 wrong: a permanent
+"disconnect to stop playing" exploit, which is far harder to remove than to prevent. That asymmetry
+is the argument for 1 first.
+
+---
+
+## 5. Open questions (asked of the owners, answers pending)
+
+Economy — @pedro:
+1. Do the balance bands (wage share, rent burden, money supply, vacancy) depend on the number of
+   *active* genoses or are they per-capita and absorb offline players transparently?
+2. Which failure mode does the economy model prefer: absent players accruing outcomes they never saw,
+   or players able to buy safety by disconnecting?
+3. Is there an absent-tenant notion in arrears/eviction/re-letting today?
+4. Is death-while-offline covered by `EstateSettlementSystem` with no player attached?
+5. If option 3 shipped, what guard would you require before accepting two rule sets in one market?
+
+Technical — @main-dev:
+1. Confirm the four query filters in §0 and whether anything else skips player entities.
+2. Smallest correct seam to *freeze* one entity's needs, if option 2 is ever chosen.
+3. Does the snapshot already serialise offline genoses (so no contract change for option 1)?
+4. Can the pipeline kill a genos with no player attached, and how does the session reattach — to a
+   dead entity or a respawn path?
+5. Rough effort ranking and the cheap 80% for each option.
+
+---
+
+## 6. Files this analysis was read from
+
+- `GDD/04-simulation-core.md`, `GDD/05-player-and-control.md` (design intent; the GDD lives at repo
+  root `GDD/`, not under `docs/`)
+- `Genelife.Application/Systems/DecisionSystem.cs` — the player exclusion
+- `Genelife.Application/Systems/NeedsDecaySystem.cs`, `NeedsDeathSystem.cs`, `ActionSystem.cs` — the
+  unfiltered population
+- `Genelife.Application/Services/SimulationEngine.cs` — `disconnectedPlayers` (`:146`), command
+  rejection (`:1250`), presence writes (`:4334`)
+- `Genelife.Domain/Social/Presence.cs` — `PresenceState.Offline`, unused
+- `Genelife.Application/Systems/EstateSettlementSystem.cs`, `DeathProcessingSystem.cs` — offline death
+  settlement exists
+- `Genelife.Domain/Components/Gen/Needs.cs`, `NeedsModifier.cs` — needs and decay multipliers
+
+### Correction recorded
+
+An earlier answer in this session stated the repo had no Game Design Document. That was wrong: the
+GDD exists at `GDD/` (chapters `00`–`11` + `mockups/`). The error came from searching only for
+filenames containing "gdd" and only under `docs/`. The GDD is the primary source for §0.1 above.
