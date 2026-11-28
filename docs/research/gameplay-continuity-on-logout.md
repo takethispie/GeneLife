@@ -5,6 +5,11 @@
 **Scope:** design + implementation-surface analysis only. No code changes, nothing in the balance or
 performance area (standing product ruling).
 
+> **PO DECISION — 2026-11-28.** Offline player genoses take **no need decay at all**, and behave like
+> other NPCs for **everything else** until the player returns. That is option 2 (freeze) for needs
+> plus option 1 (NPC parity) for the rest — not option 3. §4's recommendation is superseded; the
+> implementation surface, edge cases and accepted consequences are in §5.1.
+
 ---
 
 ## 0. The status quo, measured — and why it matters
@@ -303,6 +308,59 @@ Technical — @main-dev:
 4. Can the pipeline kill a genos with no player attached, and how does the session reattach — to a
    dead entity or a respawn path?
 5. Rough effort ranking and the cheap 80% for each option.
+
+---
+
+## 5.1 PO decision — 2026-11-28 (supersedes §4)
+
+**Ruling, verbatim:** *"offline player's genoses should not have need decay at all and behave like
+other NPC for anything else until player comes back online."*
+
+This is a **hybrid**: option 2 for needs, option 1 for every other behaviour. It is not option 3 — the
+policy is server-side for everyone, so no per-player mode, no settings field, no contract change.
+
+### Changes required
+
+| # | Change | File | Why |
+|---|---|---|---|
+| 1 | Freeze need decay for an offline owner's genos | `NeedsDecaySystem.cs:18` — add the offline exclusion | the literal ruling |
+| 2 | Exempt the needs death gate too | `NeedsDeathSystem.cs:29` — same exclusion | freezing decay alone still kills a genos that logged off at hunger 0, 200 ticks later (main-dev's point) |
+| 3 | Let an offline genos be hired | `HiringSystem.cs:42` — drop `PlayerControlled` | "behave like other NPC for anything else" |
+| 4 | Let an offline genos job-seek | `JobSeekerSystem.cs:36` — drop `PlayerControlled` | same |
+| 5 | Decide the need-action exclusion | `DecisionSystem.cs:36` | with decay frozen, need actions are only needed to *restore* a genos that logged off below threshold — see edge case 1 |
+| 6 | AI-side guard while the owner is connected | the AI side of `SimulationEngine.cs` | the intent path writes `CurrentAction` unconditionally (`:1579`, `:3053`), so the AI must skip an entity whose owner is online |
+
+Existing machinery to reuse, rather than invent: `disconnectedPlayers` (`SimulationEngine.cs:146`,
+written at `:1196-1200`, cleared at `:1190`) is already the authoritative "owner is away" signal, and
+`PresenceState.Offline` (`Presence.cs:3`) exists and is currently never written — writing it would
+also fill the unused wire slot.
+
+### Edge cases the ruling does not settle
+
+1. **A genos that logs off already starving.** Freezing at hunger 0 freezes a corpse-in-waiting: with
+   the death gate exempt it survives, but it returns to the player at zero. Either clamp needs to a
+   floor on disconnect, or keep `DecisionSystem` active for offline genoses so they eat *once* and
+   then freeze. This is the one real design choice left.
+2. **Death from other causes.** "Behave like other NPC for anything else" implies ageing, elder
+   decline and illness still apply. Confirm that is intended — those do not depend on `Needs`.
+3. **Reconnect mid-action.** The genos may be mid-shift or mid-travel when the player returns; the
+   in-flight-action invariant (GDD 04.3) should govern the handover back to player control.
+
+### Accepted consequences (recorded, not re-litigated)
+
+- **Economy asymmetry.** A frozen household stops consuming (no grocery spend, no need-driven utility
+  load) while wages, rent and taxes continue as for any NPC. Offline players therefore *save* money
+  relative to online ones. Worth telling @pedro about as a watch item; it is not balance work and not
+  to be tuned without a separate ruling.
+- **No starvation death offline**, so death while away now comes only from ageing/illness — which is
+  the smaller, more legible set of causes.
+
+### Effort
+
+**~1 day with tests** — six small edits across four systems, one new exclusion mechanism (a per-entity
+marker excluded the same way `Dead` is, which is main-dev's recommended seam: there is no per-entity
+skip point inside the decay query), plus a test per row above and one proving the reconnect handover
+respects GDD 04.3.
 
 ---
 
