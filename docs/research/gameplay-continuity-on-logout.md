@@ -36,9 +36,13 @@ Two more measured facts that shape every option below:
   defines `{ Online, Afk, InVenue, Offline }`, and `PublicPresence` already carries
   `State` + `LastSeenTick`. The only writes in the engine are `InVenue`/`Online`
   (`SimulationEngine.cs:4334`). So the wire already has an offline slot; the server never fills it.
-- **There is no player settings store.** No `PlayerSettings`/`GameSettings`/preferences persistence
-  exists outside profile display prefs (`PlayerRegistry.cs:51` mentions profile preferences and life
-  bindings only). Option 3 therefore has no host today.
+- **A per-player settings surface exists, but it is narrow.** `PlayerProfile`
+  (`PlayerRegistry.cs:19-46`) is persisted per player (`PersistedPlayerProfile`, restored at
+  `SimulationEngine.cs:8778`) and already carries `ContinuationPolicy`
+  (`Respawn`|`Heir`|`NewGenos`|`Observer`, default `Respawn`), settable via
+  `PlayerActionService.cs:1011` and migrated in `SnapshotMigrations.cs:119-213`. Option 3 therefore
+  does **not** need net-new persistence — it adds a field to an existing persisted record.
+  *(Corrected: my first pass wrongly said there was no host.)*
 
 ### 0.1 What the GDD says (and this is the strongest evidence of all)
 
@@ -60,6 +64,40 @@ matching passage. But three chapters settle the intent by implication, and all t
 
 So: the status quo is not a design position, it is a divergence. That changes the shape of the
 recommendation — this is less "pick a feature" and more "close a gap the GDD already answers".
+
+### 0.2 Reconciliation with main-dev's recon (and the one real disagreement)
+
+main-dev read the same systems and reported "today's behaviour is already option 1". We agree on
+almost all of it; the disagreement is about the one system that decides survival, and the source
+settles it.
+
+| Claim | Verdict |
+|---|---|
+| Disconnect only marks the player; `disconnectedPlayers` is read in exactly one place (intent rejection, `SimulationEngine.cs:1250`) | **Agreed** — independently verified |
+| `NeedsDecaySystem` / `NeedsDeathSystem` decay and kill every living genos, no player branch | **Agreed** |
+| The snapshot already serialises offline genoses (`BuildGenosSnapshots`, `SimulationEngine.cs:6465`, no connection filter) | **Agreed** — so options 1 and 2 need no wire change |
+| Return path is respawn, not reattach (`PlayerEndpoints.cs:56` → `RespawnPlayerAsChild`; `ContinuationPolicy` default `Respawn`) | **Agreed** |
+| "Ticked by exactly the same systems as an NPC" | **Disagreed — and it decides the answer** |
+
+`DecisionSystem` — the system that *chooses* a need action (eat, sleep, shower, toilet) — registers
+in the live pipeline at `SimulationEngine.cs:442`, and its query is
+`.WithAll<CurrentAction, Needs>().WithNone<PlayerControlled, Dead>()` (`DecisionSystem.cs:36`). No
+other system picks a need action: `WorkScheduleSystem` only sets Working/Idle for employees, and
+`ActionSystem` merely executes whatever action is already set. So an offline player's genos:
+
+- **does** work its shift and earn wages (no player exclusion on the work path),
+- **does** decay (needs) and **does** die (200 ticks at hunger 0),
+- **never** chooses to eat, sleep, shower or use the toilet.
+
+That is not option 1. It is option 1's clock with option 2's absence of relief: guaranteed
+starvation. Option 1 is therefore a *small diff* (lift the exclusion while the owner is offline), not
+"zero code".
+
+#### The decision the PO actually has to make
+
+main-dev's question is the right one, and it is the whole theme: **may a logged-off genos die of
+starvation?** Today the answer is yes — not as a policy choice, but as a side effect of an exclusion.
+Everything else in this document is downstream of that one answer.
 
 ---
 
@@ -153,12 +191,15 @@ matters.
 **Risk:** the code is easy; the policy is the whole cost. Freeze "needs only" and you have a
 zero-consumption ghost household; freeze everything and you have a free holiday from the economy.
 
-### Option 3 — ≈ a week or more, dominated by plumbing
+### Option 3 — ≈ 1 to 1.5 days, 6–10 files
 
 1. **Everything in option 1** (the "live on" branch) **and option 2** (the "wait" branch).
-2. **Settings persistence.** New store + model + migration; no host exists (§0).
-3. **Wire.** New field on the player/profile payload so the client can render and change it;
-   contract change, shared with the Godot client, so it lands with the client side or not at all.
+2. **A field on the existing persisted profile.** New field on `PlayerProfile` + persisted DTO + a
+   migration following the existing pattern (`SnapshotMigrations.cs:119-213`), an endpoint to set it,
+   and a branch at the disconnect call site (`WorldHub.cs:199`). The host exists — corrected.
+3. **Wire — only if the mode must be visible to other clients.** If the mode is server-side
+   behaviour only, no contract change at all; if other clients must render it, it is a shared
+   contract change and lands with the Godot client or not at all.
 4. **Admin/read model.** Whatever shows player settings must exist for support and tests.
 5. **Test matrix.** Every continuity test now runs twice (two modes) plus a mode-switch test.
 
@@ -173,7 +214,7 @@ future absence feature (holiday wage accrual, offline penalties, hairstyle…).
 | | Option 1 — live as NPC | Option 2 — freeze needs | Option 3 — both, selectable |
 |---|---|---|---|
 | GDD fit | **Native** (04.1, 04.3, 05.5) | Contradicts 04.1 | Sells a choice the GDD already made |
-| Code cost | **smallest** — offline source + one guard | small mechanically, policy-heavy | largest — persistence + wire + matrix |
+| Code cost | **smallest** — offline source + one guard | small mechanically, policy-heavy | moderate — ~1–1.5 days: field + migration + endpoint |
 | Economy effect | none new; an offline household consumes and earns like any NPC | **new asymmetry**: stops consuming while holding home/job | both at once, player-chosen |
 | Failure mode if wrong | player returns to debt, arrears, or a dead genos (survivable via heir, GDD 05.5) | "log off to dodge the world" becomes a strategy | fairness debate, permanent |
 | Player promise | "your life continues, as it does for everyone" | "your life waits for you" | "your choice" |
@@ -195,8 +236,10 @@ decay and death, and like nothing in need-satisfaction, i.e. guaranteed starvati
 2. **Option 2 should not be a player setting.** If the PO wants the "wait for me" promise, the honest
    version is a **time-boxed offline grace** (e.g. needs freeze for N days, then the world resumes) —
    a server policy, not a per-player rule, which avoids two rule sets in one market.
-3. **Option 3 only after the above has shipped and been played.** It needs a settings store that does
-   not exist, a contract change shared with the Godot client, and its cost is plumbing, not gameplay.
+3. **Option 3 is cheaper than my first pass said (~1–1.5 days, not a week) but still second.** The
+   plumbing exists (`PlayerProfile` + migration pattern), so the remaining cost is bounded. What
+   argues for deferring it is no longer cost — it is that a shipped mode is a promise, and two rule
+   sets then live in one market permanently. Build it after option 1 has been played.
 
 **Cost of being wrong in each direction.** Option 1 wrong: a player returns to a genos that made poor
 choices — recoverable, and exactly what the heir rule is for. Option 2 wrong: a permanent
