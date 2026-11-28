@@ -1,4 +1,4 @@
-using Arch.Core;
+﻿using Arch.Core;
 using Genelife.Components.Gen;
 using Genelife.Components.Life;
 using Genelife.Components.Map;
@@ -13,6 +13,21 @@ namespace Genelife.Application.Systems;
 /// Monthly local exposure refresh. Builds a spatial index once, then asks the
 /// candidate generator for each adult's small local candidate set.
 /// </summary>
+/// <remarks>
+/// Two eligibility facts shape this pass, and both preserve the produced candidate
+/// set exactly:
+/// <list type="bullet">
+/// <item>a genos whose OWN half of the eligibility rules already fails (minor,
+/// too old, partnered, dependent, no traits) can never produce a candidate, so its
+/// neighbourhood is never scanned;</item>
+/// <item>a candidate that fails its OWN half of the rules is rejected for every
+/// genos, so it is dropped from every neighbourhood before any pair evaluation.</item>
+/// </list>
+/// The per-call buffers (spatial index, per-school rosters, genos list, eligible
+/// pool) are retained across calls: this runs once a month for the life of the
+/// world, and re-allocating population-sized structures each time was a standing
+/// source of gen0/1 churn and of the p99 stalls that churn produces.
+/// </remarks>
 public sealed class RelationshipExposureSystem : ISimulationSystem
 {
     private readonly World world;
@@ -23,6 +38,11 @@ public sealed class RelationshipExposureSystem : ISimulationSystem
     private readonly MapOptions mapOptions;
     private readonly CandidateGenerator generator;
     private readonly int cadenceOffset;
+
+    private SpatialIndex? spatial;
+    private readonly Dictionary<Entity, List<Entity>> studentsBySchool = new();
+    private readonly List<Entity> genoses = new();
+    private readonly Dictionary<Entity, PairingPoolEntry> eligiblePool = new();
 
     public RelationshipExposureSystem(
         World world,
@@ -53,11 +73,13 @@ public sealed class RelationshipExposureSystem : ISimulationSystem
     {
         options.Validate();
 
-        var spatial = SpatialIndex.CreateForMap(mapOptions);
+        spatial ??= SpatialIndex.CreateForMap(mapOptions);
+        spatial.Clear();
         world.Query(in new QueryDescription().WithAll<Alive, Location>().WithNone<Dead>(),
             (Entity entity, ref Alive _, ref Location location) => spatial.Add(entity, location.Position));
 
-        var studentsBySchool = new Dictionary<Entity, List<Entity>>();
+        foreach (var roster in studentsBySchool.Values)
+            roster.Clear();
         world.Query(in new QueryDescription().WithAll<Enrollment>().WithNone<Dead>(),
             (Entity entity, ref Enrollment enrollment) =>
             {
@@ -69,7 +91,7 @@ public sealed class RelationshipExposureSystem : ISimulationSystem
                 students.Add(entity);
             });
 
-        var genoses = new List<Entity>();
+        genoses.Clear();
         world.Query(in new QueryDescription().WithAll<Alive, Traits, NetworkId>().WithNone<Dead>(),
             (Entity entity, ref Alive _, ref Traits _, ref NetworkId _) => genoses.Add(entity));
         genoses.Sort((a, b) =>
@@ -78,22 +100,43 @@ public sealed class RelationshipExposureSystem : ISimulationSystem
             return byNetworkId != 0 ? byNetworkId : a.Id.CompareTo(b.Id);
         });
 
+        // The pair-independent half of the eligibility rules, projected once for
+        // the whole pass. Membership is required of BOTH sides of a pair, so this
+        // one projection answers "can this genos produce candidates" and "can this
+        // candidate ever be accepted".
+        PairingPool.Build(world, relationships, options, genoses, eligiblePool);
+
         cache.Candidates.Clear();
-        cache.Rejections.Clear();
         cache.Scored.Clear();
+        // cache.Rejections is deliberately not repopulated: nothing in the
+        // simulation or the API reads it, and retaining every rejected candidate
+        // for every eligible genos was the largest allocation in this system.
 
         foreach (var genos in genoses)
         {
             if (!world.IsAlive(genos) || relationships.HasPartner(genos))
                 continue;
 
-            var result = generator.Generate(genos, spatial, studentsBySchool, cache, tick);
+            if (!eligiblePool.ContainsKey(genos))
+            {
+                // This genos fails its own eligibility half, so the candidate set
+                // is empty no matter who is nearby: record the empty set without
+                // walking the neighbourhood.
+                cache.Candidates[genos] = new List<Entity>();
+                continue;
+            }
+
+            var result = generator.Generate(
+                genos,
+                spatial,
+                studentsBySchool,
+                cache,
+                tick,
+                eligiblePool,
+                collectRejections: false);
             cache.Candidates[genos] = result.Candidates.ToList();
-            if (result.Rejections.Count > 0)
-                cache.Rejections[genos] = result.Rejections.ToList();
         }
     }
 
-    private ulong NetworkIdOf(Entity entity) =>
-        world.Has<NetworkId>(entity) ? world.Get<NetworkId>(entity).Value : (ulong)entity.Id;
+    private ulong NetworkIdOf(Entity entity) => PairingPool.NetworkIdOf(world, entity);
 }
