@@ -6,13 +6,21 @@ a screensaver.
 
 ## Scope
 
-1. **Render genoses on the map.** The replication already delivers entities in the same batch
-   as chunks (`entity list rides the same batch` is asserted in the protocol selftest). Draw
-   them, at a density that survives 32 players' worth of entities, and gate the draw behind the
-   viewport rect the client already computes.
-2. **Selection.** Click or keyboard-select a genos; the selection survives a pan and is cleared
-   by clicking empty ground. The browser client has this (`input/building-selection.ts`) and is
-   the reference for the interaction, not for the code.
+1. **Render genoses on the map.** The replication delivers **building** entities in the same batch as
+   chunks (`entity list rides the same batch` is asserted in the protocol selftest) — but that list is
+   placed STRUCTURES, not agents. The ~5,000 genoses are simulated individuals whose positions change
+   every tick, and the chunk batch never enumerates them. Genos draw data is therefore **its own
+   resource** — `GET /api/genoses/positions`, with its own contract, cadence and failure mode —
+   deliberately kept separate from map data: the map is static and cacheable, agents move.
+   *(PO directive, 2026-11-29. This paragraph previously asserted that genoses rode the chunk batch,
+   which was false and misled a client worker into rendering buildings as if they were genoses.)*
+   Draw them at a density that survives the real agent count, and gate the draw behind the viewport
+   rect the client already computes.
+2. **Selection.** Click or keyboard-select an **agent** — a genos, not the building it stands in. The
+   selection survives a pan and is cleared by clicking empty ground. The browser client has this
+   (`input/building-selection.ts`) and is the reference for the interaction, not for the code. Note the
+   two id spaces are separate and type-scoped: a genos id and a building id are different entities even
+   when the numbers coincide.
 3. **The genos sheet.** Identity, household, home and workplace (the server already exposes
    these — card `t_15b9187e`), composition, and status. AC-5 applies: **no string in a visible
    genos sheet may originate from a server prose field.** Cause lines are structured reasons.
