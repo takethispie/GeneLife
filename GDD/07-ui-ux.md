@@ -8,7 +8,12 @@
 > explicitly *not* carried over; only its UX *decisions* (what the player can do) survive the bridge.
 >
 > **Companion artifact:** `GDD/mockups/` — nine surfaces plus a design-language sheet, as self-contained
-> HTML at a 1440×900 desktop frame. Open `GDD/mockups/index.html` for the gallery, and
+> HTML at a ~1440×900 desktop frame. That is the **mockup** frame, and it is deliberately NOT the
+> client frame contract: AC-3 requires a **1920×1080** reference and minimum (raised 2026-11-29 when the
+> PO lifted the floor to 1080p). The mockups are the design *intent*, not a pixel contract, and they are
+> drawn narrower than the client frame — so a surface that fits them fits the client frame but not the
+> converse, and they must not be used to argue that something fits. Open `GDD/mockups/index.html` for the
+> gallery, and
 > `GDD/mockups/00-design-language.html` for the token sheet. The town and interior views in them are
 > procedural *mockup* renderers; they are not the Godot client.
 
@@ -38,7 +43,7 @@ The five proposed principles are **kept**. One is added, because the prototype t
 2. **Person-first.** The default view is the player's life — needs, home, money, family — with the society as
    context. Global metrics (Gini, vacancy, tick time, population) belong to the admin/observer surfaces that
    already exist; they never appear on the play surface.
-3. **Desktop-native.** 1440×900 reference, minimum 1280×720, mouse + keyboard. Panels may dock, float or hide;
+3. **Desktop-native.** 1920×1080 reference and minimum, mouse + keyboard. Panels may dock, float or hide;
    they never reflow into a phone layout. UI scale is independent of world zoom.
 4. **Diegetic where possible.** Home, workplace, shop and school are *places you go*. If a screen could be a
    place, it is a place: the market is a shop with a queue and closing time, not a catalogue.
@@ -239,7 +244,7 @@ They belong in the desktop client's own test suite (screenshot + assertion), not
 |---|---|---|
 | AC-1 | **Fonts bundled.** The client ships its own serif (display) and mono (figures); no system-font fallback is load-bearing. | A screenshot with the fallback font disabled still renders the display serif and tabular figures; `1 284.40` and `1 188.40` occupy identical widths. |
 | AC-2 | **HUD scale independent of camera zoom.** 100 / 125 / 150 %. | At world zoom 0.5× and 2×, HUD text height is unchanged for a fixed UI scale; at 150 % no panel clips its content and the day ribbon reflows. |
-| AC-3 | **Frame contract.** 1440×900 reference, 1280×720 minimum. | At 1280×720 every surface still shows its primary decision and its primary action without scrolling; nothing overlaps the ribbon. |
+| AC-3 | **Frame contract.** 1920×1080 reference and minimum. | At 1080p every surface still shows its primary decision and its primary action without scrolling; nothing overlaps the ribbon. |
 | AC-4a | **Catalogue ⇄ rule parity (server, no client needed).** The catalogue never offers a verb `Evaluate(...)` would refuse, and never withholds one it would accept — with the **reason**, not just a boolean (the design's side of that contract is §7.2.3 and `refusal-reasons.json`). | Over an enumerated context matrix (every `PlayerActionKind` × fixture states: no money, no stock, wrong building, wrong tile, cooldown active, valid) the catalogue entry equals the `Evaluate` result **including `refusalCode`**. A boolean-only assertion would pass while the dial's refusal line and the dollhouse's “explain, don't grey out” promise stayed unmet. Lands with Phase D, before any Godot pixel. |
 | AC-4b | **Dial ⇄ catalogue parity (client).** The dial renders the catalogue faithfully. | The rendered dial set equals the response; a forced stale `asOfTick` shows the re-request state, not a guessed list. Asserted against a shape AC-4a has already frozen. |
 | AC-5 | **Cause lines contain no server prose.** | Every explanation string visible on the genos sheet is composed client-side from `(code, fact, sinceTick)`; a string arriving from the server is a test failure. |
