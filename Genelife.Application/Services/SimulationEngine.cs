@@ -36,6 +36,7 @@ using Genelife.Player;
 using Genelife.Social;
 using Genelife.Application.Systems;
 using Genelife.Values;
+using Microsoft.Extensions.Logging;
 
 namespace Genelife.Api.Services;
 
@@ -160,6 +161,7 @@ private readonly NetworkIdRegistry networkIds = new();
     private const int MaxAuditRowsPerPlayer = 50;
     private readonly IEventConsumerProbe? eventConsumerProbe;
     private readonly IWorldPersistence? worldPersistence;
+    private readonly ILogger<SimulationEngine>? logger;
     private readonly Genelife.Social.SocialGraphService socialGraph;
     private readonly Genelife.Social.VenueOptions venueOptions;
     private readonly Genelife.Api.Auth.IConnectionRegistry? connections;
@@ -173,10 +175,12 @@ private readonly NetworkIdRegistry networkIds = new();
         Genelife.Social.SocialGraphService? socialGraph = null,
         Genelife.Social.VenueOptions? venueOptions = null,
         Genelife.Api.Auth.IConnectionRegistry? connections = null,
-        Genelife.Social.SocialPrivacyRegistry? socialPrivacy = null)
+        Genelife.Social.SocialPrivacyRegistry? socialPrivacy = null,
+        ILogger<SimulationEngine>? logger = null)
     {
         this.worldPersistence = worldPersistence;
         this.eventConsumerProbe = eventConsumerProbe;
+        this.logger = logger;
         this.commandQueue = commandQueue;
         this.socialGraph = socialGraph ?? new Genelife.Social.SocialGraphService();
         this.venueOptions = venueOptions ?? new Genelife.Social.VenueOptions();
@@ -624,7 +628,18 @@ private readonly NetworkIdRegistry networkIds = new();
 
         if (batchToSave != null && worldPersistence != null)
         {
-            worldPersistence.SaveBatchAsync(batchToSave).GetAwaiter().GetResult();
+            try
+            {
+                worldPersistence.SaveBatchAsync(batchToSave).GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                // Shutdown must never fail because the document store is
+                // unavailable. The world is already torn down; the only loss is the
+                // last few seconds of document state, which the periodic save bounds.
+                // Without this, a down store crash-looped the host at startup.
+                logger?.LogWarning(ex, "World save during shutdown failed; discarding (world already stopped)");
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 using Arch.Core;
 using Arch.Core.Extensions;
 using Genelife.Api.Models;
+using Genelife.Api.Persistence;
 using Genelife.Components.Company;
 using Genelife.Components.Employment;
 using Genelife.Components.Gen;
@@ -19,11 +20,16 @@ public class WorldSaveService : IWorldPersistence
 {
     private readonly IDocumentStore? documentStore;
     private readonly ILogger<WorldSaveService>? logger;
+    private readonly IDocumentWriteCoordinator writeCoordinator;
 
-    public WorldSaveService(IDocumentStore? documentStore = null, ILogger<WorldSaveService>? logger = null)
+    public WorldSaveService(
+        IDocumentStore? documentStore = null,
+        ILogger<WorldSaveService>? logger = null,
+        IDocumentWriteCoordinator? writeCoordinator = null)
     {
         this.documentStore = documentStore;
         this.logger = logger;
+        this.writeCoordinator = writeCoordinator ?? new DocumentWriteCoordinator();
     }
 
     public WorldSaveBatch Build(World world, EmploymentIndex employmentIndex)
@@ -149,15 +155,22 @@ public class WorldSaveService : IWorldPersistence
             return;
         }
 
-        await using var session = documentStore.LightweightSession();
+        // Serialised against the simulation event writer: both upsert the same
+        // mt_doc_genosdocument rows, and unguarded concurrent upserts deadlock
+        // (40P01). See DocumentWriteCoordinator for why this is the fix.
+        await writeCoordinator.ExecuteAsync(async cancellationToken =>
+        {
+            await using var session = documentStore.LightweightSession();
 
-        foreach (var doc in batch.Genoses)
-            session.Store(doc);
+            foreach (var doc in batch.Genoses)
+                session.Store(doc);
 
-        foreach (var doc in batch.Companies)
-            session.Store(doc);
+            foreach (var doc in batch.Companies)
+                session.Store(doc);
 
-        await session.SaveChangesAsync();
+            await session.SaveChangesAsync(cancellationToken);
+        });
+
         logger?.LogInformation("World saved to Marten: {GenosCount} genoses, {CompanyCount} companies",
             batch.Genoses.Count, batch.Companies.Count);
     }
