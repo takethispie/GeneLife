@@ -96,9 +96,10 @@ public class SpatialZoneTests
     public void Moving_to_spatial_zones_changes_the_signature()
     {
         // The spec string now carries the zone-band options and GeneratorVersion is
-        // 5, so a world generated under the old lot-index rule can never share a
-        // signature with one generated under the spatial rule (clients purge on it).
-        Assert.Equal(5, MapGenerator.GeneratorVersion);
+        // 6 (5 when zoning went spatial, 6 when the road network became tiered), so
+        // a world generated under an older rule can never share a signature with one
+        // generated under the current rule (clients purge on it).
+        Assert.Equal(6, MapGenerator.GeneratorVersion);
 
         var signature = new MapGenerator()
             .Generate(new MapOptions { Width = 256, Height = 256 }, MapGenerationOptions.Default)

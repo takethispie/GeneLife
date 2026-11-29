@@ -31,9 +31,16 @@ public sealed class MapGenerator
     /// <b>5</b> — zoning moved from a lot-index quota to a spatial rule
     /// (centre-distance bands + coarse hash); see
     /// <c>docs/research/road-network-zoning.md</c> §6.1. The terrain is unchanged
-    /// (the tile digests do not move), but the lots' zones and the signature do.
+    /// (the tile digests do not move), but the lots' zones and the signature do.<br/>
+    /// <b>6</b> — the road network became tiered over a density/region field
+    /// (§6.2-6.4): arterials + ring collectors + the dense core grid, the
+    /// residential lattice unchanged, a coarser industrial lattice with routed
+    /// links, and routed lanes only in nature. The terrain DOES move this time
+    /// (roads are no longer a single uniform lattice), so the golden tile digests
+    /// are re-pinned in the same change and the spec string carries the new
+    /// region/arterial/lane options.
     /// </summary>
-    public const int GeneratorVersion = 5;
+    public const int GeneratorVersion = 6;
 
     public GeneratedMap Generate(MapOptions options, MapGenerationOptions? generationOptions = null)
     {
@@ -41,7 +48,8 @@ public sealed class MapGenerator
         var bounds = options.Bounds;
 
         var water = new WaterField(bounds, generationOptions, options.Seed);
-        var tiles = TileGrid.Lazy(bounds, tile => Classify(tile, bounds, generationOptions, water));
+        var network = RoadNetwork.Build(options, generationOptions, (x, y) => water.IsWater(new TileCoord(x, y)));
+        var tiles = TileGrid.Lazy(bounds, tile => Classify(tile, bounds, water, network));
         var lots = BuildLots(bounds, generationOptions);
         AssignZones(lots, bounds, options.Seed, generationOptions);
         var spawns = BuildSpawnPoints(tiles, bounds);
@@ -54,32 +62,38 @@ public sealed class MapGenerator
             Lots = lots,
             SpawnPoints = spawns,
             CanonicalSignature = signature,
+            RoadNetwork = network,
             RoadSpacing = Math.Max(4, generationOptions.RoadSpacing)
         };
     }
 
     /// <summary>
-    /// The single tile classifier. Terrain is land unless the tile is water (a
-    /// deterministic predicate of the coordinate and the seed) or falls on a road
-    /// line (and is not water). This reproduces the historical land → water → road
-    /// carve order, so the generated world keeps the same character it always had;
-    /// only the scattered water tiles move, which is unavoidable and deliberate —
-    /// see <see cref="WaterField"/>.
+    /// The single tile classifier. Terrain is land unless the tile is drawn by the
+    /// tiered road network, or is water, or falls on its region's lattice. The
+    /// historic carve order is preserved: water still beats the lattice (a water
+    /// tile on a road line stays water), but a stored SEGMENT beats water — a
+    /// segment tile over water is a <b>bridge</b>, which is how §6.3's "none across
+    /// water except at bridges" is expressed. The region lattice is the same
+    /// <c>RoadSpacing</c> grid the generator always used in the core and residential
+    /// bands, so a residential tile far from any segment classifies exactly as it
+    /// did before.
     /// </summary>
     private static TileFlags Classify(
         TileCoord tile,
         MapBounds bounds,
-        MapGenerationOptions options,
-        WaterField water)
+        WaterField water,
+        RoadNetwork network)
     {
         if (!bounds.Contains(tile))
             return TileFlags.None;
 
+        if (network.IsSegmentRoad(tile.X, tile.Y))
+            return TileFlags.Land | TileFlags.Road;
+
         if (water.IsWater(tile))
             return TileFlags.Water;
 
-        var spacing = Math.Max(4, options.RoadSpacing);
-        if (Mod(tile.X, spacing) == 0 || Mod(tile.Y, spacing) == 0)
+        if (network.IsLatticeRoad(tile.X, tile.Y))
             return TileFlags.Land | TileFlags.Road;
 
         return TileFlags.Land;
@@ -477,7 +491,15 @@ public sealed class MapGenerator
             .Append(generation.ResidentialPercent).Append('|')
             .Append(generation.IndustrialPercent).Append('|')
             .Append(generation.WildernessPercent).Append('|')
-            .Append(generation.RingJitter.ToString("R", CultureInfo.InvariantCulture));
+            .Append(generation.RingJitter.ToString("R", CultureInfo.InvariantCulture)).Append('|')
+            .Append(generation.CoreRadius.ToString("R", CultureInfo.InvariantCulture)).Append('|')
+            .Append(generation.ResidentialRadius.ToString("R", CultureInfo.InvariantCulture)).Append('|')
+            .Append(generation.IndustrialRadius.ToString("R", CultureInfo.InvariantCulture)).Append('|')
+            .Append(generation.IndustrialSpacingMultiplier).Append('|')
+            .Append(generation.ArterialCount).Append('|')
+            .Append(generation.CollectorRings).Append('|')
+            .Append(generation.OuterAnchorCount).Append('|')
+            .Append(generation.LaneWaterPenalty.ToString("R", CultureInfo.InvariantCulture));
 
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(spec.ToString())));
     }

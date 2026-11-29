@@ -40,19 +40,53 @@ public static class ChunkTerrain
         if (area <= 0)
             return "None";
 
-        var spacing = Math.Max(4, layout.RoadSpacing);
-        var roadX = CountMultiples(chunk.MinX, chunk.MaxX, spacing);
-        var roadY = CountMultiples(chunk.MinY, chunk.MaxY, spacing);
-        var roadGrid = (long)roadX * chunk.Height + (long)roadY * chunk.Width - (long)roadX * roadY;
+        var network = layout.RoadNetwork;
 
-        // land = area - roadGrid is a strict majority (and Road ≤ roadGrid and
-        // Water ≤ roadGrid can therefore not tie it) exactly when this holds. The
-        // chunk must also lie wholly inside the world, or the out-of-bounds tiles
-        // the shortcut does not count could change the winner.
-        if (layout.Options.Bounds.Contains(chunk) && 2 * roadGrid < area)
-            return "Land";
+        // O(1) fast path: the chunk is one full, aligned bucket chunk, wholly inside
+        // the world, and its tiles lie in a single road region with a uniform jitter
+        // cell — so the region's lattice is one closed-form pitch. Land is then a
+        // strict majority of a provable bound: lattice roads plus the segment tiles
+        // (a safe over-count) plus water (bounded by the RoadSpacing lattice, since
+        // the water predicate only ever fires on it) cannot together reach half the
+        // chunk. Only when that proof fails does the exact scan below run, which is
+        // the pre-existing fallback (edge slivers, the 4-tile pitch floor, a chunk
+        // straddling a region boundary, or a genuinely road-heavy chunk).
+        if (network is not null &&
+            layout.Options.Bounds.Contains(chunk) &&
+            network.IsBucketAligned(chunk) &&
+            network.TryUniformRegion(chunk, out var region))
+        {
+            var pitch = region switch
+            {
+                MapRegion.Core or MapRegion.Residential => Math.Max(4, layout.RoadSpacing),
+                MapRegion.Industrial => network.IndustrialSpacing,
+                _ => 0 // Nature — no lattice.
+            };
+
+            var latticeRoad = pitch == 0 ? 0L : LatticeCount(chunk, pitch);
+            var segmentRoad = network.SegmentTileUpperBound(chunk.MinX, chunk.MinY);
+            var waterMax = LatticeCount(chunk, Math.Max(4, layout.RoadSpacing));
+
+            if (area > 2 * latticeRoad + 2 * segmentRoad + waterMax &&
+                area > latticeRoad + segmentRoad + 2 * waterMax)
+            {
+                return "Land";
+            }
+        }
 
         return ScanDominant(layout, chunk);
+    }
+
+    /// <summary>
+    /// Closed-form count of the tiles of <paramref name="chunk"/> that lie on a
+    /// <c>pitch</c> lattice (<c>x % pitch == 0 || y % pitch == 0</c>) — the same
+    /// count the historic scan produced for a uniform lattice.
+    /// </summary>
+    private static long LatticeCount(MapBounds chunk, int pitch)
+    {
+        var columns = CountMultiples(chunk.MinX, chunk.MaxX, pitch);
+        var rows = CountMultiples(chunk.MinY, chunk.MaxY, pitch);
+        return (long)columns * chunk.Height + (long)rows * chunk.Width - (long)columns * rows;
     }
 
     /// <summary>

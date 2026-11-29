@@ -63,4 +63,42 @@ public sealed record MapGenerationOptions
     /// which the coarse hash may push a lot across a ring boundary. 0 gives perfect
     /// concentric rings; ~0.15 reads as organic districts.</summary>
     public float RingJitter { get; init; } = 0.15f;
+
+    // Tiered road network (docs/research/road-network-zoning.md §6.2-6.4). The road
+    // region is a pure function of the coordinate — the same centre-distance bands
+    // as the zoning rings, jittered by the coarse hash — and each band selects its
+    // own road generator. The bulk of the settled area (Residential) keeps the
+    // current lattice unchanged, which is why the RLE and the overview do not
+    // regress. Every value below is part of the spec signature.
+
+    /// <summary>Normalised centre distance below which the road region is the
+    /// core: arterials, ring collectors and the dense local grid.</summary>
+    public float CoreRadius { get; init; } = 0.38f;
+
+    /// <summary>Normalised centre distance below which the road region is
+    /// residential: the current lattice, unchanged.</summary>
+    public float ResidentialRadius { get; init; } = 0.75f;
+
+    /// <summary>Normalised centre distance below which the road region is
+    /// industrial: a coarser lattice plus routing-driven links. Beyond it, nature.</summary>
+    public float IndustrialRadius { get; init; } = 0.92f;
+
+    /// <summary>Pitch multiplier for the industrial coarse lattice: 2 gives a grid
+    /// at twice <see cref="RoadSpacing"/>.</summary>
+    public int IndustrialSpacingMultiplier { get; init; } = 2;
+
+    /// <summary>Number of arterials radiating from the centre to landmarks, and so
+    /// the number of landmarks on the core boundary.</summary>
+    public int ArterialCount { get; init; } = 8;
+
+    /// <summary>Number of concentric ring collectors inside the core.</summary>
+    public int CollectorRings { get; init; } = 2;
+
+    /// <summary>Number of settlement anchors in each outer band (industrial and
+    /// nature); neighbouring anchors are connected by routed lanes.</summary>
+    public int OuterAnchorCount { get; init; } = 8;
+
+    /// <summary>Cost multiplier the least-cost router pays per water tile it
+    /// crosses — a lane bends around water and bridges it only when unavoidable.</summary>
+    public float LaneWaterPenalty { get; init; } = 40f;
 }

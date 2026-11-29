@@ -9,6 +9,15 @@ public sealed class GeneratedMap
     public required string CanonicalSignature { get; init; }
 
     /// <summary>
+    /// The tiered road network generated once for this world
+    /// (<c>docs/research/road-network-zoning.md</c> §6.4): the class-tagged segment
+    /// list and the region field. <see cref="Tiles"/> consults it (a segment tile is
+    /// a road), and <see cref="ChunkTerrain"/> consults it to keep the overview
+    /// raster O(1) while still accounting for segment roads.
+    /// </summary>
+    public RoadNetwork? RoadNetwork { get; init; }
+
+    /// <summary>
     /// The road pitch the classifier used: a tile on a road line is one where
     /// <c>x % RoadSpacing == 0</c> or <c>y % RoadSpacing == 0</c>. Carried here
     /// because it is a property of the generated terrain (the overview reports a
