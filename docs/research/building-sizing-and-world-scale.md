@@ -1,4 +1,12 @@
 # Building sizing and world scale — the prerequisite for cutaway interiors
+>
+> **SUPERSEDED 2026-11-28 — performance is no longer frozen.** This document records the PO ruling of
+> 2026-11-27 that put performance work out of scope until the Godot desktop client reached parity with
+> the browser client. **The PO reversed that ruling on 2026-11-28** ("we've delayed performance tuning
+> enough"): performance work is now **in scope and wanted**, because the simulation drops ticks — at the
+> 32000 default extent a single tick allocates 142 MB and took 70 s against a 50 ms budget. The *balance*
+> half of the old ruling still stands. Treat every "performance is out of scope" line below as
+> superseded, and do not cite it to decline or defer performance work.
 
 **Author:** @roberto (Solution Researcher) · **Date:** 2026-11-27 · **Branch:** `docs/roberto/building-sizing-and-world-scale`
 **Verified against:** `develop` @ `b92fbbd` · **Card:** *"research(sizing): scope proper building sizing and world scale (the cutaway prerequisite)"* (`t_e5c9ae44`)

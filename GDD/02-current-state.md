@@ -99,8 +99,11 @@ copies of the current web layouts. This is the product owner's explicit instruct
   V6 left roughly **5× headroom** at the p95 tick (2k gate p95 ≈ 2 ms against a 50 ms budget).
 - The API's population ceiling (≈5,000 genoses ⇒ ≈411 buildings) already **exceeds the default
   256×256 map's lot count** (400 lots) — a real constraint that the world-size work addresses.
-- Balancing and performance work is **out of scope at the current stage** by standing product
-  ruling: this GDD records the numbers as *context*, and does not open new balance/perf work.
+- Balancing work is **out of scope at the current stage** by standing product ruling, and this
+  GDD records the numbers as *context* rather than opening new balance work. **Performance work
+  is IN SCOPE**: the PO reversed that half of the ruling on 2026-11-28 — the simulation drops
+  ticks, a tick regularly running ~1000 ms against a 50 ms budget — so do not cite this bullet
+  to defer performance work.
 
 ## 2.5 The gap the bridge must close
 

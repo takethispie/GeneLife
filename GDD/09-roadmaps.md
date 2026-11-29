@@ -25,9 +25,11 @@ Read from the roadmap index, the V7 status page and the board — not from memor
 
 **Two standing constraints bound everything below.**
 
-1. **Balance and performance work is not a current priority** (PO ruling). V7's spine is economic
+1. **Balance work is not a current priority**, while **performance work IS in scope** — the PO
+   reversed that half of the ruling on 2026-11-28. V7's spine is economic
    closure, so **V7 is not the vehicle for the phases below** — a GDD phase becomes its own roadmap
-   entry (V8+) when the PO opens it, and no phase here schedules balance or perf work. The 32000
+   entry (V8+) when the PO opens it, and no phase here schedules balance work; performance work is
+   opened on its own cards, not by this roadmap. The 32000
    streaming work is the one apparent exception, and it is not one: it is **feasibility and
    correctness** (without it the world cannot be generated), not optimisation.
 2. **World sizing is atomic.** Building footprints, lot pitch and map extent move together or

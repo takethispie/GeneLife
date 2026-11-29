@@ -62,8 +62,9 @@ see chapter 08 §8.5 item 7.
 - [ ] **Venues:** authored places, or places players can create/claim?
 - [ ] **Reputation / standing:** is there a social-capital model, or only raw relationships?
 - [ ] **Scale:** how do player count and NPC count trade off inside a session/tick budget?
-      *(Performance work is out of scope at the current stage — recorded here as a design
-      question, not scheduled.)*
+      *(Performance work is **in scope** — the PO reversed that half of the ruling on 2026-11-28.
+      Still recorded here as a design question rather than scheduled, because nothing in this
+      chapter opens it.)*
 - [ ] **Shared interiors:** the V2 interior ruling (private first, shared later) lands in the
       social roadmap — see chapter 09, Phase E.
 
