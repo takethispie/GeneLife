@@ -34,16 +34,18 @@ public class ReadModelStalenessTests
     /// </summary>
     public static IEnumerable<object[]> ProducerCoverage()
     {
-        // GenosProjection replays events; it does not see the housing/player/appearance state the
-        // live save reads straight off the world, and no producer writes SkillTotal yet.
+        // GenosProjection replays events; it does not see the housing/employment/player/appearance
+        // state (or the position) the live save reads straight off the world — no event carries a
+        // genos' building id, unit number or job position — and no producer writes SkillTotal yet.
         yield return
         [
             "GenosProjection", typeof(GenosDocument),
             new[]
             {
                 "AgeBand", "BodyFrame", "Expression", "EyeColor", "HairColor", "HairStyle", "HeightScale",
-                "HouseholdNetworkId", "HousingTier", "HousingUnitNetworkId", "IsPlayerControlled", "PlayerId",
-                "SkillTotal", "Tenure"
+                "HouseholdNetworkId", "HousingBuildingNetworkId", "HousingTier", "HousingUnitNetworkId",
+                "HousingUnitNumber", "IsPlayerControlled", "JobPosition", "PlayerId", "SkillTotal", "Tenure",
+                "TileX", "TileY", "WorkplaceBuildingNetworkId", "X", "Y"
             }
         ];
 
