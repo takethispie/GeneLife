@@ -279,7 +279,11 @@ public sealed class SnapshotBroadcastService : BackgroundService, IWorldResetNot
         if (!map.HasMap)
             return;
 
-        await hubContext.Clients.All.SendAsync("SendMapSnapshot", engine.BuildMapSnapshot(), cancellationToken);
+        // The whole-map snapshot is O(area) and disabled above the tile budget; the
+        // WorldReset message above already tells the client to re-fetch the manifest,
+        // and the client streams tiles over the chunk protocol.
+        if (engine.IsWholeMapSnapshotSupported())
+            await hubContext.Clients.All.SendAsync("SendMapSnapshot", engine.BuildMapSnapshot(), cancellationToken);
 
         lastMapVersion = map.Version;
         lastMapSeed = map.Seed;
@@ -312,10 +316,15 @@ public sealed class SnapshotBroadcastService : BackgroundService, IWorldResetNot
 
         if (layoutChanged)
         {
-            await hubContext.Clients.All.SendAsync(
-                "SendMapSnapshot",
-                engine.BuildMapSnapshot(),
-                cancellationToken);
+            // O(area) whole-map build; disabled above the tile budget (the client
+            // re-fetches the manifest from the WorldReset it already received).
+            if (engine.IsWholeMapSnapshotSupported())
+            {
+                await hubContext.Clients.All.SendAsync(
+                    "SendMapSnapshot",
+                    engine.BuildMapSnapshot(),
+                    cancellationToken);
+            }
         }
         else if (lastMapVersion > 0)
         {
