@@ -330,8 +330,9 @@ life. The two surfaces are different readers of the same world, and neither subs
 
 ## 8.7 The performance envelope (context, not a workstream)
 
-Recorded so features do not break it — **not** as a backlog. Standing PO ruling: balance and
-performance work is not a current priority, and this chapter opens none.
+Recorded so features do not break it — **not** as a backlog. Standing PO ruling: *balance* work is
+not a current priority; **performance work IS in scope** (the PO reversed that half on 2026-11-28).
+This chapter opens a backlog of neither.
 
 - **20 Hz, 50 ms budget, 2,000 genoses, 32 players.** V6 left roughly **5× headroom**: the 2k gate
   runs **p95 ≈ 1.97 ms measured** against 50 ms, allocation flat.
