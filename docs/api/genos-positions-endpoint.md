@@ -41,6 +41,15 @@ GET /api/genoses/positions
 | No world loaded | `200` `{ "asOfTick": <tick>, "genoses": [] }` — an **empty** read, never a 500 |
 | Partial rect (some but not all of the four bounds) | `400` `{ "code": "incomplete-rect" }` |
 | Inverted rect (`min > max`) | `400` `{ "code": "invalid-rect" }` |
+| An agent has no position (the world's positions were not loadable) | `500` — a **fault**, not a plausible `(0,0)`. The endpoint refuses to fabricate a draw position. |
+| The whole-population read where every agent shares one position | `500` — the agent layer is degenerate (a failed placement/persistence); refusing to serve a plausible zero. A rect read is not checked this way, because two agents can legitimately share a tile. |
+
+**Never a fabricated zero.** A genos whose position was lost used to be served as
+`{ "x": 0, "y": 0 }` with a `200` — a full-length array that "successfully" drew nothing, which
+is how an exhausted-disk write came back looking like valid data (`t_9ee2f1ba`). The read now
+fails loudly instead: a missing position, or a whole-population read collapsed onto one point,
+is an error the caller sees. The write side is loud too — a failed periodic save is surfaced on
+`GET /api/simulation/status` as `persistenceError` rather than swallowed.
 
 ## Freshness — `asOfTick`
 
@@ -88,9 +97,17 @@ rule and its numbers are in `docs/research/initial-population-distribution.md`.
 self-test, independent of the map's Godot `MapProtocolSelfTest`:
 
 - agents come back with real positions and a non-zero `asOfTick`; the count matches a direct
-  simulation query over the live world;
+  simulation query over the live world, and the positions are **distinct** (a collapsed array of
+  `(0,0)` fails — the `t_9ee2f1ba` regression);
+- at the ruled 32000² extent / population 5000 the read returns ≥4,900 distinct positions with a
+  median distance from the capital well above zero (never 5,000 zeros);
 - a rect read's count and ids match a direct query for the same rect, and every returned agent's
   tile lies inside the rect;
 - a rect covering the world returns every agent;
 - a partial rect and an inverted rect are each a defined `400`;
 - the payload budget table above.
+
+Unit coverage of the loud failures lives in
+`Genelife.Domain.Tests/Services/GenosPositionsIntegrityTests.cs`: a genos with no `Location` is
+refused (not served as `(0,0)`), a whole-population read collapsed onto one point is refused, a
+healthy read returns distinct positions, and a viewport read may still hold two agents on one tile.

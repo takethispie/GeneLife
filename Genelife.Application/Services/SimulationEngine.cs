@@ -7007,14 +7007,39 @@ private readonly NetworkIdRegistry networkIds = new();
                         return;
                 }
 
-                var position = new GenosPosition { NetworkId = id.Value };
-                if (currentWorld.TryGet<Location>(entity, out var location))
+                // Never fabricate a draw position. Every genos-creation path (initial
+                // population, immigration, admin add, restore) adds a Location, so a
+                // missing component means the world's positions were lost — a
+                // persistence/placement fault, not a valid (0,0). Serving the default
+                // would make a broken world look like real data (t_9ee2f1ba).
+                if (!currentWorld.TryGet<Location>(entity, out var location))
                 {
-                    position.X = location.Position.X;
-                    position.Y = location.Position.Y;
+                    throw new InvalidOperationException(
+                        $"Genos {id.Value} has no Location; refusing to serve a fabricated (0,0) draw position. "
+                        + "Agent positions are not loadable — this is a persistence fault, not valid data.");
                 }
-                batch.Genoses.Add(position);
+
+                batch.Genoses.Add(new GenosPosition
+                {
+                    NetworkId = id.Value,
+                    X = location.Position.X,
+                    Y = location.Position.Y
+                });
             });
+
+            // The whole-population read is the diagnostic shape: a world where every
+            // agent shares one position is degenerate (positions were never assigned),
+            // which is exactly how a failed write/placement presents. Refuse it loudly
+            // rather than hand a client a plausible array of (0,0)s. A rect read is not
+            // checked here — two agents can legitimately share a tile inside a viewport.
+            if (!filter && batch.Genoses.Count > 1
+                && batch.Genoses.Select(p => (p.X, p.Y)).Distinct().Count() == 1)
+            {
+                throw new InvalidOperationException(
+                    $"All {batch.Genoses.Count} agents report the same draw position "
+                    + $"({batch.Genoses[0].X},{batch.Genoses[0].Y}); the agent layer's positions are degenerate. "
+                    + "Refusing to serve a plausible zero — this is a failed placement/persistence, not valid data.");
+            }
 
             return batch;
         }
