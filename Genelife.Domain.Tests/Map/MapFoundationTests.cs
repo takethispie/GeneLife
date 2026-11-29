@@ -98,6 +98,32 @@ public class MapFoundationTests
     }
 
     [Fact]
+    public void Pathfinder_caps_expansions_when_no_path_is_within_budget()
+    {
+        // The reported iteration count is the caller's per-tick work budget, so a
+        // search that cannot reach its target must actually stop at it. Bounding
+        // only the g-score let an unreachable target expand every tile within a
+        // Manhattan cost of maxLength (O(maxLength^2) nodes) — at the 32000
+        // extent that was ~1e8 nodes and ~20 GB allocated in one tick.
+        using var world = World.Create();
+        var map = MapContext.Generate(
+            world,
+            new MapOptions { Seed = 7, Width = 512, Height = 512 },
+            new MapGenerationOptions { RoadSpacing = 8, WaterFraction = 0f });
+
+        const int budget = 200;
+        var path = TilePathfinder.FindPath(
+            map.Map,
+            new TileCoord(0, 0),
+            new TileCoord(500, 500),
+            budget,
+            out var iterations);
+
+        Assert.Null(path);
+        Assert.True(iterations <= budget, $"expanded {iterations} nodes for a budget of {budget}");
+    }
+
+    [Fact]
     public void Aoi_keeps_the_players_own_genos_outside_the_viewport()
     {
         var snapshot = new WorldSnapshot(
