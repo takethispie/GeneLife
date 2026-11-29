@@ -9,16 +9,16 @@ using Genelife.Map;
 namespace Genelife.UnitTests.Map;
 
 /// <summary>
-/// The world-generation rule for where a new genos is placed.
+/// The world-generation rule for where a new genos is placed — the population
+/// distribution.
 ///
 /// <para>
-/// Regression for "agents spawn on 4 tiles at the world centre": the initial
-/// population of a ruled 32000² world used to round-robin across the ~4 town
-/// anchor tiles near the origin, so all 5,000 agents stood on four tiles and the
-/// client's agent layer could not show individual markers on live data no matter
-/// how correct the renderer was. The rule is now
-/// <see cref="MapSpawner.FindScatteredTile"/> — a uniform deterministic scatter
-/// over the whole extent (see its doc comment for the rationale).
+/// The rule is a <b>settlement model</b> (<see cref="MapSpawner.FindSettlementTile"/>):
+/// agents cluster into compact towns, the largest of which (the capital) is centred
+/// on the world origin, the client's default view. This replaces both earlier,
+/// wrong-in-opposite-ways rules — the 4-tile town anchor and the uniform scatter
+/// over the whole extent (`t_a145b977`) — and is the regression for the acceptance
+/// that the client's default view at the city shows individual agent markers.
 /// </para>
 /// </summary>
 public class InitialPopulationSpreadTests
@@ -26,23 +26,47 @@ public class InitialPopulationSpreadTests
     private const int RuledExtent = 32000;
     private const int RuledPopulation = 5000;
 
+    // The client's default view (Godot desktop client, 1080p at zoom 0.75): ~80×45
+    // tiles centred on the world origin.
+    private const int DefaultHalfW = 40;
+    private const int DefaultHalfH = 22;
+
     [Fact]
-    public async Task Ruled_world_population_occupies_distinct_tiles_across_the_extent()
+    public async Task Ruled_world_population_occupies_distinct_tiles_in_settlements()
     {
         var engine = await BootAsync(RuledExtent, RuledExtent, RuledPopulation, seed: 76);
 
-        var (count, distinctTiles, distinctLocations, minX, maxX, minY, maxY) = Measure(engine);
+        var tiles = Tiles(engine);
 
-        Assert.Equal(RuledPopulation, count);
+        // 1: the population is not collapsed. Nearly every agent is on its own tile
+        // (the few shared tiles are ordinary birthday collisions inside a compact town,
+        // and the client's cluster rule draws them as one dot — never a 4-tile blob).
+        var distinct = tiles.Distinct().Count();
+        Assert.True(distinct >= 4900, $"only {distinct}/{RuledPopulation} distinct tiles");
+        Assert.Equal(RuledPopulation, tiles.Count);
 
-        // 1: the population is no longer collapsed. Every agent is on its own tile.
-        Assert.Equal(RuledPopulation, distinctTiles);
-        Assert.Equal(RuledPopulation, distinctLocations);
+        // 2: and it is clustered — a majority of the population lives in the capital,
+        // the town centred on the world origin. (It is NOT smeared across the extent.)
+        var capital = tiles.Count(t => InDisc(t, 0, 0, MapSpawner.CapitalRadius));
+        Assert.True(capital > RuledPopulation / 2,
+            $"only {capital}/{RuledPopulation} agents were in the capital");
+    }
 
-        // 2: and it is spread across the ruled extent, not parked at the origin.
-        // A 32000² world has bounds [-16000..15999]; a spread population fills it.
-        Assert.True(maxX - minX > RuledExtent / 2, $"x span was only {maxX - minX} tiles");
-        Assert.True(maxY - minY > RuledExtent / 2, $"y span was only {maxY - minY} tiles");
+    [Fact]
+    public async Task The_clients_default_view_at_the_city_is_dense_with_individual_markers()
+    {
+        var engine = await BootAsync(RuledExtent, RuledExtent, RuledPopulation, seed: 76);
+
+        var tiles = Tiles(engine);
+
+        // The acceptance criterion that matters: a screen at the city must hold a
+        // readable density of agents, not 0–3. The bug was a screen holding ~2.
+        var inView = tiles.Count(t =>
+            t.X >= -DefaultHalfW && t.X <= DefaultHalfW - 1 &&
+            t.Y >= -DefaultHalfH && t.Y <= DefaultHalfH - 1);
+
+        Assert.True(inView >= 20,
+            $"the default view at the city held only {inView} agents");
     }
 
     [Fact]
@@ -76,7 +100,7 @@ public class InitialPopulationSpreadTests
     }
 
     [Fact]
-    public void Scatter_is_a_pure_function_of_sequence_and_covers_the_extent()
+    public void Settlement_placement_is_a_pure_function_that_stays_in_a_settlement()
     {
         using var world = World.Create();
         var map = MapContext.Generate(
@@ -86,24 +110,48 @@ public class InitialPopulationSpreadTests
         var bounds = map.Options.Bounds;
 
         var tiles = new HashSet<TileCoord>();
+        var capital = 0;
         for (ulong sequence = 1; sequence <= 1000; sequence++)
         {
-            var first = MapSpawner.FindScatteredTile(map, sequence);
-            Assert.Equal(first, MapSpawner.FindScatteredTile(map, sequence)); // pure
+            var first = MapSpawner.FindSettlementTile(map, sequence);
+            Assert.Equal(first, MapSpawner.FindSettlementTile(map, sequence)); // pure
             Assert.True(map.Map.IsWalkable(first));                          // walkable
             Assert.True(bounds.Contains(first));                             // in bounds
             tiles.Add(first);
+
+            if (InDisc((first.X, first.Y), 0, 0, MapSpawner.CapitalRadius))
+                capital++;
         }
 
         // Distinct sequences land on distinct tiles (collisions are rare by design).
-        Assert.True(tiles.Count > 990, $"only {tiles.Count} distinct tiles for 1000 sequences");
+        Assert.True(tiles.Count > 985, $"only {tiles.Count} distinct tiles for 1000 sequences");
 
-        // And they reach both halves of the map, i.e. it is a scatter, not a cluster.
-        Assert.Contains(tiles, t => t.X < 0);
-        Assert.Contains(tiles, t => t.X >= 0);
-        Assert.Contains(tiles, t => t.Y < 0);
-        Assert.Contains(tiles, t => t.Y >= 0);
+        // ~60% of the draw is in the capital; the rest is in the satellites — never a
+        // uniform smear and never a single point.
+        Assert.True(capital > 400 && capital < 800, $"capital held {capital}/1000 (expected ~600)");
     }
+
+    // ── helpers ────────────────────────────────────────────────────────────────
+
+    private static bool InDisc((int X, int Y) tile, int cx, int cy, int radius)
+    {
+        var dx = tile.X - cx;
+        var dy = tile.Y - cy;
+        return dx * dx + dy * dy <= radius * radius;
+    }
+
+    private static List<(int X, int Y)> Tiles(SimulationEngine engine) =>
+        engine.ExecuteWithWorld(world =>
+        {
+            var tiles = new List<(int X, int Y)>();
+            var query = new QueryDescription().WithAll<GenName, Needs, CurrentAction, NetworkId>();
+            world.Query(in query, (Entity entity, ref GenName _, ref Needs _, ref CurrentAction _, ref NetworkId __) =>
+            {
+                if (world.TryGet<TilePosition>(entity, out var tile))
+                    tiles.Add((tile.Tile.X, tile.Tile.Y));
+            });
+            return tiles;
+        });
 
     private static async Task<SimulationEngine> BootAsync(int width, int height, int population, int seed)
     {
@@ -129,29 +177,6 @@ public class InitialPopulationSpreadTests
             return tiles;
         });
     }
-
-    private static (int count, int distinctTiles, int distinctLocations, int minX, int maxX, int minY, int maxY)
-        Measure(SimulationEngine engine) => engine.ExecuteWithWorld(world =>
-    {
-        var tiles = new HashSet<(int, int)>();
-        var locations = new HashSet<(float, float)>();
-        int minX = int.MaxValue, maxX = int.MinValue, minY = int.MaxValue, maxY = int.MinValue;
-        var count = 0;
-        var query = new QueryDescription().WithAll<GenName, Needs, CurrentAction, NetworkId>();
-        world.Query(in query, (Entity entity, ref GenName _, ref Needs _, ref CurrentAction _, ref NetworkId __) =>
-        {
-            count++;
-            if (world.TryGet<TilePosition>(entity, out var tile))
-            {
-                tiles.Add((tile.Tile.X, tile.Tile.Y));
-                minX = Math.Min(minX, tile.Tile.X); maxX = Math.Max(maxX, tile.Tile.X);
-                minY = Math.Min(minY, tile.Tile.Y); maxY = Math.Max(maxY, tile.Tile.Y);
-            }
-            if (world.TryGet<Location>(entity, out var location))
-                locations.Add((location.Position.X, location.Position.Y));
-        });
-        return (count, tiles.Count, locations.Count, minX, maxX, minY, maxY);
-    });
 
     private sealed class InMemorySnapshotStore : ISnapshotStore
     {

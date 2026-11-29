@@ -67,19 +67,20 @@ extent 32000² and population 5000):
 
 | Rect | Agents | Bytes |
 |---|---:|---:|
-| None (whole world) | 5000 | 155,027 (~151 KiB) |
-| Representative 1080p view, 80×45 tiles | 5000 | 155,027 (~151 KiB) |
+| None (whole world) | 5,000 | 182,768 (~178 KiB) |
+| Default view at the city (1080p, zoom 0.75 → 80×45 tiles) | 129 | 4,468 (~4 KiB) |
+| Zoomed out (832×576 tiles, the capital fully in view) | 3,030 | 107,267 (~105 KiB) |
 
-Per agent the payload is ~31 bytes (`{ "networkId":…, "x":…, "y":… }`). At the 2 Hz cadence the
-cost is therefore **~310 KiB/s** — and only while a populated view is on screen; a client that
-gates the request by zoom (as it already gates Tier B) sends nothing at overview zoom.
+Per agent the payload is ~37 bytes (`{ "networkId":…, "x":…, "y":… }`). At the 2 Hz cadence the
+cost is therefore **~355 KiB/s** for the whole world — and far less while a normal view is on
+screen; a client that gates the request by zoom (as it already gates Tier B) sends nothing at
+overview zoom and only ~9 KiB/s at the default view.
 
-**Caveat measured here:** at 32000² the whole population spawns on the town's spawn tiles near
-the origin (measured bounding box: tiles `x[0..1] y[0..1]`), so a viewport that shows the town
-holds essentially the whole population — the rect filter cannot reduce the payload below what is
-genuinely in view. The filter still bounds the cost correctly; it just has little to trim while
-the town is a handful of tiles. (Whether the population should spread across a 32000² world is a
-separate world-generation question, not this endpoint's.)
+**Population distribution:** the agents are clustered into settlements
+(`Genelife.Domain/Map/MapSpawner.cs`), so a viewport at the world origin — the city — now holds
+**129 agents at the client's default view** rather than the ~2 a uniform scatter put there. The
+rect filter therefore trims the payload by ~40× at the default view instead of barely at all; the
+rule and its numbers are in `docs/research/initial-population-distribution.md`.
 
 ## Tests
 
