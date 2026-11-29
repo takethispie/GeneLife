@@ -34,8 +34,14 @@ tiles, so a client cannot and must not derive the cartogram from tiles.
 
 `Camera.setWorldExtent(manifest)` sets the extent from the **manifest**, not a decoded
 map, and `fitZoom()` is **unclamped at the low end** so the whole 32000-tile world is
-frameable. The renderer gates the tile tier on `pixelsPerTile` (`streamMinPixelsPerTile`,
-default 6): below it the cartogram carries the view and **no chunk is requested**.
+frameable. The renderer gates the tile tier on `pixelsPerTile`: below the threshold the
+cartogram carries the view and **no chunk is requested**.
+
+The threshold is the **manifest's** rule, not a client constant - `zoom-tiers.ts` reads
+`manifest.zoomTiers.tilesToBlocksPixelsPerTile` and falls back to the contract default
+(`GAME_CONSTANTS.streamMinPixelsPerTile`, 6) when an older server omits the field. That one
+source is shared with the Godot client so the two cannot drift (`docs/api/map-protocol.md` in
+the server repo).
 
 ## Failure semantics
 

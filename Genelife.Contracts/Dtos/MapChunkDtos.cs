@@ -40,6 +40,39 @@ public sealed class MapManifest
     /// <summary>Chunk-grid dimensions; a chunk address is valid while <c>0 &lt;= cx &lt; ChunksPerSideX</c>.</summary>
     public int ChunksPerSideX { get; set; }
     public int ChunksPerSideY { get; set; }
+
+    /// <summary>
+    /// The zoom-tier thresholds — the rendered tile size (pixels per tile) at which each
+    /// detail tier takes over. Both clients read this ONE source, so the browser and Godot
+    /// clients cannot drift on what a user sees at a given zoom (see
+    /// <see cref="MapZoomTiers"/> and docs/api/map-protocol.md). Additive and optional: a
+    /// client that predates it ignores it, and a newer client falls back to the contract
+    /// defaults (<see cref="MapChunkProtocol"/>) when an older server omits it.
+    /// </summary>
+    public MapZoomTiers ZoomTiers { get; set; } = new();
+}
+
+/// <summary>
+/// The zoom-tier thresholds the world manifest publishes: the rendered size of one tile
+/// (<b>pixels per tile</b>, the unit both clients already compute) at which each detail
+/// tier takes over. Tiers run coarse-to-fine — <b>cartogram</b> (whole-world overview),
+/// <b>block</b> (coarse tileset), <b>tile</b> (1:1) — and a client draws the finest tier
+/// whose boundary the current rendered tile size meets or exceeds.
+///
+/// <para>
+/// The values default to the contract constants in <see cref="MapChunkProtocol"/>; a server
+/// may override them, and a client MUST accept their absence (an older server) by falling
+/// back to those same defaults. This is a contract field only — it changes no map geometry,
+/// no tile content and no cartogram generation.
+/// </para>
+/// </summary>
+public sealed class MapZoomTiers
+{
+    /// <summary>Pixels per tile at or above which the 1:1 tile tier is drawn.</summary>
+    public double TilesToBlocksPixelsPerTile { get; set; } = MapChunkProtocol.TilesToBlocksPixelsPerTile;
+
+    /// <summary>Pixels per tile below which the block tier gives way to the cartogram.</summary>
+    public double BlocksToCartogramPixelsPerTile { get; set; } = MapChunkProtocol.BlocksToCartogramPixelsPerTile;
 }
 
 /// <summary>
