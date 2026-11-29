@@ -63,6 +63,8 @@ export interface MapDelta {
 export const MAP_CHUNK_SIZE = 64;
 /** RLE tile encoding version - mirrors `MapChunkProtocol.TileEncodingVersion`. */
 export const MAP_TILE_ENCODING_VERSION = 1;
+/** Overview raster encoding version - mirrors `MapChunkProtocol.OverviewEncodingVersion`. */
+export const MAP_OVERVIEW_ENCODING_VERSION = 2;
 
 /**
  * The zoom-tier thresholds the world manifest publishes (mirrors
@@ -115,25 +117,33 @@ export interface MapChunkBatch {
   buildings: MapBuilding[];
 }
 
-export type OverviewTerrain = "Land" | "Road" | "Water" | "None";
+/**
+ * The built-density class of one overview cell (Tier A, encoding v2), from the fraction
+ * of the cell that is road infrastructure (the road lattice plus the stored segments).
+ * The single majority terrain it replaced was degenerate at the generator's densities:
+ * roads are ~3.5% of tiles and water ~2%, so neither can ever dominate a 4096-tile cell.
+ */
+export type OverviewClass = "Wild" | "Sparse" | "Settled" | "Dense" | "None";
 
-/** A horizontal run of equal dominant terrain on the chunk grid. */
+/** A horizontal run of equal built-density class on the chunk grid. */
 export interface MapOverviewRun {
   row: number;
   start: number;
   length: number;
-  terrain: OverviewTerrain;
+  class: OverviewClass;
 }
 
-/** Coarse world overview (Tier A): one dominant terrain per chunk, RLE per row. */
+/** Coarse world overview (Tier A): one built-density class per chunk, RLE per row. */
 export interface MapOverview {
   specHash: string;
+  /** Per-cell encoding version - `MAP_OVERVIEW_ENCODING_VERSION`; a mismatch is refused. */
+  overviewEncodingVersion: number;
   chunkSize: number;
   width: number;
   height: number;
   columns: number;
   rows: number;
-  dominant: MapOverviewRun[];
+  cells: MapOverviewRun[];
 }
 
 /**

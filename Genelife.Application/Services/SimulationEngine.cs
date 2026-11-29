@@ -3463,6 +3463,7 @@ private readonly NetworkIdRegistry networkIds = new();
         var overview = new MapOverview
         {
             SpecHash = specHash,
+            OverviewEncodingVersion = MapChunkProtocol.OverviewEncodingVersion,
             ChunkSize = MapChunkProtocol.ChunkSize,
             Width = options.Width,
             Height = options.Height,
@@ -3473,20 +3474,20 @@ private readonly NetworkIdRegistry networkIds = new();
         for (var cy = 0; cy < rows; cy++)
         {
             var runStart = 0;
-            var runTerrain = DominantTerrain(layout, MapChunkProtocol.ChunkTileBounds(0, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
+            var runClass = CellClass(layout, MapChunkProtocol.ChunkTileBounds(0, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
 
             for (var cx = 1; cx < columns; cx++)
             {
-                var terrain = DominantTerrain(layout, MapChunkProtocol.ChunkTileBounds(cx, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
-                if (terrain == runTerrain)
+                var cellClass = CellClass(layout, MapChunkProtocol.ChunkTileBounds(cx, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
+                if (cellClass == runClass)
                     continue;
 
-                overview.Dominant.Add(new MapOverviewRun { Row = cy, Start = runStart, Length = cx - runStart, Terrain = runTerrain });
+                overview.Cells.Add(new MapOverviewRun { Row = cy, Start = runStart, Length = cx - runStart, Class = runClass });
                 runStart = cx;
-                runTerrain = terrain;
+                runClass = cellClass;
             }
 
-            overview.Dominant.Add(new MapOverviewRun { Row = cy, Start = runStart, Length = columns - runStart, Terrain = runTerrain });
+            overview.Cells.Add(new MapOverviewRun { Row = cy, Start = runStart, Length = columns - runStart, Class = runClass });
         }
 
         using (WriteLock())
@@ -3503,14 +3504,18 @@ private readonly NetworkIdRegistry networkIds = new();
     }
 
     /// <summary>
-    /// One chunk's dominant terrain — O(1) via <see cref="ChunkTerrain"/> for an
-    /// in-bounds chunk. A null layout means no terrain was generated, which the
-    /// client renders as Land.
+    /// One chunk's overview class — the quantised built fraction via
+    /// <see cref="ChunkTerrain.BuiltTiles"/>, O(1) for an in-bounds chunk. A null layout
+    /// means no terrain was generated, which the client renders as empty country.
     /// </summary>
-    private static string DominantTerrain(GeneratedMap? layout, (int MinX, int MinY, int MaxX, int MaxY) chunk) =>
-        layout is null
-            ? "Land"
-            : ChunkTerrain.Dominant(layout, new MapBounds(chunk.MinX, chunk.MinY, chunk.MaxX, chunk.MaxY));
+    private static string CellClass(GeneratedMap? layout, (int MinX, int MinY, int MaxX, int MaxY) chunk)
+    {
+        if (layout is null)
+            return "Wild";
+
+        var rect = new MapBounds(chunk.MinX, chunk.MinY, chunk.MaxX, chunk.MaxY);
+        return ChunkTerrain.Classify(ChunkTerrain.BuiltTiles(layout, rect), rect.Area);
+    }
 
 
     private readonly record struct MapSnapshotCacheKey(

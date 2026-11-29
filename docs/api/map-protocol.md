@@ -8,7 +8,7 @@ client owns the pixels.
 |---|---|
 | `GET /api/map/manifest` | `MapManifest` - the world extent, the tile-encoding version, the chunk grid and the zoom-tier thresholds. Fetched once per session. |
 | `GET /api/map/chunks?cxMin&cyMin&cxMax&cyMax[&specHash]` | `MapChunkBatch` - the RLE tiles (and the buildings) for one viewport's chunk rect. |
-| `GET /api/map/overview[?specHash]` | `MapOverview` - the coarse whole-world raster, one dominant terrain per chunk (Tier A). |
+| `GET /api/map/overview[?specHash]` | `MapOverview` - the coarse whole-world raster, one built-density class per chunk (Tier A, encoding v2). |
 
 The shared constants and the chunk<->tile transform live in
 `Genelife.Contracts/Dtos/MapChunkProtocol.cs`; the wire DTOs live in
@@ -64,3 +64,35 @@ size) is superseded by this shared rule.
 to the defaults above only when the server omits `zoomTiers` (an older server) or sends a
 non-positive / non-finite value. The defaults mirror the contract constants
 `MapChunkProtocol.TilesToBlocksPixelsPerTile` / `BlocksToCartogramPixelsPerTile`.
+
+## `MapOverview` (Tier A) and its encoding version
+
+The overview is a **protocol requirement, not a convenience**: at far zoom a client cannot see
+tiles, so the overview *is* the data. It is one cell per chunk (64 tiles) in row-major RLE
+(`cells`: horizontal `{ row, start, length, class }` runs), fetched once when the map opens and
+stable for a given `specHash`.
+
+**Encoding v2 (`overviewEncodingVersion`, `MapChunkProtocol.OverviewEncodingVersion`).** A cell
+used to be the single **dominant terrain** of its 64×64-tile chunk. That is degenerate at the
+generator's densities: roads are ~3.5% of tiles and water ~2%, so neither can ever be the
+majority of 4,096 tiles, and every cell collapsed to `Land` — the whole map rendered as one flat
+rectangle below the cartogram threshold. A cell now carries the **quantised fraction of the
+chunk that is road infrastructure** (the region lattice plus the stored road segments), which
+survives downsampling:
+
+| `class` | Built fraction | Reads as |
+|---|---|---|
+| `Wild` | `0` | unbuilt country |
+| `Sparse` | `<= 5.5%` | the coarse industrial lattice |
+| `Settled` | `<= 9.5%` | the dense residential lattice |
+| `Dense` | `> 9.5%` | the core's arterials and ring collectors |
+| `None` | — | outside the world |
+
+The thresholds are calibrated to the default `RoadSpacing` = 24 (a dense-grid chunk carries
+6.15%-9.16% lattice). The **palette is the client's**, not the protocol's. Water is not a class
+of its own: it rides the lattice, so it is already inside the built fraction, and it also
+speckles roadless nature at ~2%, which cannot form a distinguishable class at this resolution.
+
+A client that does not recognise `overviewEncodingVersion` refuses the raster cleanly. The chunk
+payload is unchanged by this version, so a client's chunk cache is **not** purged by it — only the
+overview needs re-fetching.

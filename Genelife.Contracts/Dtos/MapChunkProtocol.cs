@@ -44,6 +44,18 @@ public static class MapChunkProtocol
     public const int TileEncodingVersion = 1;
 
     /// <summary>
+    /// Version of the coarse overview raster carried by <c>GET /api/map/overview</c>.
+    /// Bump it when the per-cell MEANING changes — v2 publishes a quantised built
+    /// (road-or-water) density class per cell instead of the single majority terrain
+    /// of a 64×64-tile chunk, which is degenerate at the generator's densities (roads
+    /// are ~3.5% of tiles and water ~2%, so neither can ever be a chunk's majority).
+    /// A client that does not recognise the value refuses the raster cleanly instead
+    /// of mis-colouring it. Independent of <see cref="TileEncodingVersion"/>: the chunk
+    /// payload is unchanged by this, so a client's chunk cache is not purged.
+    /// </summary>
+    public const int OverviewEncodingVersion = 2;
+
+    /// <summary>
     /// Rendered size of one tile, in <b>pixels per tile</b>, at or above which a client
     /// draws the 1:1 <b>tile</b> tier; below it the tile tier gives way to the next-coarser
     /// tier (the <b>block</b> tier when a client implements one, otherwise the whole-world

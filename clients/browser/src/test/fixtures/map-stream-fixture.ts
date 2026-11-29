@@ -5,14 +5,17 @@ import type {
   MapOverview,
   MapOverviewRun,
   MapTileRun,
-  OverviewTerrain
+  OverviewClass
 } from "../../contracts/hub";
+import { MAP_OVERVIEW_ENCODING_VERSION } from "../../contracts/hub";
 import type { ChunkRect } from "../../simulation/map/chunk-protocol";
 import type { MapTransport } from "../../simulation/map/map-session";
 
 const CHUNK = 64;
 const DEFAULT_SIZE = 1024;
 const SPEC_HASH = "fixture-stream";
+
+type FixtureTerrain = "Land" | "Road" | "Water";
 
 /**
  * A deterministic, procedural, chunk-streamed world used ONLY by fixture mode
@@ -51,7 +54,7 @@ export function createFixtureMapTransport(size = DEFAULT_SIZE): MapTransport {
   };
 }
 
-function terrainAt(x: number, y: number, size: number): OverviewTerrain {
+function terrainAt(x: number, y: number, size: number): FixtureTerrain {
   const half = size / 2;
   // A lake in the upper-right quadrant.
   const lx = x - half * 0.45;
@@ -63,60 +66,57 @@ function terrainAt(x: number, y: number, size: number): OverviewTerrain {
   return "Land";
 }
 
-function flagString(terrain: OverviewTerrain): string {
+function flagString(terrain: FixtureTerrain): string {
   if (terrain === "Water") return "Water";
   if (terrain === "Road") return "Land, Road";
   return "Land";
 }
 
 function buildOverview(size: number, chunksPerSide: number): MapOverview {
-  const dominant: MapOverviewRun[] = [];
+  const cells: MapOverviewRun[] = [];
   for (let row = 0; row < chunksPerSide; row++) {
-    // One dominant terrain per chunk, sampled on a 5×5 grid inside the chunk.
-    const codes: OverviewTerrain[] = [];
+    // One built-density class per chunk, sampled on a 5×5 grid inside the chunk.
+    const classes: OverviewClass[] = [];
     for (let col = 0; col < chunksPerSide; col++) {
       const baseX = -size / 2 + col * CHUNK;
       const baseY = -size / 2 + row * CHUNK;
-      codes.push(dominantTerrain(baseX, baseY, size));
+      classes.push(chunkClass(baseX, baseY, size));
     }
-    // RLE the row of dominants.
+    // RLE the row of classes.
     let start = 0;
-    for (let col = 1; col <= codes.length; col++) {
-      if (col === codes.length || codes[col] !== codes[start]) {
-        dominant.push({ row, start, length: col - start, terrain: codes[start]! });
+    for (let col = 1; col <= classes.length; col++) {
+      if (col === classes.length || classes[col] !== classes[start]) {
+        cells.push({ row, start, length: col - start, class: classes[start]! });
         start = col;
       }
     }
   }
   return {
     specHash: SPEC_HASH,
+    overviewEncodingVersion: MAP_OVERVIEW_ENCODING_VERSION,
     chunkSize: CHUNK,
     width: size,
     height: size,
     columns: chunksPerSide,
     rows: chunksPerSide,
-    dominant
+    cells
   };
 }
 
-function dominantTerrain(baseX: number, baseY: number, size: number): OverviewTerrain {
-  const counts: Record<OverviewTerrain, number> = { Land: 0, Road: 0, Water: 0, None: 0 };
+function chunkClass(baseX: number, baseY: number, size: number): OverviewClass {
+  let built = 0;
   for (let sy = 0; sy < 5; sy++) {
     for (let sx = 0; sx < 5; sx++) {
       const x = baseX + Math.floor(((sx + 0.5) / 5) * CHUNK);
       const y = baseY + Math.floor(((sy + 0.5) / 5) * CHUNK);
-      counts[terrainAt(x, y, size)]++;
+      if (terrainAt(x, y, size) !== "Land") built++;
     }
   }
-  let best: OverviewTerrain = "Land";
-  let bestCount = -1;
-  for (const key of ["Land", "Road", "Water"] as const) {
-    if (counts[key] > bestCount) {
-      best = key;
-      bestCount = counts[key];
-    }
-  }
-  return best;
+  const fraction = built / 25;
+  if (fraction <= 0) return "Wild";
+  if (fraction <= 0.055) return "Sparse";
+  if (fraction <= 0.095) return "Settled";
+  return "Dense";
 }
 
 function buildBatch(rect: ChunkRect, size: number, specHash: string): MapChunkBatch {

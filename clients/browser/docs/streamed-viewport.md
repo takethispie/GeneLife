@@ -10,7 +10,7 @@ redesign; the Godot half (`GeneLife.Desktop`, `scripts/Map/*`) is the proven pre
 
 | Tier | View | Source | Resolution |
 |---|---|---|---|
-| **A** | world / minimap | the server's coarse overview — one dominant terrain per chunk | 1 texel per 64-tile chunk (500×500 at 32000) |
+| **A** | world / minimap | the server's coarse overview — one built-density class per chunk (encoding v2) | 1 texel per 64-tile chunk (500×500 at 32000) |
 | **B** | local / camera | the server's chunk endpoints, RLE per chunk | 1:1, tiles |
 
 Never downscale Tier B for the world view (unreadable), never use Tier A for the local

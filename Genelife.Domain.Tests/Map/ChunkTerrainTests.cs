@@ -76,6 +76,65 @@ public class ChunkTerrainTests
         Assert.Equal("Road", ChunkTerrain.Dominant(layout, roadColumn));
     }
 
+    [Theory]
+    [InlineData(256, 256, 24, 0.02f)]   // whole 4x4 chunk grid, default pitch
+    [InlineData(257, 257, 24, 0.02f)]   // +1 -> 1-tile slivers on the far edge
+    [InlineData(300, 180, 24, 0.02f)]   // partial edges on both axes
+    [InlineData(64, 64, 4, 0.02f)]      // road-pitch floor: the road grid is ~44% of a chunk
+    [InlineData(2048, 2048, 24, 0.02f)] // larger sample of the uniform-exploit case
+    public void BuiltTiles_is_close_to_the_exact_footprint(
+        int width, int height, int roadSpacing, float waterFraction)
+    {
+        var options = new MapOptions { MapId = "w", Version = 1, Seed = 7, Width = width, Height = height };
+        var generation = new MapGenerationOptions { RoadSpacing = roadSpacing, WaterFraction = waterFraction };
+        var layout = new MapGenerator().Generate(options, generation);
+        var bounds = options.Bounds;
+        var network = layout.RoadNetwork!;
+
+        var columns = MapChunkProtocol.ChunksPerSide(width);
+        var rows = MapChunkProtocol.ChunksPerSide(height);
+
+        for (var cy = 0; cy < rows; cy++)
+        {
+            for (var cx = 0; cx < columns; cx++)
+            {
+                var (minX, minY, maxX, maxY) = MapChunkProtocol.ChunkTileBounds(
+                    cx, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY);
+                var rect = new MapBounds(minX, minY, maxX, maxY);
+
+                long exact = 0;
+                for (var y = minY; y <= maxY; y++)
+                {
+                    for (var x = minX; x <= maxX; x++)
+                    {
+                        if (network.IsLatticeRoad(x, y) || network.IsSegmentRoad(x, y))
+                            exact++;
+                    }
+                }
+
+                var approx = ChunkTerrain.BuiltTiles(layout, rect);
+                Assert.True(Math.Abs(approx - exact) <= 0.10 * rect.Area,
+                    $"chunk ({cx},{cy}): built {approx} vs exact {exact} (delta {Math.Abs(approx - exact)} of {rect.Area})");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The overview class boundaries: empty country is <c>Wild</c>, the coarse industrial
+    /// lattice is <c>Sparse</c>, the dense residential lattice is <c>Settled</c>, and the
+    /// core's arterials/rings (which push a chunk past the dense grid's own footprint) are
+    /// <c>Dense</c>.
+    /// </summary>
+    [Fact]
+    public void Classify_separates_empty_country_from_settlement()
+    {
+        Assert.Equal("None", ChunkTerrain.Classify(0, 0));
+        Assert.Equal("Wild", ChunkTerrain.Classify(0, 4096));
+        Assert.Equal("Sparse", ChunkTerrain.Classify(160, 4096));   // 3.9%
+        Assert.Equal("Settled", ChunkTerrain.Classify(300, 4096));  // 7.3%
+        Assert.Equal("Dense", ChunkTerrain.Classify(500, 4096));    // 12.2%
+    }
+
     private static string BruteForceDominant(GeneratedMap layout, int minX, int minY, int maxX, int maxY)
     {
         long land = 0, road = 0, water = 0, none = 0;

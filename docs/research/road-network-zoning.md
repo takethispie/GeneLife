@@ -23,11 +23,11 @@ one of them still carries a legacy local generator.
   (`Land | Road | Occupied | Reserved | Water`) and assigns a `MapZone` per lot.
 - Its identity is a **spec signature** — `ComputeSignature` (`MapGenerator.cs:334-360`) =
   `SHA256("MapGenerator|" + GeneratorVersion + "|" + MapId + ... + generation params)`. Clients
-  receive it as `MapManifest.SpecHash` and `MapOverview.SpecHash` (`MapChunkDtos.cs:22,109,136`)
+  receive it as `MapManifest.SpecHash` and `MapOverview.SpecHash` (`MapChunkDtos.cs`)
   and cache/purge on it. `GeneratorVersion` is **4** (`MapGenerator.cs:32`).
 - **The browser client has no generator at all.** It renders only server data: `MapTileRun` runs
   of `TileFlags` (`clients/browser/src/simulation/map/rle-decoder.ts`, `Road = 2`), plus
-  `MapOverview` dominant-terrain runs → cartogram (`src/simulation/map/map-tier-a.ts`,
+  `MapOverview` built-density-class runs (encoding v2) → cartogram (`src/simulation/map/map-tier-a.ts`,
   `buildCartogram` — "cannot see tiles ... built from the overview raster ALONE").
 - **The desktop client already consumes the same protocol** on its live path — `scripts/Map/
   MapSession.cs` (fetch the manifest once + the overview once → Tier A; batched chunk requests),
@@ -62,7 +62,7 @@ That is why this document lives in the **GeneLife** repository, not in `GeneLife
 | Landmarks | none | four hand-placed (tower, stadium, temple, monument) (`CityGen.cs:96-102`) |
 | Buildings | `BuildingPlacementService` + footprints | `Classify` lots of 10 tiles, size by zone |
 | Seed discipline | `MapOptions.Seed` feeds the spec + the water hash | `Hash(x,y)` — fixed-coefficient integer hash, seed baked as `Seed = 1337` |
-| Coarse tier | none client-side; the **live** far-zoom tier is the server's `MapOverview` (1 pixel per 64-tile chunk, dominant terrain) | a **local block tier**: `CityGen.Block = 8` (one cell = 8×8 source tiles), drawn by `CityChunkManager.BuildChunk(block:true)` via `CityGen.ClassifyBlock` |
+| Coarse tier | none client-side; the **live** far-zoom tier is the server's `MapOverview` (1 pixel per 64-tile chunk, built-density class v2) | a **local block tier**: `CityGen.Block = 8` (one cell = 8×8 source tiles), drawn by `CityChunkManager.BuildChunk(block:true)` via `CityGen.ClassifyBlock` |
 
 Two things follow, and they matter for every candidate below:
 
@@ -82,15 +82,18 @@ The brief states the regularity has a performance purpose: "the regular lattice 
 far end of the zoom range drawable and cheap". I checked what the far-zoom path actually consumes:
 
 - On the **live** path, far zoom is served by **`MapOverview`** — `Columns × Rows` (one pixel per
-  **chunk**, 64 tiles) carrying `MapOverviewRun` horizontal runs of *dominant terrain*
-  (`MapChunkDtos.cs:134-156`). The browser (`map-tier-a.ts`) and the desktop (`scripts/Map/
-  MapTierA.cs`, `BuildCartogram`, `:90`) both rasterise *that*.
+  **chunk**, 64 tiles) carrying `MapOverviewRun` horizontal runs of a **built-density class**
+  (encoding v2, `MapChunkDtos.cs`). The browser (`map-tier-a.ts`) rasterises *that*. (v2 replaced
+  the original single *dominant terrain* per cell, which was degenerate: roads are ~3.5% of tiles
+  and can never dominate a 4,096-tile chunk, so every cell collapsed to `Land` and the whole map
+  rendered as one flat rectangle at far zoom — card `t_1d79ec9c`.)
 - The legacy desktop city path has a separate **block tier** (`CityGen.Block = 8`) whose
   `ClassifyBlock` is explicitly documented to survive by majority vote, with street lines
   preserved (`CityGen.cs:247-278`).
 
-Neither path *samples lattice alignment*. Both **aggregate terrain per cell and keep the dominant
-value** (or, for streets, a preserved line). That works identically for an irregular network: a
+Neither path *samples lattice alignment*. The legacy path **aggregates terrain per cell and keeps
+the dominant value** (or, for streets, a preserved line); the live overview now aggregates the
+built fraction instead. The dominant-value form works identically for an irregular network: a
 block that is 40 % boulevard and 55 % park still has a dominant terrain.
 
 So the honest form of the constraint is not "regular roads keep far zoom cheap" but **three
@@ -99,9 +102,10 @@ measurable costs that irregular geometry can inflate**:
 1. **RLE run density on the wire.** `MapTileRun` is `(X, Y, Length, Flags)` per row. A lattice
    produces long equal runs with predictable breaks; a diagonal boulevard splits a row into shorter
    runs. This is the real, quantifiable cost — bytes per chunk — and it is directly measurable today.
-2. **Dominant-terrain ambiguity in the overview.** A block split ~50/50 between road and land has no
-   dominant value; the cartogram starts to flicker between neighbours at far zoom. Regular lattices
-   avoid this by construction because road cells are a minority everywhere.
+2. **Overview class ambiguity.** A block split ~50/50 between two density bands sits near a
+   threshold; the cartogram can flicker between neighbours at far zoom. The live overview now
+   quantises the built fraction, which is monotone in the lattice density, so the ambiguity is a
+   thin threshold boundary rather than the whole map.
 3. **Per-tile classification cost.** On the server, `Classify` must stay effectively O(1) per tile
    (`MapGenerator.cs:65-82`). A global optimisation cannot be evaluated per tile — see §5, this is
    what rejects the tensor-field family.
@@ -317,7 +321,7 @@ Nothing is committed on taste. In order:
    The first draft of this document wrongly claimed the symbol did not exist; it had read an older
    desktop revision (`91f07c9`, before the coarse-tileset work landed in `592fe92`).
 2. **Two coarse tiers exist, not one.** The **live** far-zoom tier is the server's `MapOverview`
-   (1 pixel per 64-tile chunk, dominant terrain). The legacy desktop city path *additionally* has the
+   (1 pixel per 64-tile chunk, built-density class v2). The legacy desktop city path *additionally* has the
    8×8-tile block tier above. Both *aggregate*, and neither depends on lattice alignment — so both
    survive a zoning change unharmed. What a zoning change can disturb is the **dominance itself**
    (measurement 2) and the wire runs (measurement 1), not the tiers.
@@ -339,7 +343,7 @@ Nothing is committed on taste. In order:
   (= 24), `WaterFraction = 0.02`, zone shares; `BuildingFootprints.MaxDimension = 23`
 - `Genelife.Domain/Map/MapZone.cs`, `TileFlags.cs`, `MapLot.cs`
 - `Genelife.Contracts/Dtos/MapChunkDtos.cs` — `MapManifest.SpecHash` (`:22`), `MapTileRun`,
-  `MapOverview` (`:134`) / `MapOverviewRun` (`:146`); `MapChunkProtocol.cs` — chunk grid + zoom tiers
+  `MapOverview` / `MapOverviewRun`; `MapChunkProtocol.cs` — chunk grid + zoom tiers
 - `Genelife.Application/Services/SimulationEngine.cs:373,8549` — generation entry points
 - `docs/research/world-scale-migration-32000.md`, `building-sizing-and-world-scale.md` — prior rulings
 - `docs/api/map-protocol.md` — the manifest/chunk/overview contract both clients read
@@ -607,9 +611,12 @@ chunks grouped by the chunk centre's region:
 - **§2-cost 1 (wire bytes): improves everywhere it changes.** Fewer street lines = fewer runs per row. The
   candidates that move geometry off the grid go the other way: Warp **+10.1 %** core / **+15.0 %** residential,
   DistrictPitch **+15.6 % / +18.4 %**. This is the second reason to keep alignment.
-- **§2-cost 2 (overview ambiguity): a non-issue.** Ambiguous chunks (dominant terrain < 55 %) = **0.00 %** for all
-  six candidates over 4,000 sampled chunks; road share of area moves 3.6 % → 3.7 %. The §8-2 threshold (< 2 %) is
-  met by a wide margin, so the far-zoom raster stays a per-chunk dominant-terrain raster with no new work.
+- **§2-cost 2 (overview fidelity): the original "ambiguity" metric was the wrong one.** Ambiguous chunks
+  (dominant terrain < 55 %) = **0.00 %** for all six candidates over 4,000 sampled chunks, which looked like a
+  non-issue — but that is exactly the defect: at these densities *no* chunk is ever near 50/50 because roads are
+  only ~3.5 % of tiles, so the dominant terrain is always `Land` and the far-zoom raster was **one flat colour**.
+  Card `t_1d79ec9c` replaced the per-chunk dominant terrain with a quantised built-density class (encoding v2),
+  which does carry the settlement footprint at far zoom.
 - **§2-cost 3 / §8-3 (per-tile classification): 0.0254 → 0.0467 µs/tile = 1.84×, inside the 2× threshold but the
   biggest single regression in this amendment.** It is the wavy-district lookup (two bilinear noise fields). The
   fix is in the design, not in the threshold: **precompute the district table once per world** (32000/480 = 67²
