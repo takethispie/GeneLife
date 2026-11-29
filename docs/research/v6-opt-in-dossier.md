@@ -12,7 +12,7 @@ an open research question.** Both V6 opt-ins are already resolved in the tree:
 
 | Opt-in | State | Evidence |
 |---|---|---|
-| `SimulationEngine.StaggerCadence` (cadence phase offsets) | Implemented, **default off**, stays off | Release re-measurement merged in `cf36bda`; decision text in `docs/plans/roadmap-v6/IMPLEMENTATION.md` (Opt-in decisions); board card notes "no Release gain (2k gate p95 1.97 ms off vs 2.72 ms on, within noise)" |
+| `SimulationEngine.StaggerCadence` (cadence phase spread) | Implemented, **default ON** | Release re-measurement merged in `cf36bda` (LoadHarness — blind to the heavy monthly systems and to a 1-in-100 spike); superseded by the real-population measurement in `docs/plans/roadmap-v6/02-lock-and-cadence-structure/tech/03-cadence-phase-staggering.md` and `IMPLEMENTATION.md` (5k month boundary 56–62 ms → 2–20 ms, production overruns 3 → 0) |
 | `SimulationEngine.ParallelSystems` (Arch `InlineParallelEntityQuery` passes) | **Removed entirely** — passes are serial-only | `65df943` *"fix(sim): remove parallel passes that leaked foreground threads"*; `docs/plans/roadmap-v6/IMPLEMENTATION.md` step 3.2 |
 
 **Do not conflate two different band misses.** They are distinct causes and the distinction is easy to
@@ -20,7 +20,9 @@ get wrong in a report:
 
 - **Staggering band shift** (measured only in the staggered arm, same seed): `balance-200-21` median rent
   burden 0.4369 vs the 0.40 ceiling, Gini 0.7866 vs 0.70; offsets zeroed, same seed, pass at 0.3765 /
-  0.595. This is an artefact of the opt-in and is the reason the default stays zero.
+  0.595. **Superseded:** the same seed passes today with the phase spread ON, and the live
+  default-path miss below was bisected to the consumption ordering — so the shift attributed here to
+  staggering was the consumption change, and the spread is on by default.
 - **Live default-path miss**: median rent burden 0.4041 at 200/seed 21 (per `IMPLEMENTATION.md` known
   follow-ups), 0.4041 / 0.4619 / 0.4619 and Gini 0.7802 / 0.7699 / 0.7881 at 200/1k/2k (`a87d745`).
   pedro bisected this to `5ddc300` (monthly consumption pass Order 460 → 506), **not** to staggering.

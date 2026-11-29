@@ -108,24 +108,37 @@ public class EconomyInvariantGuardrailTests
     {
         using var engine = Seeded(120, seed: 21);
 
-        var ticks = engine.Economy!.Clock.TicksPerYear;
-        for (var i = 0; i < ticks; i++)
-            engine.Tick(DeltaTime);
-
+        // Five years, sampled every 10 ticks. Hunger decays 0.5/s (2.5 per sim-month)
+        // from the generator's ~100 and the decision threshold is 50, so a one-year run
+        // only samples the pre-restoration decay; and `full` at ONE tick is an instant —
+        // a population mid-cycle can legitimately show none — so the guard tracks the
+        // best sample over the run rather than a single end-of-year count.
+        var clock = engine.Economy!.Clock;
+        var ticks = 5 * clock.TicksPerYear;
         var full = 0;
-        engine.ExecuteWithWorld(world =>
+
+        for (var i = 0; i < ticks; i++)
         {
-            var query = new QueryDescription().WithAll<Needs>().WithNone<Dead>();
-            world.Query(in query, (ref Needs needs) =>
+            engine.Tick(DeltaTime);
+            if (engine.CurrentTick % 10 != 0)
+                continue;
+
+            engine.ExecuteWithWorld(world =>
             {
-                if (needs.Hunger >= 99f)
-                    full++;
+                var query = new QueryDescription().WithAll<Needs>().WithNone<Dead>();
+                var atFull = 0;
+                world.Query(in query, (ref Needs needs) =>
+                {
+                    if (needs.Hunger >= 99f)
+                        atFull++;
+                });
+                full = Math.Max(full, atFull);
+                return 0;
             });
-            return 0;
-        });
+        }
 
         Assert.True(full > 0,
-            "no genos reached full hunger in a year of simulation - need restoration is disabled");
+            "no genos reached full hunger in five years of simulation - need restoration is disabled");
     }
 
     /// <summary>

@@ -80,10 +80,10 @@ Feature roadmaps (`roadmap-vN`) record delivered implementation only. Production
 **Target:** eliminate dropped ticks by cutting per-tick cost and lock contention; 20 Hz loop inside its 50 ms budget at 2,000 genoses and under 32-player load.
 
 - **Features:** runtime/hot-path trims (Tier 1), lock/cadence structure (Tier 2), architecture/parallelism (Tier 3).
-- **Key decisions:** server GC/concurrent GC/tiered PGO/R2R; throttled overrun logging; indexed company snapshots; appearance cache; pooled event lists; `ReaderWriterLockSlim` replacing global lock; cadence `Offset` (opt-in); `TryGet` dedupe; sampled per-system timing; pathfinding iteration cap; dedicated simulation thread; parallel per-entity passes (opt-in); async snapshot build.
-- **Delivered:** all Tier 1–3 changes landed. Two deliberately opt-in: cadence staggering (breaks balance bands — 0.4369 vs 0.40 rent burden) and parallel per-entity passes (5k p95 6.4→11 ms in Debug). Merged entity passes rejected (DecisionSystem ordering). Legacy admin mutations now go through typed admin commands.
+- **Key decisions:** server GC/concurrent GC/tiered PGO/R2R; throttled overrun logging; indexed company snapshots; appearance cache; pooled event lists; `ReaderWriterLockSlim` replacing global lock; cadence `Offset` + registry phase spread (on by default); `TryGet` dedupe; sampled per-system timing; pathfinding iteration cap; dedicated simulation thread; parallel per-entity passes (opt-in); async snapshot build.
+- **Delivered:** all Tier 1–3 changes landed. Cadence staggering (the periodic phase spread) is ON by default — the earlier "breaks balance bands" reading was a LoadHarness/p95 artefact; parallel per-entity passes were removed (5k p95 6.4→11 ms in Debug). Merged entity passes rejected (DecisionSystem ordering). Legacy admin mutations now go through typed admin commands.
 - **Measurements:** 1k p95 2.74→0.20 ms; 5k p95 6.43→5.95 ms; allocation roughly flat (dominated by economy systems). 32-player soak passes.
-- **Open:** legacy admin endpoints wait up to 50 ms for the next tick (could move to 202 + command-id pattern). `StaggerCadence` was re-measured in Release: no gain (2k p95 1.97 vs 2.72 ms, within noise), stays opt-in/off; `ParallelSystem`s removed in 3.2.
+- **Open:** legacy admin endpoints wait up to 50 ms for the next tick (could move to 202 + command-id pattern). `StaggerCadence` (the phase spread) is on by default: 5k month-boundary tick 56–62 ms → 2–20 ms and production overruns 3 → 0 on the real-population harness; `ParallelSystem`s removed in 3.2.
 
 ## V8 — Desktop Client (Godot 4.7 / C#)
 
@@ -127,7 +127,7 @@ then the interaction models the UI spec already commits to.
 - V1–V4: implemented and release-ready.
 - V5: released. Production release checks in [`release-roadmap-V5/`](release-roadmap-V5/README.md) are complete.
 - **V5 balance regression — fixed:** 1k rent burden 0.4619 and Gini 0.7699 (bisected to `5ddc300`, which shipped in V5) are back inside the bands after the rent-burden rebalance (`ede655b`): rent 0.3359 and Gini 0.57 at 1k. Perf-tier bands green.
-- V6: implemented; `StaggerCadence` re-measured in Release — no gain, stays opt-in/off (`ParallelSystem`s removed in 3.2).
+- V6: implemented; cadence staggering (the periodic phase spread) is ON by default — the earlier "no gain" Release reading was a LoadHarness/p95 artefact (real-population 5k: month boundary 56–62 ms → 2–20 ms, production overruns 3 → 0) (`ParallelSystem`s removed in 3.2).
 - **V7: defining.** Economic closure & balance bands (spine), the operator plane, and persistence
   durability. No track is released. See [`roadmap-v7/`](roadmap-v7/README.md) for the plan and
 [`roadmap-v7/STATUS.md`](roadmap-v7/STATUS.md) for delivered state.
