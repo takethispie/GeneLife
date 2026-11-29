@@ -219,7 +219,11 @@ public sealed class CandidateGenerator
     {
         var radius = options.NeighbourRadiusTiles;
 
-        if (pool is not null && pool.Count <= spatial.EntityCount)
+        // Walk the cheaper side. The comparison must be pool-vs-AOI, not pool-vs-world:
+        // the pool is a subset of the world, so `pool.Count <= spatial.EntityCount` is
+        // always true and would silently turn this local query into one full pool scan
+        // per genos (O(n^2) for the monthly pass). CountInRadius is the real AOI size.
+        if (pool is not null && pool.Count <= spatial.CountInRadius(position, radius))
         {
             float radiusSq = radius * radius;
             foreach (var (candidate, entry) in pool)
