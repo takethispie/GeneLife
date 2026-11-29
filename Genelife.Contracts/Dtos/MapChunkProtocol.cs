@@ -43,6 +43,35 @@ public static class MapChunkProtocol
     /// </summary>
     public const int TileEncodingVersion = 1;
 
+    /// <summary>
+    /// Tile count above which the whole-map snapshot path (<c>MapSnapshot</c>,
+    /// <c>GET /api/map/snapshot</c>, the <c>SendMapSnapshot</c> broadcast) is
+    /// disabled.
+    ///
+    /// <para>
+    /// The whole-map path is <c>O(area)</c>: it run-length encodes every row of
+    /// the entire world into one payload. At 32000×32000 (1.024e9 tiles) that is
+    /// ~11 GB of runs — a single cold build measured <b>128,975 ms and 4.69 GB</b>
+    /// on the dev server, and the cached snapshot is what put the API heap in the
+    /// tens of GB. It is retained only for the scale it was built for: the former
+    /// 512-per-side world cap (<c>512² = 262,144</c> tiles), which covers the 256
+    /// default, the fixtures and the legacy client. Above the budget the world is
+    /// served exclusively by the chunk protocol
+    /// (<c>/api/map/manifest</c> + <c>/api/map/chunks</c> + <c>/api/map/overview</c>),
+    /// which the client already uses (docs/research/world-scale-migration-32000.md §4.2).
+    /// </para>
+    /// </summary>
+    public const long WholeMapSnapshotTileBudget = 512L * 512L;
+
+    /// <summary>
+    /// True when the whole-map snapshot path may be materialised for a
+    /// <paramref name="width"/> × <paramref name="height"/> world. An empty world
+    /// (either side non-positive) has no tiles to materialise, so it is trivially
+    /// supported.
+    /// </summary>
+    public static bool WholeMapSnapshotSupported(int width, int height) =>
+        width <= 0 || height <= 0 || (long)width * height <= WholeMapSnapshotTileBudget;
+
     /// <summary>Chunks needed to cover a world <paramref name="extent"/> tiles wide.</summary>
     public static int ChunksPerSide(int extent) =>
         extent <= 0 ? 0 : (extent + ChunkSize - 1) / ChunkSize;

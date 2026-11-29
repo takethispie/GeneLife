@@ -3172,7 +3172,7 @@ private readonly NetworkIdRegistry networkIds = new();
             MinY = options.Bounds.MinY,
             MaxX = options.Bounds.MaxX,
             MaxY = options.Bounds.MaxY,
-            Tiles = layout is null
+            Tiles = layout is null || !MapChunkProtocol.WholeMapSnapshotSupported(options.Width, options.Height)
                 ? new List<MapTileRun>()
                 : BuildMapTileRuns(layout, options.Bounds, 0, 0),
             Buildings = buildings
@@ -3185,6 +3185,22 @@ private readonly NetworkIdRegistry networkIds = new();
         }
 
         return snapshot;
+    }
+
+    /// <summary>
+    /// True when the loaded world's whole-map snapshot path may be materialised.
+    /// Above <see cref="MapChunkProtocol.WholeMapSnapshotTileBudget"/> the world is
+    /// served by the chunk protocol only, so the whole-map build/broadcast is
+    /// skipped rather than materialising an <c>O(area)</c> payload
+    /// (docs/research/world-scale-migration-32000.md §4.2).
+    /// </summary>
+    public bool IsWholeMapSnapshotSupported()
+    {
+        using (WriteLock())
+        {
+            return mapContext is null
+                || MapChunkProtocol.WholeMapSnapshotSupported(mapContext.Options.Width, mapContext.Options.Height);
+        }
     }
 
     /// <summary>

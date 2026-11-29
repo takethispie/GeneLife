@@ -1,3 +1,4 @@
+using Genelife.Api.DTOs;
 using Genelife.Api.Services;
 using Genelife.Map;
 
@@ -36,5 +37,47 @@ public class MapSnapshotTests
         }
 
         Assert.Equal(map.Placements.Count, snapshot.Buildings.Count);
+    }
+
+    [Theory]
+    [InlineData(256, 256, true)]
+    [InlineData(512, 512, true)]
+    [InlineData(512, 513, false)]
+    [InlineData(32000, 32000, false)]
+    [InlineData(0, 0, true)]
+    public void Whole_map_snapshot_support_follows_the_tile_budget(int width, int height, bool expected) =>
+        Assert.Equal(expected, MapChunkProtocol.WholeMapSnapshotSupported(width, height));
+
+    [Fact]
+    public void BuildMapSnapshot_omits_tiles_above_the_whole_map_tile_budget()
+    {
+        // 1024×1024 = 1,048,576 tiles > the 262,144-tile budget. Generation is a
+        // pure function of the coordinate, so this is cheap to stand up.
+        using var engine = new SimulationEngine();
+        engine.MapOptions = new MapOptions { Width = 1024, Height = 1024 };
+        engine.Initialize();
+
+        Assert.False(engine.IsWholeMapSnapshotSupported());
+
+        var snapshot = engine.BuildMapSnapshot();
+
+        // No O(area) materialisation: the world is served by the chunk protocol.
+        Assert.Empty(snapshot.Tiles);
+        // Metadata is still served, so Welcome/MapStatus keep working.
+        Assert.Equal("world", snapshot.MapId);
+        Assert.Equal(1024, snapshot.Width);
+    }
+
+    [Fact]
+    public void BuildMapSnapshot_materialises_tiles_within_the_tile_budget()
+    {
+        using var engine = new SimulationEngine();
+        engine.MapOptions = new MapOptions { Width = 256, Height = 256 };
+        engine.Initialize();
+
+        Assert.True(engine.IsWholeMapSnapshotSupported());
+
+        var snapshot = engine.BuildMapSnapshot();
+        Assert.Equal(256 * 256, snapshot.Tiles.Sum(run => run.Length));
     }
 }

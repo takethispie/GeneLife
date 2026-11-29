@@ -240,6 +240,14 @@ The server and the browser client must adopt the **same two rules**.
   regenerated on demand. Schema bump `16 → 17` (`PersistedWorldState.cs:5`) with a Marten projection for the event
   change (`MapProjectionCoverageTests.cs:26-33`).
 
+**Implemented — whole-map tile budget (tech-leader).** The whole-map path is now gated by
+`MapChunkProtocol.WholeMapSnapshotTileBudget` (262,144 tiles = the former 512-per-side cap, the largest world the
+whole-map protocol was ever built for). Above it: `SimulationEngine.BuildMapSnapshot` omits the tile
+materialisation, `GET /api/map/snapshot` answers `409 { code: "map-too-large" }` pointing at the manifest/chunk
+endpoints, and neither the connect broadcast nor `SnapshotBroadcastService` builds or sends the whole-map snapshot.
+This removes the measured 129 s / 4.7 GB build at 32000×32000 that put the API heap in the tens of GB. The 256
+default, the fixtures and the legacy-client path stay on the whole-map protocol unchanged.
+
 ### 4.3 Rule 3 — the client keeps a chunk cache, never a whole-map array
 
 - The browser's `rle-decoder.ts` must decode **into a bounded chunk cache** (LRU of visible ± margin chunks), exactly

@@ -161,4 +161,43 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
         var status = await client.GetAsync("/api/simulation/status", CancellationToken);
         Assert.Equal(HttpStatusCode.OK, status.StatusCode);
     }
+
+    [Fact]
+    public async Task Whole_map_snapshot_is_refused_above_the_tile_budget()
+    {
+        var client = CreateClient(AdminToken());
+        await EnsureSimulationRunning(client);
+
+        // 512×513 = 262,656 tiles — just over the 262,144-tile whole-map budget.
+        var created = await client.PostAsJsonAsync(
+            "/api/map/create",
+            new CreateMapRequest(51, 512, 513, 0, 51, null, null, true),
+            CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+
+        var player = CreateClient(PlayerToken());
+        var response = await player.GetAsync("/api/map/snapshot", CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(CancellationToken));
+        Assert.Equal("map-too-large", document.RootElement.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task Whole_map_snapshot_is_served_within_the_tile_budget()
+    {
+        var client = CreateClient(AdminToken());
+        await EnsureSimulationRunning(client);
+
+        var created = await client.PostAsJsonAsync(
+            "/api/map/create",
+            new CreateMapRequest(52, 128, 128, 0, 52, null, null, true),
+            CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+
+        var player = CreateClient(PlayerToken());
+        var response = await player.GetAsync("/api/map/snapshot", CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
 }
