@@ -1,0 +1,95 @@
+=== t_4598e8a7 - relaxed-lattice measurement harness ===
+DESKTOP-PA3LM37  Microsoft Windows NT 10.0.26200.0  .NET 10.0.15
+world: 32000x32000, seed 1, MapGenerationOptions.Default
+  RoadSpacing=24 CoreRadius=0.38 ResidentialRadius=0.75 IndustrialRadius=0.92 CollectorRings=2 ArterialCount=8
+  generated in 859 ms; lots=1,774,224; segments=7,438
+  SpecHash: FC97B4555B52A3A9688CC5B6C73EF532A33E00B6FCF5C3DDAD984EC0B0ECEECF
+
+## 0. Today's composition - the claim this card revises
+  768x768 at the origin: road tiles 51,411 (8.7 % of window)
+    on the plain 24-lattice: 48,128 = 93.6 % of road tiles
+    drawn by a segment (arterial/ring/lane): 3,562 = 6.9 %
+    region Core        area 589,824  road 51,411  density 8.7 %
+  road density by probe (256-tile probe at +d on x):  0:10.1%  3000:8.4%  6000:6.1%  9000:6.2%  12000:4.5%  13500:2.9%
+  straight street runs in the window: p50=2 p95=20 max=768 tiles
+  block pitch along row y=7: p50=24 min=11 max=24 distinct=3
+  dead ends per 1,000 lattice road tiles: 0.00
+
+## 1. Collector rings - CollectorRings=2, configured vs observable
+  segments by class: Arterial=960, Collector=832, IndustrialLink=3,380, NatureLane=2,266
+  ring radii (code): rf = k/(rings+1) of the CORE radius; coreRx=6080 coreRy=6080 tiles
+    ring 1: rf=0.333 radius x=2027 y=2027 tiles; road found on 559/720 sampled points (77.6 %)
+    ring 2: rf=0.667 radius x=4053 y=4053 tiles; road found on 472/720 sampled points (65.6 %)
+  proposed ring ladder (fractions of the core radius):  304  608  1216  2432  3648  4864 tiles
+    rings inside the 768-tile origin window (r < 384): 304
+  the 768-tile probe window reaches 384 tiles along x; the inner ring is at 2027 tiles - 5.3x outside it.
+  wire format: MapTileRun carries TileFlags only (Land|Road|Water|Occupied|Reserved). RoadClass is NOT
+    serialised, so a 1-tile collector and a 1-tile local street are the same two bytes to both clients.
+  ring geometry: 32-point polyline -> chord 397 tiles, sagitta 9.8 tiles
+  ring circumference: 12734 tiles (core diameter 4053 tiles = 12.7 % of the world width)
+
+## 2. Variants over the same world - window metrics (768 at origin, 1:1)
+  variant        road%  on24%  deadEnds/1k  runP50  runP95 runMax  blockP50 blockP95 blockMax distinctPitch  fullRows
+  Baseline         8.7    94         0.00       2     20    768       24       24      24              3        64
+  Prune            7.8    93         0.27       2    121    768       24       48      48              4        32
+  PruneWide       10.8    69         0.00       2      5    768       24       48      48              6        52
+  Districts       11.3    63         0.22       2      6    768       24       48      96              7        61
+  Warp             8.8    22         5.11       2    165    768       24       24      24              3         4
+  DistrictPitch    8.9     7         7.18       2    192    384       20       24      24              7         0
+
+## 3. Wire cost - MapTileRun count and JSON bytes per 64x64 chunk, by region (625 sampled chunks)
+  variant        region       chunks         runs    bytes   delta vs baseline
+  Baseline       Core            79        32,206 1,429,395      0.0 %
+  Baseline       Residential    196        85,226 3,769,370      0.0 %
+  Baseline       Industrial     138        43,557 1,902,184      0.0 %
+  Baseline       Nature         212        45,036 1,901,258      0.0 %
+  Prune          Core            79        29,932 1,326,029     -7.2 %
+  Prune          Residential    196        65,040 2,839,710    -24.7 %
+  Prune          Industrial     138        33,183 1,420,207    -25.3 %
+  Prune          Nature         212        45,035 1,901,204     -0.0 %
+  PruneWide      Core            79        30,432 1,349,678     -5.6 %
+  PruneWide      Residential    196        68,958 3,022,887    -19.8 %
+  PruneWide      Industrial     138        38,224 1,654,567    -13.0 %
+  PruneWide      Nature         212        45,035 1,901,204     -0.0 %
+  Districts      Core            79        27,300 1,208,382    -15.5 %
+  Districts      Residential    196        70,838 3,114,076    -17.4 %
+  Districts      Industrial     138        39,799 1,728,797     -9.1 %
+  Districts      Nature         212        45,035 1,901,204     -0.0 %
+  Warp           Core            79        35,548 1,573,430     10.1 %
+  Warp           Residential    196        98,468 4,336,514     15.0 %
+  Warp           Industrial     138        43,557 1,902,130     -0.0 %
+  Warp           Nature         212        45,036 1,901,258      0.0 %
+  DistrictPitch  Core            79        37,396 1,652,858     15.6 %
+  DistrictPitch  Residential    196       101,439 4,461,143     18.4 %
+  DistrictPitch  Industrial     138        43,597 1,903,884      0.1 %
+  DistrictPitch  Nature         212        45,036 1,901,258      0.0 %
+
+## 4. Overview fidelity - ambiguous dominant terrain (<55 %) over 4,000 sampled chunks
+  Baseline       ambiguous  0.00 %   road share of sampled area  3.6 %
+  Prune          ambiguous  0.00 %   road share of sampled area  2.1 %
+  PruneWide      ambiguous  0.00 %   road share of sampled area  3.7 %
+  Districts      ambiguous  0.00 %   road share of sampled area  3.7 %
+  Warp           ambiguous  0.00 %   road share of sampled area  4.3 %
+  DistrictPitch  ambiguous  0.00 %   road share of sampled area  4.4 %
+
+## 5. Per-tile cost of the lattice decision (200,000 random tiles, best of 3; segment lookup excluded - unchanged)
+  today (regionAt + Mod)                  0.0293 æs/tile
+  districts (region + 1-2 hash draws)     0.0498 æs/tile
+  warp (region + 8 hash draws)            0.0407 æs/tile
+  per-district pitch/offset (3 hashes)    0.0375 æs/tile
+
+## 6. Lot integrity - do the variant's streets stay off the lot interiors?
+  lots fully inside the 768 window: 1,024
+  Baseline       lots with a street inside the parcel:    170 =  16.6 %   parcel tiles lost:  0.61 %
+  Prune          lots with a street inside the parcel:    170 =  16.6 %   parcel tiles lost:  0.61 %
+  PruneWide      lots with a street inside the parcel:    496 =  48.4 %   parcel tiles lost:  3.64 %
+  Districts      lots with a street inside the parcel:    560 =  54.7 %   parcel tiles lost:  4.59 %
+  Warp           lots with a street inside the parcel:  1,024 = 100.0 %   parcel tiles lost:  7.51 %
+  DistrictPitch  lots with a street inside the parcel:  1,014 =  99.0 %   parcel tiles lost:  9.05 %
+
+## 7. Determinism - the variants are pure functions of (x, y, seed)
+   districts: two independent evaluations of the same window identical: True
+   segments reproduce across generator instances (4096ý, seed 1): True (2,125 segments)
+   a different seed moves the network: True
+
+DONE
