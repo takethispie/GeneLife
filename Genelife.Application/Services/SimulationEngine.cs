@@ -6932,6 +6932,72 @@ private readonly NetworkIdRegistry networkIds = new();
     }
 
     /// <summary>
+    /// The agents' draw positions for one tile rectangle (or the whole world when
+    /// no rectangle is given), stamped with the simulation tick they were read at.
+    ///
+    /// <para>
+    /// This is its OWN resource, not part of the map protocol. Agents move every
+    /// tick, so their positions cannot ride the static, cacheable chunk batch:
+    /// that would either force a batch rebuild per tick or serve stale tiles. The
+    /// read is a single <c>O(genoses)</c> scan under the world lock and allocates
+    /// only the returned DTOs — it runs on the HTTP thread, never inside the tick,
+    /// so it adds nothing to the simulation's per-tick allocation.
+    /// </para>
+    ///
+    /// <para>
+    /// Filtering is by the agent's <see cref="TilePosition"/> with an inclusive
+    /// <c>[min, max]</c> rectangle, so a client that passes the tile rect it is
+    /// drawing gets exactly the agents whose tile is inside it. When
+    /// <paramref name="minX"/>..<paramref name="maxY"/> are all null the whole
+    /// population is returned (about 5000 rows — the caller decides whether it
+    /// wants that cost, see the endpoint). A partially-specified rect is rejected
+    /// by the endpoint, not here.
+    /// </para>
+    /// </summary>
+    public GenosPositionBatch BuildGenosPositions(int? minX, int? minY, int? maxX, int? maxY)
+    {
+        using (WriteLock())
+        {
+            var batch = new GenosPositionBatch { AsOfTick = tick };
+            if (world is null)
+                return batch;
+
+            var filter = minX.HasValue && minY.HasValue && maxX.HasValue && maxY.HasValue;
+            if (filter && (minX!.Value > maxX!.Value || minY!.Value > maxY!.Value))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(minX),
+                    $"The genos position rectangle ({minX},{minY})..({maxX},{maxY}) is inverted.");
+            }
+
+            var currentWorld = world;
+            var query = new QueryDescription().WithAll<GenName, Needs, CurrentAction, NetworkId>();
+            currentWorld.Query(in query, (Entity entity, ref GenName name, ref Needs needs, ref CurrentAction action, ref NetworkId id) =>
+            {
+                if (filter)
+                {
+                    if (!currentWorld.TryGet<TilePosition>(entity, out var tilePosition))
+                        return;
+                    var tile = tilePosition.Tile;
+                    if (tile.X < minX!.Value || tile.X > maxX!.Value ||
+                        tile.Y < minY!.Value || tile.Y > maxY!.Value)
+                        return;
+                }
+
+                var position = new GenosPosition { NetworkId = id.Value };
+                if (currentWorld.TryGet<Location>(entity, out var location))
+                {
+                    position.X = location.Position.X;
+                    position.Y = location.Position.Y;
+                }
+                batch.Genoses.Add(position);
+            });
+
+            return batch;
+        }
+    }
+
+    /// <summary>
     /// Network id of a placed building entity, or null when the entity is missing,
     /// dead, destroyed, unplaced or absent from the network-id registry. Callers
     /// project this into a nullable client field where null means "unknown".
