@@ -32,6 +32,13 @@ namespace Genelife.UnitTests.Map;
 /// move at all, which is the evidence that only the water draw changed.
 /// <see cref="MapGenerator.GeneratorVersion"/> went to 4 in the same change.
 /// </para>
+///
+/// <para>
+/// The tile digests did <b>not</b> move when zoning went spatial
+/// (<c>docs/research/road-network-zoning.md</c> §6.1, <see cref="MapGenerator"/>
+/// version 5): the terrain classifier is untouched. Only the lots' zones — and so
+/// the spec signature below — changed.
+/// </para>
 /// </summary>
 public class MapGenerationGoldenTests
 {
@@ -109,7 +116,11 @@ public class MapGenerationGoldenTests
     /// deliberate: <see cref="MapGenerator.GeneratorVersion"/> is part of the
     /// spec, so a change to the algorithm or the spec format is meant to move
     /// this constant (and its version) on purpose, never silently reuse a
-    /// signature that would then describe two different worlds.
+    /// signature that would then describe two different worlds. It moved to
+    /// <b>5</b> when zoning became spatial
+    /// (<c>docs/research/road-network-zoning.md</c> §6.1): the terrain is
+    /// unchanged, so the tile digests above did NOT move, but the lots' zones and
+    /// therefore the spec — which now carries the zone-band options — did.
     /// </summary>
     [Fact]
     public void Signature_is_a_pure_function_of_the_generator_spec()
@@ -119,7 +130,7 @@ public class MapGenerationGoldenTests
             MapGenerationOptions.Default);
 
         Assert.Equal(
-            "1E01F9C486DB58E5AEA992EFDDF7A70AE0FDDA65D92D6AFFC7AD72A4BEC43FE8",
+            "52421F95E1A1426411564998F4C87C8D9840341317452B19E271A99855743011",
             map.CanonicalSignature);
     }
 
