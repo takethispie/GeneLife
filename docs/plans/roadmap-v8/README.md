@@ -72,6 +72,35 @@ so the remaining work is surface, which is why the total is weeks rather than mo
 sizing has NOT been validated area-by-area against all 11 web capability areas; P2/P3 are the
 softer numbers.
 
+## Dependencies: V7, and what can run alongside
+
+Checked against `roadmap-v7/` on 2026-11-29. **There is no hard blocker** — tracks 01 and 02 need
+nothing from V7, which is why the assembly card was safe to release the day it was written. The
+couplings are contracts to agree, not gates to wait on.
+
+**Settle the shape first, then build in parallel**
+- **V8 track 03 (live HUD) needs V7 track 03's staleness contract.** V7-T3's read-model staleness
+  guards define what a stale read model looks like server-side; V8-T3's "absence is a state" and
+  AC-4b (a stale `asOfTick` renders the re-request state) are the client half of that same contract.
+  Do not invent a second definition of stale.
+- **V8 track 04 (interaction models) should follow V7 track 02's command pattern.** V7-T2 moves the
+  legacy admin endpoints to `202 Accepted` + `/api/commands/{id}`. V8's player actions are
+  server-authoritative commands and should use that shape rather than inventing a third.
+
+**Independent — these run in parallel with V7 with no coordination**
+- V8 tracks 01 (assembly) and 02 (genos surface) depend on **nothing** in V7; the occupancy data
+  V8-T2 needs is already delivered (`t_15b9187e`).
+- V8 track 05 (interiors) has no V7 touchpoint at all.
+- **V7 track 01 (economic closure) is NOT a dependency.** V8 displays the economy and never computes
+  it, so a moving band cannot break the client — but rebalancing will churn HUD evidence screenshots,
+  so do not freeze them against a band that is mid-rebalance.
+
+**Corrections V7 needed first (done 2026-11-29)**
+V7's README claimed "another performance roadmap would be inventing work", and its STATUS declared
+p95 sufficient with the tail deliberately unbudgeted. Both were stale after the PO reversed the perf
+freeze and after the 32000 extent showed that single enormous ticks were what actually dropped ticks.
+Corrected in place, with the amendment recorded in V7's STATUS rather than silently rewritten.
+
 ## What is NOT a choice
 
 - **C#/desktop-only.** Settled on card `t_3d56491e`. No GDScript rewrite, no web build.
