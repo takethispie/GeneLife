@@ -96,7 +96,8 @@ public class ConsumerSpendingSystem : ISimulationSystem
         // liquidity-constrained to the wallet balance.
         ExplicitlyWithdrawForConsumption(tick, payer, budget);
 
-        var available = wallet.Balance.Min(budget);
+        var cash = wallet.Balance;
+        var available = cash.Min(budget);
         var spent = Money.Zero;
         var unmet = Money.Zero;
 
@@ -119,19 +120,57 @@ public class ConsumerSpendingSystem : ISimulationSystem
         // Housing is a prior claim on the same monthly cash: RentSystem (Order 511)
         // takes rent from whatever this pass leaves behind, so discretionary
         // categories must not spend the rent obligation first. Food and hygiene
-        // stay protected above; only the discretionary pool is capped.
-        var remaining = available - requiredBudget - RentObligation(payer);
+        // stay protected above.
+        //
+        // Rent is not consumption, though, so the pool the discretionary shares draw
+        // on is what the household can still afford after the protected essentials and
+        // the rent prior claim — capped by the declared shares — not what is left of
+        // the monthly budget after rent. Subtracting rent from the budget made
+        // essentials + rent exceed the budget for every tier above Shelter (Basic rent
+        // ~$120 against $230 - $138 = $92 of budget), so the discretionary pool, and
+        // with it the Health purchase that drives HealthSystem's only positive care
+        // term, was structurally empty regardless of income or wealth: the +1.5 care
+        // term could only fire below Shelter-tier rent
+        // (docs/research/population-continuity-decision.md §3).
+        var rent = RentObligation(payer);
+        var leisureTarget = budget.Multiply(options.LeisureShare);
+        var healthTarget = budget.Multiply(options.HealthShare);
+        var durableTarget = budget.Multiply(options.DurableShare);
+        var discretionaryTarget = leisureTarget + healthTarget + durableTarget;
+        var remaining = (cash - requiredBudget - rent).Max(Money.Zero).Min(discretionaryTarget);
         if (remaining.IsPositive)
         {
-            var leisureBudget = remaining.Min(budget.Multiply(options.LeisureShare));
+            Money leisureBudget;
+            Money healthBudget;
+            Money durableBudget;
+            if (remaining >= discretionaryTarget)
+            {
+                // The pool covers every declared share: give each its full share and
+                // let Durable take the remainder.
+                leisureBudget = leisureTarget;
+                healthBudget = healthTarget;
+                durableBudget = remaining - leisureBudget - healthBudget;
+            }
+            else
+            {
+                // The pool is smaller than the declared shares. Taking Leisure to its
+                // full share first starved Health completely: the +1.5 care term in
+                // HealthSystem could only fire when rent left more than the Leisure
+                // share (rent < 46), so it was dead for every tier above Shelter
+                // (docs/research/population-continuity-decision.md §3). Spread the
+                // pool proportionally across the three declared shares instead, so
+                // Health is funded whenever the household has any discretionary pool
+                // at all. Durable absorbs the rounding remainder, so the three
+                // budgets always sum to the pool exactly.
+                var pool = remaining.Cents;
+                var target = discretionaryTarget.Cents;
+                leisureBudget = Money.FromCents(pool * leisureTarget.Cents / target);
+                healthBudget = Money.FromCents(pool * healthTarget.Cents / target);
+                durableBudget = remaining - leisureBudget - healthBudget;
+            }
+
             spent += Buy("Leisure", leisureBudget, genos, payer, suppliers, random, ref state, ref unmet, tick);
-            remaining -= leisureBudget;
-
-            var healthBudget = remaining.Min(budget.Multiply(options.HealthShare));
             spent += Buy("Health", healthBudget, genos, payer, suppliers, random, ref state, ref unmet, tick);
-            remaining -= healthBudget;
-
-            var durableBudget = remaining;
             spent += Buy("Durable", durableBudget, genos, payer, suppliers, random, ref state, ref unmet, tick);
         }
 
