@@ -47,6 +47,7 @@ jobs:
           -class Genelife.UnitTests.Economy.BalanceScenarioTests
           -class Genelife.UnitTests.Family.ReplayTests
           -class Genelife.UnitTests.Release.FamilyReleaseScenarioTests
+          -class Genelife.UnitTests.Performance.SimulationEngineSnapshotRaceTests
 
       - name: Upload performance reports
         if: always()
