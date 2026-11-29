@@ -22,6 +22,12 @@ namespace Genelife.UnitTests.Performance;
 /// Tick durations are timed on the ticking thread and allocation is the managed
 /// delta for that thread, exactly as the production loop records them; a tick that
 /// exceeds the 20 Hz budget (50 ms) is counted as an overrun.
+///
+/// The harness also ATTRIBUTES the worst ticks to their cadence. A per-tick cost
+/// shows up on every tick; a periodic pass shows up as a spike on one residue class
+/// (the month boundary, the pay-cycle boundary). Because the population-scaling
+/// question and the "which pass is the spike" question are different, the report
+/// carries both the per-system worst cost and the boundary-vs-other split.
 /// </summary>
 [Trait("Category", "Performance")]
 public class PopulationScalingHarnessTests
@@ -60,6 +66,7 @@ public class PopulationScalingHarnessTests
         var overruns = 0;
         var maxMs = 0.0;
         var slowTicks = 0;
+        var series = new (long Tick, double Ms)[MeasuredTicks];
 
         var allocStart = GC.GetAllocatedBytesForCurrentThread();
         var gc0Start = GC.CollectionCount(0);
@@ -71,6 +78,7 @@ public class PopulationScalingHarnessTests
         {
             engine.Tick(DeltaTime);
             var ms = engine.LastTickMilliseconds;
+            series[i] = (engine.CurrentTick, ms);
             if (ms > BudgetMs) overruns++;
             if (ms > 10.0) slowTicks++;
             if (ms > maxMs) maxMs = ms;
@@ -88,6 +96,24 @@ public class PopulationScalingHarnessTests
             .OrderByDescending(s => s.AverageAllocatedBytes)
             .Take(8)
             .ToList();
+        var byMax = snapshot.Systems
+            .OrderByDescending(s => s.MaxMilliseconds)
+            .Take(12)
+            .ToList();
+        var all = snapshot.Systems
+            .OrderByDescending(s => s.AverageMilliseconds)
+            .ToList();
+
+        // Cadence attribution: if the cost is a periodic pass rather than per-agent
+        // work, the worst ticks land on one residue class (the month / pay-cycle
+        // boundary). This is exactly what a mean hides.
+        var clock = engine.Economy!.Clock;
+        var tpm = clock.TicksPerMonth;
+        var tpc = clock.TicksPerPayCycle;
+        var worst = series.OrderByDescending(s => s.Ms).First();
+        var monthBoundary = series.Where(s => s.Tick % tpm == 0).Select(s => s.Ms).ToList();
+        var payBoundary = series.Where(s => s.Tick % tpc == 0).Select(s => s.Ms).ToList();
+        var other = series.Where(s => s.Tick % tpm != 0).Select(s => s.Ms).ToList();
 
         var report = new
         {
@@ -118,15 +144,38 @@ public class PopulationScalingHarnessTests
                 gen2PerMinute = gc2PerMinute,
                 entities = snapshot.EntityCount
             },
-            topByAllocation = top.Select(s => new
+            cadence = new
             {
-                name = s.Name,
-                calls = s.Calls,
-                averageMs = s.AverageMilliseconds,
-                maxMs = s.MaxMilliseconds,
-                totalAllocatedMB = s.AllocatedBytes / 1048576.0,
-                averageAllocatedKB = s.AverageAllocatedBytes / 1024.0
-            })
+                ticksPerMonth = tpm,
+                ticksPerPayCycle = tpc,
+                worstTick = worst.Tick,
+                worstMs = worst.Ms,
+                worstModMonth = worst.Tick % tpm,
+                worstModPayCycle = worst.Tick % tpc,
+                monthBoundaryTicks = monthBoundary.Count,
+                monthBoundaryMeanMs = Mean(monthBoundary),
+                monthBoundaryMaxMs = Max(monthBoundary),
+                payCycleBoundaryMeanMs = Mean(payBoundary),
+                payCycleBoundaryMaxMs = Max(payBoundary),
+                otherTicks = other.Count,
+                otherMeanMs = Mean(other),
+                otherMaxMs = Max(other)
+            },
+            topByAllocation = top.Select(Project),
+            topByMaxMs = byMax.Select(Project),
+            allSystems = all.Select(Project),
+            // Every periodic pass and WHEN it runs. A spike is read off the schedule
+            // (which pass lands on which tick) instead of discovered from a trace.
+            periodicPasses = engine.SystemCadence
+                .Where(entry => entry.Cadence.Interval > 1)
+                .OrderBy(entry => entry.Cadence.Interval)
+                .ThenBy(entry => entry.Name)
+                .Select(entry => new
+                {
+                    name = entry.Name,
+                    intervalTicks = entry.Cadence.Interval,
+                    phase = entry.Cadence.Offset
+                })
         };
 
         var line = string.Create(CultureInfo.InvariantCulture,
@@ -138,11 +187,18 @@ public class PopulationScalingHarnessTests
             $"entities={snapshot.EntityCount}");
         Console.WriteLine(line);
 
-        foreach (var s in report.topByAllocation)
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"[cadence] pop={population} worstTick={worst.Tick} worstMs={worst.Ms:F2} " +
+            $"(tick%{tpm}={worst.Tick % tpm}, tick%{tpc}={worst.Tick % tpc}) " +
+            $"monthBoundary n={monthBoundary.Count} mean={Mean(monthBoundary):F2} max={Max(monthBoundary):F2} " +
+            $"payBoundary n={payBoundary.Count} mean={Mean(payBoundary):F2} max={Max(payBoundary):F2} " +
+            $"other n={other.Count} mean={Mean(other):F2} max={Max(other):F2}"));
+
+        foreach (var s in all)
         {
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"    sys {s.name,-24} calls={s.calls,-6} avgMs={s.averageMs,8:F2} maxMs={s.maxMs,8:F2} " +
-                $"avgAlloc={s.averageAllocatedKB,10:F1}KB totalAlloc={s.totalAllocatedMB,9:F1}MB"));
+                $"    sysmax {s.Name,-24} calls={s.Calls,-6} avgMs={s.AverageMilliseconds,8:F2} maxMs={s.MaxMilliseconds,8:F2} " +
+                $"avgAlloc={s.AverageAllocatedBytes / 1024.0,10:F1}KB totalAlloc={s.AllocatedBytes / 1048576.0,9:F1}MB"));
         }
 
         var json = JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true });
@@ -187,6 +243,20 @@ public class PopulationScalingHarnessTests
             $"rate={loop.EffectiveTickRatePerSecond():F2}/s overruns={loop.OverrunCount} " +
             $"dropped={loop.DroppedTicks} budget={loop.TickBudgetMilliseconds:F1}ms entities={engine.World?.Size ?? 0}"));
     }
+
+    private static object Project(SystemMetric s) => new
+    {
+        name = s.Name,
+        calls = s.Calls,
+        averageMs = s.AverageMilliseconds,
+        maxMs = s.MaxMilliseconds,
+        totalAllocatedMB = s.AllocatedBytes / 1048576.0,
+        averageAllocatedKB = s.AverageAllocatedBytes / 1024.0
+    };
+
+    private static double Mean(List<double> values) => values.Count == 0 ? 0 : values.Average();
+
+    private static double Max(List<double> values) => values.Count == 0 ? 0 : values.Max();
 
     private static int EnvInt(string name, int fallback)
     {

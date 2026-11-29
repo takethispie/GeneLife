@@ -242,15 +242,33 @@ private readonly NetworkIdRegistry networkIds = new();
     public long LastSnapshotBuildTimeMs { get; private set; }
     public double LastTickMilliseconds { get; private set; }
     public long CurrentTick { get { using (ReadLock()) { return tick; } } }
+
+    /// <summary>
+    /// The effective cadence (declared interval plus the registry's phase spread) of
+    /// every registered system. Exposed so a perf harness can RECORD when each
+    /// periodic pass runs and attribute a spike to a pass's cadence instead of
+    /// discovering it from a trace.
+    /// </summary>
+    public IReadOnlyList<(string Name, Cadence Cadence)> SystemCadence
+    {
+        get
+        {
+            using (ReadLock())
+            {
+                return systems?.Schedule
+                    ?? (IReadOnlyList<(string Name, Cadence Cadence)>)Array.Empty<(string, Cadence)>();
+            }
+        }
+    }
     public bool SnapshotsEnabled { get; set; } = true;
     /// <summary>
-    /// Spreads monthly and pay-cycle systems across a small phase window. Must be
-    /// set before <see cref="Initialize"/>. Off by default: staggering changes the
-    /// order in which coupled family and payroll passes see the world, which
-    /// moves the decade balance bands even though per-interval run counts and
-    /// same-seed determinism are unchanged. Enable it for measurement runs.
+    /// Phase-spreads the periodic systems across their interval so no single tick
+    /// carries a whole month's (or pay cycle's) work. Must be set before
+    /// <see cref="Initialize"/>. ON by default: the boundary pile-up is what produced
+    /// the 50 ms-plus ticks and the dropped frames. Turning it off restores the legacy
+    /// all-on-the-boundary schedule, for a measurement arm only.
     /// </summary>
-    public bool StaggerCadence { get; set; }
+    public bool StaggerCadence { get; set; } = true;
     /// <summary>
     /// When true the tick signals a dedicated consumer instead of building the
     /// snapshot inline. The hosted simulation loop enables this so snapshot
@@ -351,7 +369,6 @@ private readonly NetworkIdRegistry networkIds = new();
         using (WriteLock())
         {
             if (isRunning) return;
-            var stagger = StaggerCadence ? 1 : 0;
             world = World.Create();
             mapContext = MapContext.Generate(world, MapOptions, MapGenerationOptions);
             movementIndex = new MovementIndex();
@@ -485,7 +502,10 @@ private readonly NetworkIdRegistry networkIds = new();
                 venueActivities,
                 mapContext.Map);
 
-            systems = new SystemRegistry(samplingInterval: 5);
+            systems = new SystemRegistry(
+                samplingInterval: 5,
+                spreadPeriodicCadence: StaggerCadence,
+                spreadMinInterval: clock.TicksPerMonth);
             // Presence first: it derives the per-entity Absent marker from the
             // connected-player registry, and NeedsDecay/Decision below read it.
             systems.Register(new PlayerPresenceSystem(world, connectedPlayers));
@@ -504,15 +524,15 @@ private readonly NetworkIdRegistry networkIds = new();
             systems.Register(new WorkScheduleSystem(world, economy, mapContext, movementIndex, CommuteOptions));
             systems.Register(new AttendanceSystem(world, economy));
             systems.Register(new CareerSystem(world, economy));
-            systems.Register(new ConceptionSystem(world, economy, relationshipIndex, pregnancyIndex, pregnancyService, this.reproductionOptions, cadenceOffset: 2 * stagger));
-            systems.Register(new PregnancySystem(world, economy, pregnancyIndex, pregnancyService, this.reproductionOptions, cadenceOffset: 4 * stagger));
-            systems.Register(new BirthSystem(world, economy, pregnancyIndex, pregnancyService, newbornFactory, entity => networkIds.Allocate(entity), this.reproductionOptions, cadenceOffset: 6 * stagger));
-            systems.Register(new FamilyHouseholdSystem(world, economy, relationshipIndex, this.relationshipOptions, this.familyHousingPolicy, cadenceOffset: 8 * stagger));
-            systems.Register(new TrustSystem(economy, trustService, cadenceOffset: 12 * stagger));
-            systems.Register(new StateCareSystem(world, economy, cadenceOffset: 10 * stagger));
-            systems.Register(new RelationshipExposureSystem(world, economy, relationshipIndex, this.relationshipOptions, relationshipCache, mapContext.Options, cadenceOffset: 0));
-            systems.Register(new AttractionSystem(world, economy, relationshipIndex, this.relationshipOptions, relationshipCache, cadenceOffset: 3 * stagger));
-            systems.Register(new PairingSystem(world, economy, relationshipService!, relationshipIndex, this.relationshipOptions, relationshipCache, cadenceOffset: 6 * stagger));
+            systems.Register(new ConceptionSystem(world, economy, relationshipIndex, pregnancyIndex, pregnancyService, this.reproductionOptions));
+            systems.Register(new PregnancySystem(world, economy, pregnancyIndex, pregnancyService, this.reproductionOptions));
+            systems.Register(new BirthSystem(world, economy, pregnancyIndex, pregnancyService, newbornFactory, entity => networkIds.Allocate(entity), this.reproductionOptions));
+            systems.Register(new FamilyHouseholdSystem(world, economy, relationshipIndex, this.relationshipOptions, this.familyHousingPolicy));
+            systems.Register(new TrustSystem(economy, trustService));
+            systems.Register(new StateCareSystem(world, economy));
+            systems.Register(new RelationshipExposureSystem(world, economy, relationshipIndex, this.relationshipOptions, relationshipCache, mapContext.Options));
+            systems.Register(new AttractionSystem(world, economy, relationshipIndex, this.relationshipOptions, relationshipCache));
+            systems.Register(new PairingSystem(world, economy, relationshipService!, relationshipIndex, this.relationshipOptions, relationshipCache));
             systems.Register(new StageProgressionSystem(world, economy));
             systems.Register(new HiringSystem(world, employmentIndex, 25, economy));
             systems.Register(new PensionSystem(world, economy));
@@ -540,7 +560,7 @@ private readonly NetworkIdRegistry networkIds = new();
             systems.Register(new PopulationMetricsSystem(world, economy, relationships: relationshipIndex));
             systems.Register(new CompanyRevenueSystem(world, economy));
             systems.Register(new ConsumerSpendingSystem(world, economy));
-            systems.Register(new PayrollSystem(world, economy, cadenceOffset: 9 * stagger));
+            systems.Register(new PayrollSystem(world, economy));
             systems.Register(new CompanyCostsSystem(world, economy));
             systems.Register(new RentSystem(world, economy));
             systems.Register(new HousingMoveSystem(world, economy));
@@ -566,13 +586,16 @@ private readonly NetworkIdRegistry networkIds = new();
                 world,
                 economy,
                 entity => networkIds.AllocateInfrastructure(entity)));
+            // Pinned to the boundary tick: the player-lifecycle pass must inspect a dead
+            // genos BEFORE the every-tick DeathProcessing destroys it. Moving the pass
+            // off the boundary (the periodic phase spread) loses that race.
             systems.Register(new PlayerLifecycleSystem(
                 world,
                 economy,
                 playerRegistry,
                 relationshipIndex,
                 this.inheritanceOptions,
-                CreateContinuationGenos));
+                CreateContinuationGenos), spread: false);
             systems.Register(new PlayerEmploymentSystem(world, economy));
             systems.Register(new PlayerHouseholdSystem(world, economy));
             systems.Register(new PlayerConsumptionSystem(world, economy));

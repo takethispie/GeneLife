@@ -24,7 +24,7 @@ default path. Replay, balance, family-release, multiplayer and performance suite
 |---|---|---|
 | 2.1 | `Tick` mutates under the write lock, then releases it and collects events / publishes snapshots under the read lock. Snapshot publication is still `Interlocked.Exchange` + `SnapshotHistory.Record`. | `Genelife.Application/Services/SimulationEngine.cs` |
 | 2.2 | Global `lock (@lock)` replaced by `ReaderWriterLockSlim`. Read-only accessors (`World`, `Economy`, `MapVersion`, `CurrentTick`, `EmploymentIndex`, `Relationships`, `GetPlayerGenosNetworkId`, `GetPlayerTile`, `TryGetEntity`, `IsAlive`, `GetOwnerPlayerId`, `GetMetricsSnapshot`, `PrepareSave`) take the read lock; mutating paths take the write lock. | `Genelife.Application/Services/SimulationEngine.cs` |
-| 2.3 | `Cadence` gained an `Offset`; staggered systems run later but receive the logical boundary tick. Implemented as an opt-in (`SimulationEngine.StaggerCadence`, default off — see below). | `Genelife.Application/Systems/ISimulationSystem.cs`, `SystemRegistry.cs`, family/payroll systems, `SimulationEngine` |
+| 2.3 | `Cadence` gained an `Offset`; `SystemRegistry` PHASE-SPREADS the periodic systems across a shared 20-tick window, monotonic in `Order` so every cross-class chain keeps its order, and each still receives the logical boundary tick. `SimulationEngine.StaggerCadence`, default ON — see below. | `Genelife.Application/Systems/ISimulationSystem.cs`, `SystemRegistry.cs`, `SimulationEngine.cs` |
 | 2.4 | `DecisionSystem`, `NeedsDecaySystem` and `ActionSystem` use `TryGet` instead of `Has` + `Get` double lookups. Merging the passes was rejected: `DecisionSystem` sits between decay and action and must observe post-decay needs. | `Genelife.Application/Systems/*` |
 | 2.5 | Per-system timing is sampled every 5 ticks (periodic systems are always timed); `Metrics.RecordSystem` is lock-free (interlocked microsecond counters); pathfinding has a per-tick iteration cap (`MovementOptions.MaxPathIterationsPerTick = 16_384`) charged against actual expansions. | `Genelife.Application/Systems/SystemRegistry.cs`, `Genelife.Application/Services/Metrics.cs`, `Genelife.Application/Systems/PathfindingSystem.cs`, `Genelife.Domain/Map/TilePathfinder.cs`, `Genelife.Domain/Map/MovementOptions.cs` |
 
@@ -43,22 +43,24 @@ measurements said otherwise on this codebase, so both were implemented default o
 passes were later removed entirely (see 3.2). The roadmap's own rule is: keep a change only if it
 moves p95/p99/allocation/dropped ticks without breaking determinism or the V5 acceptance runs.
 
-- **Cadence staggering (`StaggerCadence`).** Offsets 0/2/4/6/8/10/12 for the monthly family
-  chain and 3/6/9 for the pay-cycle systems make monthly systems fire on different ticks.
-  However, the decade balance run is sensitive to the order in which coupled family/payroll
-  passes see the world. With offsets enabled, `balance-200-21` failed its median rent burden
-  band (0.4369 vs 0.40; Gini 0.7866 vs 0.70). With offsets zeroed the same seed passes
-  (0.3765 rent burden, 0.595 Gini). Even logical boundary ticks did not recover the bands
-  (0.4073 rent burden, 0.776 Gini), because every-tick systems still interleave differently.
-  Per-interval run counts and same-seed determinism are unchanged, but the V5 balance bands
-  are part of acceptance, so the default keeps offsets at zero.
-  **Release re-measurement settles it.** Five sweeps per arm in `-c Release` on a quiet machine
-  (`GENELIFE_STAGGER_CADENCE=1` drives the opt-in from `LoadHarness`): at the 2,000-genos gate p95
-  was 1.97 ms with offsets zeroed and 2.72 ms with them enabled (worst 2.24 vs 3.05 ms), while 5k
-  synthetic moved the other way (10.83 -> 9.87 ms p95) and 1k realistic was flat (0.31 vs 0.28 ms).
-  Allocation per tick is identical to within ~50 B, and the repeat-to-repeat spread at 5k (2-3 ms)
-  is wider than every delta, so the differences are noise. There is no Release-build gain to weigh
-  against the balance regression above: staggering stays opt-in and off.
+- **Cadence staggering (`StaggerCadence`).** The registry spreads the periodic passes
+  (interval ≥ `TicksPerMonth`) across a shared 20-tick window in `Order` sequence, so the
+  monthly and pay-cycle passes no longer share a boundary tick. It was first implemented
+  as small hand-assigned offsets (0/2/4/6/8/10/12 for the monthly family chain, 3/6/9 for
+  the pay cycle) and left OFF: the Release re-measurement on `LoadHarness` showed no gain
+  (2k p95 1.97 vs 2.72 ms, within noise) and the decade balance run appeared to move.
+  **Both readings were wrong for this feature.** `LoadHarness`'s fixture builds genoses
+  with no `NetworkId`/`Wallet`, so the heavy monthly systems never ran in it, and p95
+  cannot see a spike that is 1 tick in 100. Measured with `PopulationScalingHarnessTests`
+  (real population, 5k, 32,000² world, 20 Hz): the month-boundary tick averaged 56–62 ms
+  against the 50 ms budget and the pay-cycle boundary 87 ms, while every other tick
+  averaged ~5 ms. The registry spread takes the month boundary to 2–20 ms, the production
+  `SimulationLoop` overruns go 3 → 0 (dropped ticks stay 0), and the guarded decade band
+  (`EconomyInvariantGuardrailTests.RentBurden_And_Gini_MeetV5Targets`, 200 seed 21) is
+  green — the earlier band shift was bisected to the consumption ordering (`5ddc300`),
+  not to staggering. The spread is therefore ON by default;
+  `GENELIFE_STAGGER_CADENCE=0` in `LoadHarness` restores the legacy all-on-the-boundary
+  schedule for a comparison arm.
 - **Parallel per-entity passes (`ParallelSystems`, removed).** The passes were deterministic across
   chunks, but chunk scheduling costs more than the work for these cheap per-entity loops on the
   1k/5k harness in Debug builds; enabling it raised 5k p95 from ~6.4 ms to ~11 ms. It was kept as
