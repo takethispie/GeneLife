@@ -7599,7 +7599,8 @@ private readonly NetworkIdRegistry networkIds = new();
                     Position = app.Position,
                     Status = app.Status.ToString(),
                     MatchScore = app.MatchScore,
-                    ApplicationDate = app.ApplicationDate
+                    ApplicationDate = app.ApplicationDate,
+                    CreatedTick = app.CreatedTick
                 });
             });
 
@@ -8960,7 +8961,7 @@ private readonly NetworkIdRegistry networkIds = new();
                     continue;
                 companyEntities.TryGetValue(application.CompanyNetworkId, out var company);
 
-                var component = new JobApplication(applicant, posting, application.Position, company, application.MatchScore)
+                var component = new JobApplication(applicant, posting, application.Position, company, application.MatchScore, application.CreatedTick)
                 {
                     ApplicationDate = application.ApplicationDate,
                     Status = Enum.TryParse<ApplicationStatus>(application.Status, out var status)

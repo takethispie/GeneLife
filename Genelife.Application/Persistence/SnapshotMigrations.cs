@@ -248,6 +248,15 @@ public static class SnapshotMigrations
             state.Map.GenerationOptions ??= Genelife.Map.MapGenerationOptions.Default;
         }
 
+        if (fromVersion <= 17)
+        {
+            // v18 stamps JobApplication.CreatedTick so the hiring retention sweep
+            // can order resolved applications oldest-first. No backfill is needed:
+            // a missing value defaults to 0 and the sweep only destroys the
+            // surplus beyond the 2000-record cap, so legacy applications are simply
+            // the oldest and drain first — which is the intended behaviour.
+        }
+
         state.SchemaVersion = PersistedWorldState.CurrentSchemaVersion;
     }
 }

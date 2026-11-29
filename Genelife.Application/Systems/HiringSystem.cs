@@ -49,6 +49,16 @@ public class HiringSystem : ISimulationSystem
     public int Order => 400;
     public Cadence Cadence => new(cadenceInterval <= 0 ? 1 : cadenceInterval);
 
+    /// <summary>
+    /// Retention bound for resolved (Accepted/Rejected) applications. A
+    /// still-unemployed genos re-applies on every pass, so without a bound the
+    /// world accumulates one entity per seeker per cadence forever (614k of
+    /// 625k entities at tick 100k on a 5000-population run). Pending
+    /// applications are never swept. Mirrors <c>LifeContext.MortalityLog</c>'s
+    /// 2000-record cap.
+    /// </summary>
+    public const int MaxResolvedApplications = 2_000;
+
     void ISimulationSystem.Update(in SimulationContext context) => Update(context.Tick);
 
     public void Update() => Update(0);
@@ -60,7 +70,7 @@ public class HiringSystem : ISimulationSystem
         var seekers = CollectSeekers();
         var pendingApplicants = CollectPendingApplicants();
 
-        var newApplications = DecideApplications(postings, seekers, pendingApplicants);
+        var newApplications = DecideApplications(tick, postings, seekers, pendingApplicants);
         var hirePlan = DecideHires(postings, openSeats);
 
         foreach (var application in newApplications)
@@ -100,6 +110,8 @@ public class HiringSystem : ISimulationSystem
 
         foreach (var appEntity in hirePlan.RejectedApplications)
             Reject(appEntity);
+
+        SweepResolvedApplications();
     }
 
     private List<(Entity Entity, JobPosting Posting)> CollectPostings()
@@ -156,6 +168,7 @@ public class HiringSystem : ISimulationSystem
     }
 
     private List<JobApplication> DecideApplications(
+        long tick,
         List<(Entity Entity, JobPosting Posting)> postings,
         List<(Entity Entity, JobSeeker Seeker)> seekers,
         HashSet<Entity> pendingApplicants)
@@ -189,7 +202,8 @@ public class HiringSystem : ISimulationSystem
                     bestJobEntity,
                     bestJob.Position ?? string.Empty,
                     bestJob.Company,
-                    bestScore));
+                    bestScore,
+                    tick));
             }
         }
 
@@ -405,6 +419,41 @@ public class HiringSystem : ISimulationSystem
     {
         if (world.IsAlive(appEntity))
             world.Get<JobApplication>(appEntity).Status = ApplicationStatus.Rejected;
+    }
+
+    /// <summary>
+    /// Drops the oldest resolved applications once more than
+    /// <see cref="MaxResolvedApplications"/> are retained. Pending applications
+    /// are always kept. Resolved applications are only history (the admin read
+    /// and audited detail), so a bounded window is enough; the entity is the
+    /// leak and must be destroyed, not merely re-marked. Ordered oldest-first
+    /// by sim tick with the entity id as a deterministic tiebreaker so the
+    /// retained set is reproducible for a given seed.
+    /// </summary>
+    private void SweepResolvedApplications()
+    {
+        var resolved = new List<(Entity Entity, long CreatedTick, int Id)>();
+        world.Query(in applicationsQuery, (Entity entity, ref JobApplication app) =>
+        {
+            if (app.Status != ApplicationStatus.Pending)
+                resolved.Add((entity, app.CreatedTick, entity.Id));
+        });
+
+        if (resolved.Count <= MaxResolvedApplications)
+            return;
+
+        resolved.Sort(static (a, b) =>
+        {
+            var byTick = a.CreatedTick.CompareTo(b.CreatedTick);
+            return byTick != 0 ? byTick : a.Id.CompareTo(b.Id);
+        });
+
+        var excess = resolved.Count - MaxResolvedApplications;
+        for (var i = 0; i < excess; i++)
+        {
+            if (world.IsAlive(resolved[i].Entity))
+                world.Destroy(resolved[i].Entity);
+        }
     }
 
     private float CalculateMatchScore(Entity seekerEntity, JobSeeker seeker, JobPosting posting)
