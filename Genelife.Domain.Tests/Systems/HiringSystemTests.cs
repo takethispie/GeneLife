@@ -212,4 +212,33 @@ public class HiringSystemTests
         world.Query(in query, (ref JobApplication app) => count++);
         Assert.Equal(0, count);
     }
+
+    [Fact]
+    public void Update_AppliesForAnAbsentPlayerSeekerButNotAnOnlineOne()
+    {
+        var world = World.Create();
+        var index = new EmploymentIndex();
+        var (_, _, _, posting) = SetupPosting(world);
+        world.Create(new OpenPosition(posting));
+
+        var away = world.Create(
+            new Alive(20),
+            new JobSeeker(true, Genelife.Enums.Skill.None, Money.FromUnits(1000m)),
+            new PlayerControlled("away"),
+            new Absent(1));
+        world.Create(
+            new Alive(20),
+            new JobSeeker(true, Genelife.Enums.Skill.None, Money.FromUnits(1000m)),
+            new PlayerControlled("here"));
+
+        var system = new HiringSystem(world, index, 0);
+        system.Update();
+
+        // Only the offline player's genos enters the NPC hiring pipeline; the online
+        // player's genos applies through player intents instead.
+        var applicants = new List<Entity>();
+        world.Query(in new QueryDescription().WithAll<JobApplication>(),
+            (ref JobApplication app) => applicants.Add(app.Applicant));
+        Assert.Equal(away, Assert.Single(applicants));
+    }
 }

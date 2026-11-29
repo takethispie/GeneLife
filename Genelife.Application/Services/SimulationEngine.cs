@@ -5,6 +5,7 @@ using Arch.Core;
 using Arch.Core.Extensions;
 using Genelife.Api.Appearance;
 using Genelife.Api.Consumption;
+using Genelife.Application.Causes;
 using Genelife.Api.DTOs;
 using Genelife.Api.Social;
 using Genelife.Appearance;
@@ -52,6 +53,10 @@ public class SimulationEngine : IDisposable
     private int emittedMapVersion;
     private MapSnapshot? cachedMapSnapshot;
     private MapSnapshotCacheKey cachedMapSnapshotKey;
+    // The coarse overview is a pure function of the generator spec, so it is
+    // computed once per world and reused until the spec hash changes.
+    private MapOverview? cachedMapOverview;
+    private string? cachedMapOverviewSpecHash;
     private SimulationClock clock = SimulationClock.Default;
     private EmploymentIndex? employmentIndex;
     private RelationshipOptions relationshipOptions = RelationshipOptions.Default;
@@ -144,6 +149,13 @@ private readonly NetworkIdRegistry networkIds = new();
         new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, int> pendingPlayerCommands = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> disconnectedPlayers = new(StringComparer.Ordinal);
+
+    // Positive presence: a player is here only after MarkPlayerConnected. The
+    // Absent marker (and therefore whether a player's genos runs the AI) is DERIVED
+    // from this set by PlayerPresenceSystem, so a world load, a never-connected
+    // player and an heir attached to an away player are all absent without anyone
+    // having to remember to set a flag.
+    private readonly ConcurrentDictionary<string, byte> connectedPlayers = new(StringComparer.Ordinal);
     private const int MaxPendingPlayerCommands = 8;
     private const int MaxAuditRowsPerPlayer = 50;
     private readonly IEventConsumerProbe? eventConsumerProbe;
@@ -180,7 +192,14 @@ private readonly NetworkIdRegistry networkIds = new();
     public EconomyContext? Economy { get { using (ReadLock()) { return economy; } } }
     public SimulationClock Clock => clock;
     public SimulationClockOptions ClockOptions { get; set; } = new();
-    public Genelife.Map.MapOptions MapOptions { get; set; } = Genelife.Map.MapOptions.Default;
+    /// <summary>
+    /// The map this engine runs. Defaults to <see cref="Genelife.Map.MapOptions.Scaffold"/>
+    /// — a small pre-creation placeholder — not the 32000×32000 product default
+    /// (<see cref="Genelife.Map.MapOptions.Default"/>), which a real world gets
+    /// when it is created. See the Phase-4 note in
+    /// <c>docs/research/world-scale-migration-32000.md</c> §5.2.
+    /// </summary>
+    public Genelife.Map.MapOptions MapOptions { get; set; } = Genelife.Map.MapOptions.Scaffold;
     public Genelife.Map.MapGenerationOptions MapGenerationOptions { get; set; } = Genelife.Map.MapGenerationOptions.Default;
     public Genelife.Map.MovementOptions MovementOptions { get; set; } = Genelife.Map.MovementOptions.Default;
     public Genelife.Map.CommuteOptions CommuteOptions { get; set; } = Genelife.Map.CommuteOptions.Default;
@@ -266,6 +285,30 @@ private readonly NetworkIdRegistry networkIds = new();
     /// </summary>
     public bool TryDequeuePlayerLifecycleNotice(out PlayerLifecycleNotice notice) =>
         playerLifecycleNotices.TryDequeue(out notice!);
+
+    /// <summary>
+    /// Drains context-change notices for the action catalogue push (GDD chapter 08 §8.5(1)). The
+    /// broadcast service builds the catalogue off the tick thread; enqueueing is O(1).
+    /// </summary>
+    public bool TryDequeueActionCatalogueNotice(out ActionCatalogueNotice notice) =>
+        actionCatalogueNotices.TryDequeue(out notice!);
+
+    private readonly ConcurrentQueue<ActionCatalogueNotice> actionCatalogueNotices = new();
+    private readonly Dictionary<string, long> catalogueNoticeTicks = new(StringComparer.Ordinal);
+
+    private void EnqueueActionCatalogueNotice(string playerId)
+    {
+        if (string.IsNullOrWhiteSpace(playerId))
+            return;
+        if (catalogueNoticeTicks.TryGetValue(playerId, out var last) && last == tick)
+            return;
+
+        catalogueNoticeTicks[playerId] = tick;
+        if (catalogueNoticeTicks.Count > 8_192)
+            catalogueNoticeTicks.Clear();
+
+        actionCatalogueNotices.Enqueue(new ActionCatalogueNotice(playerId, tick));
+    }
 
     private void RejectIntent(string playerId, long sequence, string code, string message)
     {
@@ -394,6 +437,7 @@ private readonly NetworkIdRegistry networkIds = new();
             playerCommandAudit.Clear();
             pendingPlayerCommands.Clear();
             disconnectedPlayers.Clear();
+            connectedPlayers.Clear();
             playerRelationships = new Genelife.Family.PlayerRelationshipService(
                 world,
                 economy,
@@ -427,9 +471,13 @@ private readonly NetworkIdRegistry networkIds = new();
                 this.reproductionOptions,
                 playerRelationships,
                 venueService,
-                venueActivities);
+                venueActivities,
+                mapContext.Map);
 
             systems = new SystemRegistry(samplingInterval: 5);
+            // Presence first: it derives the per-entity Absent marker from the
+            // connected-player registry, and NeedsDecay/Decision below read it.
+            systems.Register(new PlayerPresenceSystem(world, connectedPlayers));
             systems.Register(new NeedsDecaySystem(world));
             systems.Register(new PathfindingSystem(world, mapContext.Map, movementIndex, MovementOptions.PathRequestBudgetPerTick, MovementOptions.MaxPathIterationsPerTick));
             systems.Register(new MovementSystem(world, mapContext.Map, movementIndex, MovementOptions.PlayerSpeedTilesPerSecond));
@@ -451,7 +499,7 @@ private readonly NetworkIdRegistry networkIds = new();
             systems.Register(new FamilyHouseholdSystem(world, economy, relationshipIndex, this.relationshipOptions, this.familyHousingPolicy, cadenceOffset: 8 * stagger));
             systems.Register(new TrustSystem(economy, trustService, cadenceOffset: 12 * stagger));
             systems.Register(new StateCareSystem(world, economy, cadenceOffset: 10 * stagger));
-            systems.Register(new RelationshipExposureSystem(world, economy, relationshipIndex, this.relationshipOptions, relationshipCache, cadenceOffset: 0));
+            systems.Register(new RelationshipExposureSystem(world, economy, relationshipIndex, this.relationshipOptions, relationshipCache, mapContext.Options, cadenceOffset: 0));
             systems.Register(new AttractionSystem(world, economy, relationshipIndex, this.relationshipOptions, relationshipCache, cadenceOffset: 3 * stagger));
             systems.Register(new PairingSystem(world, economy, relationshipService!, relationshipIndex, this.relationshipOptions, relationshipCache, cadenceOffset: 6 * stagger));
             systems.Register(new StageProgressionSystem(world, economy));
@@ -565,6 +613,7 @@ private readonly NetworkIdRegistry networkIds = new();
             playerCommandAudit.Clear();
             pendingPlayerCommands.Clear();
             disconnectedPlayers.Clear();
+            connectedPlayers.Clear();
             systems = null;
             history.Clear();
             networkIds.Clear();
@@ -792,6 +841,22 @@ private readonly NetworkIdRegistry networkIds = new();
 
     private void ObservePlayerLifecycleEvent(World currentWorld, object @event, List<object> events)
     {
+        switch (@event)
+        {
+            case PlayerMoved moved:
+                EnqueueActionCatalogueNotice(moved.PlayerId);
+                return;
+            case PlayerLeaseStarted lease:
+                EnqueueActionCatalogueNotice(lease.PlayerId);
+                return;
+            case PlayerHired hired:
+                EnqueueActionCatalogueNotice(hired.PlayerId);
+                return;
+            case PlayerQuitJob quit:
+                EnqueueActionCatalogueNotice(quit.PlayerId);
+                return;
+        }
+
         if (@event is GenosDied died &&
             networkIds.TryGetEntity(new NetworkId(died.GenosNetworkId), out var dead) &&
             currentWorld.IsAlive(dead))
@@ -988,7 +1053,8 @@ private readonly NetworkIdRegistry networkIds = new();
             options.Width,
             options.Height,
             options.TileSize,
-            eventTick));
+            eventTick,
+            mapContext.Generated.CanonicalSignature));
     }
 
     private void EmitAllMapBuildings(long eventTick)
@@ -1187,16 +1253,30 @@ private readonly NetworkIdRegistry networkIds = new();
         }
     }
 
+    /// <summary>
+    /// Marks a player present: their genoses stop being absent (needs resume
+    /// decaying, the AI stops managing them) and their commands are accepted again.
+    /// </summary>
     public void MarkPlayerConnected(string playerId)
     {
-        if (!string.IsNullOrWhiteSpace(playerId))
-            disconnectedPlayers.TryRemove(playerId, out _);
+        if (string.IsNullOrWhiteSpace(playerId))
+            return;
+
+        connectedPlayers[playerId] = 0;
+        disconnectedPlayers.TryRemove(playerId, out _);
     }
 
+    /// <summary>
+    /// Marks a player away: their genoses become absent (needs frozen, AI-managed)
+    /// and their commands are rejected until they reconnect.
+    /// </summary>
     public void MarkPlayerDisconnected(string playerId)
     {
-        if (!string.IsNullOrWhiteSpace(playerId))
-            disconnectedPlayers[playerId] = 0;
+        if (string.IsNullOrWhiteSpace(playerId))
+            return;
+
+        disconnectedPlayers[playerId] = 0;
+        connectedPlayers.TryRemove(playerId, out _);
     }
 
     public PlayerCommandResult? GetPlayerCommandResult(Guid commandId) =>
@@ -1314,7 +1394,10 @@ private readonly NetworkIdRegistry networkIds = new();
         }
 
         if (applied)
+        {
             playerRegistry.RecordCommand();
+            EnqueueActionCatalogueNotice(intent.PlayerId);
+        }
 
         economy?.Emit(new PlayerCommandApplied(
             intent.CommandId,
@@ -3089,7 +3172,9 @@ private readonly NetworkIdRegistry networkIds = new();
             MinY = options.Bounds.MinY,
             MaxX = options.Bounds.MaxX,
             MaxY = options.Bounds.MaxY,
-            Tiles = layout is null ? new List<MapTileRun>() : BuildMapTileRuns(layout),
+            Tiles = layout is null
+                ? new List<MapTileRun>()
+                : BuildMapTileRuns(layout, options.Bounds, 0, 0),
             Buildings = buildings
         };
 
@@ -3102,16 +3187,26 @@ private readonly NetworkIdRegistry networkIds = new();
         return snapshot;
     }
 
-    private static List<MapTileRun> BuildMapTileRuns(GeneratedMap layout)
+    /// <summary>
+    /// Run-length encodes the tiles of one tile rectangle. The whole-map
+    /// snapshot passes the world bounds with a zero origin (so runs keep world
+    /// coordinates); a chunk passes its own 64×64 rect with the chunk's min
+    /// corner as the origin (so runs are chunk-local). The
+    /// algorithm is the historical per-row RLE unchanged — only its input domain
+    /// shrinks, which is what makes a viewport servable without materialising the
+    /// world (docs/research/world-scale-migration-32000.md §4.2).
+    /// </summary>
+    private static List<MapTileRun> BuildMapTileRuns(GeneratedMap layout, MapBounds rect, int originX, int originY)
     {
-        var bounds = layout.Options.Bounds;
-        var runs = new List<MapTileRun>(Math.Max(1, layout.Options.Height));
+        var runs = new List<MapTileRun>(Math.Max(1, rect.Height));
+        if (rect.Width <= 0 || rect.Height <= 0)
+            return runs;
 
-        for (var y = bounds.MinY; y <= bounds.MaxY; y++)
+        for (var y = rect.MinY; y <= rect.MaxY; y++)
         {
-            var runStart = bounds.MinX;
+            var runStart = rect.MinX;
             var runFlags = layout.FlagsAt(new TileCoord(runStart, y));
-            for (var x = bounds.MinX + 1; x <= bounds.MaxX; x++)
+            for (var x = rect.MinX + 1; x <= rect.MaxX; x++)
             {
                 var flags = layout.FlagsAt(new TileCoord(x, y));
                 if (flags == runFlags)
@@ -3119,8 +3214,8 @@ private readonly NetworkIdRegistry networkIds = new();
 
                 runs.Add(new MapTileRun
                 {
-                    X = runStart,
-                    Y = y,
+                    X = runStart - originX,
+                    Y = y - originY,
                     Length = x - runStart,
                     Flags = runFlags.ToString()
                 });
@@ -3130,15 +3225,213 @@ private readonly NetworkIdRegistry networkIds = new();
 
             runs.Add(new MapTileRun
             {
-                X = runStart,
-                Y = y,
-                Length = bounds.MaxX - runStart + 1,
+                X = runStart - originX,
+                Y = y - originY,
+                Length = rect.MaxX - runStart + 1,
                 Flags = runFlags.ToString()
             });
         }
 
         return runs;
     }
+
+    /// <summary>
+    /// The world manifest — the client's once-per-session source for the extent,
+    /// the chunk size and the encoding version. Fetched once and cached; a change
+    /// in <see cref="MapManifest.SpecHash"/> is the client's cache-purge signal.
+    /// </summary>
+    public MapManifest BuildMapManifest()
+    {
+        using (WriteLock())
+        {
+            if (mapContext is null)
+                return new MapManifest { HasMap = false };
+
+            var options = mapContext.Options;
+            var bounds = options.Bounds;
+            return new MapManifest
+            {
+                HasMap = true,
+                SpecHash = mapContext.Generated.CanonicalSignature,
+                Width = options.Width,
+                Height = options.Height,
+                ChunkSize = MapChunkProtocol.ChunkSize,
+                TileEncodingVersion = MapChunkProtocol.TileEncodingVersion,
+                MinX = bounds.MinX,
+                MinY = bounds.MinY,
+                MaxX = bounds.MaxX,
+                MaxY = bounds.MaxY,
+                ChunksPerSideX = MapChunkProtocol.ChunksPerSide(options.Width),
+                ChunksPerSideY = MapChunkProtocol.ChunksPerSide(options.Height)
+            };
+        }
+    }
+
+    /// <summary>
+    /// One viewport's chunks (plus the buildings intersecting the same tile rect,
+    /// so tiles and entities share one rect — E-7). Returns <c>null</c> when no
+    /// world is loaded; throws <see cref="ArgumentOutOfRangeException"/> when a
+    /// chunk address is outside the grid, so the endpoint can answer a defined
+    /// 400 rather than a silent empty payload.
+    /// </summary>
+    public MapChunkBatch? BuildMapChunks(int cxMin, int cyMin, int cxMax, int cyMax)
+    {
+        using (WriteLock())
+        {
+            if (mapContext is null)
+                return null;
+
+            var options = mapContext.Options;
+            var bounds = options.Bounds;
+            var perSideX = MapChunkProtocol.ChunksPerSide(options.Width);
+            var perSideY = MapChunkProtocol.ChunksPerSide(options.Height);
+
+            if (cxMin < 0 || cyMin < 0 || cxMax < cxMin || cyMax < cyMin ||
+                cxMax >= perSideX || cyMax >= perSideY)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(cxMin),
+                    $"Chunk range ({cxMin},{cyMin})..({cxMax},{cyMax}) is outside the {perSideX}×{perSideY} grid.");
+            }
+
+            var tileMinX = MapChunkProtocol.ChunkOrigin(bounds.MinX, cxMin);
+            var tileMinY = MapChunkProtocol.ChunkOrigin(bounds.MinY, cyMin);
+            var tileMaxX = Math.Min(MapChunkProtocol.ChunkOrigin(bounds.MinX, cxMax) + MapChunkProtocol.ChunkSize - 1, bounds.MaxX);
+            var tileMaxY = Math.Min(MapChunkProtocol.ChunkOrigin(bounds.MinY, cyMax) + MapChunkProtocol.ChunkSize - 1, bounds.MaxY);
+
+            var layout = mapContext.Map.Layout;
+            var batch = new MapChunkBatch
+            {
+                SpecHash = mapContext.Generated.CanonicalSignature,
+                TileEncodingVersion = MapChunkProtocol.TileEncodingVersion,
+                ChunkSize = MapChunkProtocol.ChunkSize,
+                MinX = tileMinX,
+                MinY = tileMinY,
+                MaxX = tileMaxX,
+                MaxY = tileMaxY
+            };
+
+            for (var cy = cyMin; cy <= cyMax; cy++)
+            {
+                for (var cx = cxMin; cx <= cxMax; cx++)
+                {
+                    var (minX, minY, maxX, maxY) = MapChunkProtocol.ChunkTileBounds(
+                        cx, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY);
+
+                    var chunk = new MapChunk { Cx = cx, Cy = cy };
+                    if (layout is not null)
+                        chunk.Tiles = BuildMapTileRuns(layout, new MapBounds(minX, minY, maxX, maxY), minX, minY);
+                    batch.Chunks.Add(chunk);
+                }
+            }
+
+            var rect = new MapBounds(tileMinX, tileMinY, tileMaxX, tileMaxY);
+            foreach (var id in mapContext.Map.Placements.Keys.OrderBy(id => id.Value))
+            {
+                if (mapContext.Map.TryGetPlacement(id, out var placement) && placement.Bounds.Intersects(rect))
+                    batch.Buildings.Add(BuildMapBuilding(id, placement));
+            }
+
+            return batch;
+        }
+    }
+
+    /// <summary>
+    /// The coarse overview raster: one dominant-terrain code per chunk, in
+    /// row-major RLE. Derived from the static terrain, so it is stable for a given
+    /// spec hash and is computed once per world (the client fetches it once when
+    /// the map opens).
+    /// </summary>
+    public MapOverview? BuildMapOverview()
+    {
+        using (WriteLock())
+        {
+            if (mapContext is null)
+                return null;
+
+            var specHash = mapContext.Generated.CanonicalSignature;
+            if (cachedMapOverview is not null && cachedMapOverviewSpecHash == specHash)
+                return cachedMapOverview;
+
+            var options = mapContext.Options;
+            var bounds = options.Bounds;
+            var layout = mapContext.Map.Layout;
+            var columns = MapChunkProtocol.ChunksPerSide(options.Width);
+            var rows = MapChunkProtocol.ChunksPerSide(options.Height);
+
+            var overview = new MapOverview
+            {
+                SpecHash = specHash,
+                ChunkSize = MapChunkProtocol.ChunkSize,
+                Width = options.Width,
+                Height = options.Height,
+                Columns = columns,
+                Rows = rows
+            };
+
+            for (var cy = 0; cy < rows; cy++)
+            {
+                var runStart = 0;
+                var runTerrain = layout is null
+                    ? "Land"
+                    : DominantTerrain(layout, MapChunkProtocol.ChunkTileBounds(0, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
+
+                for (var cx = 1; cx < columns; cx++)
+                {
+                    var terrain = layout is null
+                        ? "Land"
+                        : DominantTerrain(layout, MapChunkProtocol.ChunkTileBounds(cx, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
+                    if (terrain == runTerrain)
+                        continue;
+
+                    overview.Dominant.Add(new MapOverviewRun { Row = cy, Start = runStart, Length = cx - runStart, Terrain = runTerrain });
+                    runStart = cx;
+                    runTerrain = terrain;
+                }
+
+                overview.Dominant.Add(new MapOverviewRun { Row = cy, Start = runStart, Length = columns - runStart, Terrain = runTerrain });
+            }
+
+            cachedMapOverview = overview;
+            cachedMapOverviewSpecHash = specHash;
+            return overview;
+        }
+    }
+
+    /// <summary>
+    /// The terrain category that covers the most tiles of one chunk. Ties are
+    /// broken Water &gt; Road &gt; Land so a water body is never hidden by a road
+    /// that happens to tie it. "None" is only reachable for a chunk entirely
+    /// outside the world.
+    /// </summary>
+    private static string DominantTerrain(GeneratedMap layout, (int MinX, int MinY, int MaxX, int MaxY) chunk)
+    {
+        long land = 0, road = 0, water = 0, none = 0;
+        for (var y = chunk.MinY; y <= chunk.MaxY; y++)
+        {
+            for (var x = chunk.MinX; x <= chunk.MaxX; x++)
+            {
+                var flags = layout.FlagsAt(new TileCoord(x, y));
+                if ((flags & TileFlags.Water) != 0)
+                    water++;
+                else if ((flags & TileFlags.Road) != 0)
+                    road++;
+                else if ((flags & TileFlags.Land) != 0)
+                    land++;
+                else
+                    none++;
+            }
+        }
+
+        if (water >= road && water >= land && water >= none)
+            return "Water";
+        if (road >= land && road >= none)
+            return "Road";
+        if (land >= none)
+            return "Land";
+        return "None";
+    }
+
 
     private readonly record struct MapSnapshotCacheKey(
         string MapId,
@@ -4394,6 +4687,28 @@ private readonly NetworkIdRegistry networkIds = new();
         }
     }
 
+    /// <summary>
+    /// The structured cause payload for one genos: facts only, phrased by the client
+    /// (GDD ch.08 §8.5(2)). Returns null when the genos does not exist.
+    /// </summary>
+    public GenosCausesStatus? BuildCauses(ulong genosNetworkId)
+    {
+        using (ReadLock())
+        {
+            if (world is null || !networkIds.TryGetEntity(new NetworkId(genosNetworkId), out var entity))
+                return null;
+            if (!world.IsAlive(entity))
+                return null;
+
+            var name = world.TryGet<GenName>(entity, out var genName) ? genName.Name : string.Empty;
+            return new GenosCausesStatus(
+                genosNetworkId,
+                name,
+                tick,
+                CauseReadModel.Build(world, entity, tick, economy?.Ledger));
+        }
+    }
+
     public AppearanceFamilyStatus? BuildAppearanceFamily(ulong genosNetworkId)
     {
         using (WriteLock())
@@ -4534,6 +4849,27 @@ private readonly NetworkIdRegistry networkIds = new();
             return new PlayerLifePage(rows.Skip(skip).Take(take).ToList(), rows.Count);
         }
     }
+
+    /// <summary>
+    /// The action catalogue read model (GDD chapter 08 §8.5(1)): one <c>Evaluate</c> per kind, the
+    /// same evaluation the tick uses. Null when the world or the player is not ready.
+    /// </summary>
+    public ActionCatalogue? BuildActionCatalogue(string playerId, ActionCatalogueRequest request)
+    {
+        using (WriteLock())
+        {
+            if (world is null || playerActions is null || string.IsNullOrWhiteSpace(playerId))
+                return null;
+            return playerActions.BuildCatalogue(playerId, request, tick);
+        }
+    }
+
+    /// <summary>
+    /// Catalogue for a hub push: the caller supplies no targets, so the read model derives what the
+    /// server already knows (offers, invitations, partner, venue) and evaluates the rest as refusals.
+    /// </summary>
+    public ActionCatalogue? BuildPlayerActionCatalogue(string playerId) =>
+        BuildActionCatalogue(playerId, new ActionCatalogueRequest(0));
 
     public PlayerLifeStatus? BuildPlayerLife(string playerId)
     {
@@ -7534,6 +7870,11 @@ private readonly NetworkIdRegistry networkIds = new();
             {
                 var options = mapContext.Options;
                 var generated = mapContext.Generated;
+                // Schema v17: persist the generator SPEC, not the tiles. A
+                // 32000x32000 world's tile array is ~1 GB and its lot list ~7e6
+                // objects; both are a deterministic function of the spec below
+                // and are regenerated on restore. See
+                // docs/research/world-scale-migration-32000.md §4.2.
                 mapState = new PersistedMap
                 {
                     MapId = options.MapId,
@@ -7542,22 +7883,8 @@ private readonly NetworkIdRegistry networkIds = new();
                     Width = options.Width,
                     Height = options.Height,
                     TileSize = options.TileSize,
-                    Tiles = generated.Tiles.Select(flags => (byte)flags).ToArray(),
-                    CanonicalSignature = generated.CanonicalSignature,
-                    Lots = generated.Lots.Select(lot => new PersistedLot
-                    {
-                        Id = lot.Id.Value,
-                        MinX = lot.Bounds.MinX,
-                        MinY = lot.Bounds.MinY,
-                        MaxX = lot.Bounds.MaxX,
-                        MaxY = lot.Bounds.MaxY,
-                        Zone = lot.Zone.ToString()
-                    }).ToList(),
-                    SpawnPoints = generated.SpawnPoints.Select(tile => new PersistedCoord
-                    {
-                        X = tile.X,
-                        Y = tile.Y
-                    }).ToList()
+                    GenerationOptions = mapContext.GenerationOptions,
+                    CanonicalSignature = generated.CanonicalSignature
                 };
 
                 foreach (var pair in mapContext.Map.Placements.OrderBy(pair => pair.Key.Value))
@@ -8031,7 +8358,11 @@ private readonly NetworkIdRegistry networkIds = new();
                 state.InheritanceOptions,
                 state.GuardianshipOptions);
 
-            if (state.Map.Tiles.Length > 0)
+            // Schema v17 persists the world as its spec; the map is regenerated on
+            // restore. The canonical signature is the "a world exists" signal
+            // (pre-v17 snapshots populated it from their tile-derived generator).
+            if (!string.IsNullOrWhiteSpace(state.Map.CanonicalSignature) &&
+                state.Map.Width > 0 && state.Map.Height > 0)
             {
                 var options = new Genelife.Map.MapOptions
                 {
@@ -8042,19 +8373,8 @@ private readonly NetworkIdRegistry networkIds = new();
                     Height = state.Map.Height,
                     TileSize = state.Map.TileSize
                 };
-                var generated = new GeneratedMap
-                {
-                    Options = options,
-                    Tiles = state.Map.Tiles.Select(flags => (TileFlags)flags).ToArray(),
-                    Lots = state.Map.Lots.Select(lot => new MapLot
-                    {
-                        Id = new LotId(lot.Id),
-                        Bounds = new MapBounds(lot.MinX, lot.MinY, lot.MaxX, lot.MaxY),
-                        Zone = Enum.TryParse<MapZone>(lot.Zone, out var zone) ? zone : MapZone.Mixed
-                    }).ToList(),
-                    SpawnPoints = state.Map.SpawnPoints.Select(point => new TileCoord(point.X, point.Y)).ToList(),
-                    CanonicalSignature = state.Map.CanonicalSignature
-                };
+                var generationOptions = state.Map.GenerationOptions ?? Genelife.Map.MapGenerationOptions.Default;
+                var generated = new MapGenerator().Generate(options, generationOptions);
                 mapContext!.LoadRestored(generated, state.Map.Version);
             }
 
@@ -9505,8 +9825,51 @@ private readonly NetworkIdRegistry networkIds = new();
 
             if (!state.BalanceBackfilled)
                 BackfillBalanceStock(state, tick);
+
+            // A load starts with NOBODY connected: every restored player-owned genos
+            // is absent until its owner logs in (MarkPlayerConnected, which also drops
+            // PlayerPresenceSystem's derived marker). Without this the marker would
+            // only ever appear on a disconnect, so a restart left every offline
+            // player decaying and undecided — the bug this rule fixes.
+            EstablishAbsenceForLoadedPlayers();
         }
     }
+
+    /// <summary>
+    /// Marks every player-owned genos absent at the end of a world load. Nobody is
+    /// connected during a load, so this is the correct initial state, and it is
+    /// established here rather than waiting for the first tick so the marker is
+    /// already correct before any system runs. <c>MarkPlayerConnected</c> clears it
+    /// on login (and <see cref="PlayerPresenceSystem"/> keeps it in step afterwards).
+    ///
+    /// This is the fix for the load/reset case: without it, a genos was only ever
+    /// marked on a disconnect, so a server restart left every offline player's genos
+    /// decaying and undecided — exactly the state the offline-continuity rule exists
+    /// to prevent.
+    /// </summary>
+    private void EstablishAbsenceForLoadedPlayers()
+    {
+        if (world is null)
+            return;
+
+        var owned = new List<Entity>();
+        world.Query(in PlayerOwnedQuery, (Entity entity, ref PlayerControlled _) => owned.Add(entity));
+
+        foreach (var entity in owned)
+        {
+            if (!world.IsAlive(entity) || !world.Has<PlayerControlled>(entity))
+                continue;
+
+            if (string.IsNullOrWhiteSpace(world.Get<PlayerControlled>(entity).PlayerId))
+                continue;
+
+            if (!world.Has<Absent>(entity))
+                world.Add(entity, new Absent(tick));
+        }
+    }
+
+    private static readonly QueryDescription PlayerOwnedQuery =
+        new QueryDescription().WithAll<PlayerControlled>();
 
     /// <summary>
     /// One-time migration for saves created before the 2026-11 balance pass.

@@ -7,16 +7,22 @@ export interface SceneLayers {
   genoses: Container;
   selection: Container;
   effects: Container;
+  /**
+   * Screen-space overlay, parented to the stage rather than the world, so the
+   * minimap is pinned to the screen and never scaled by the camera transform.
+   */
+  overlay: Container;
 }
 
-export function createLayers(world: Container): SceneLayers {
+export function createLayers(world: Container, overlayParent: Container = world): SceneLayers {
   const layers: SceneLayers = {
     terrain: new Container(),
     roads: new Container(),
     buildings: new Container(),
     genoses: new Container(),
     selection: new Container(),
-    effects: new Container()
+    effects: new Container(),
+    overlay: new Container()
   };
   layers.terrain.label = "terrain";
   layers.roads.label = "roads";
@@ -24,7 +30,11 @@ export function createLayers(world: Container): SceneLayers {
   layers.genoses.label = "genoses";
   layers.selection.label = "selection";
   layers.effects.label = "effects";
-  for (const layer of Object.values(layers)) world.addChild(layer);
+  layers.overlay.label = "overlay";
+  for (const layer of [layers.terrain, layers.roads, layers.buildings, layers.genoses, layers.selection, layers.effects]) {
+    world.addChild(layer);
+  }
+  overlayParent.addChild(layers.overlay);
   return layers;
 }
 
@@ -68,7 +78,7 @@ export class PixiScene {
 
     this.world.label = "world";
     this.app.stage.addChild(this.world);
-    this.layers = createLayers(this.world);
+    this.layers = createLayers(this.world, this.app.stage);
 
     this.visibilityHandler = () => {
       if (document.hidden) {

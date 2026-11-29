@@ -106,8 +106,10 @@ public class DecisionSystemTests
     }
 
     [Fact]
-    public void Update_SkipsPlayerControlledGenoses()
+    public void Update_SkipsOnlinePlayerGenoses()
     {
+        // A player-controlled genos WITHOUT the Absent marker is online: its owner is
+        // present and drives it with intents, so the AI must leave it idle.
         var world = World.Create();
         world.Create(
             new Needs { Hunger = 5f, Energy = 100f, Hygiene = 100f, Bladder = 100f },
@@ -123,6 +125,27 @@ public class DecisionSystemTests
         {
             Assert.Equal(ActionType.Idle, action.Type);
         });
+    }
+
+    [Fact]
+    public void Update_DecidesForAnAbsentPlayerGenos()
+    {
+        // The same genos, marked absent, must be decided for exactly like an NPC —
+        // this is what stops an offline player's genos starving.
+        var world = World.Create();
+        var absent = world.Create(
+            new Needs { Hunger = 5f, Energy = 100f, Hygiene = 100f, Bladder = 100f },
+            new CurrentAction(ActionType.Idle, 0f),
+            new PlayerControlled("player1"),
+            new Absent(1)
+        );
+        var system = new DecisionSystem(world);
+
+        system.Update();
+
+        ref var action = ref world.Get<CurrentAction>(absent);
+        Assert.Equal(ActionType.Eating, action.Type);
+        Assert.Equal(5f, action.TimeRemaining);
     }
 
     [Fact]

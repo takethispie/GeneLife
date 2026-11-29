@@ -17,5 +17,15 @@ export const GAME_CONSTANTS = {
   /** Interaction and sign-in hint only; the server owns the real range check. */
   interactionHintRadius: 2,
   /** How long the client waits for an out-of-range interact walk to reach the entrance. */
-  entranceWalkTimeoutMs: 15_000
+  entranceWalkTimeoutMs: 15_000,
+  /**
+   * Chunks of look-ahead fetched around the camera rect. 1 chunk in every
+   * direction keeps panning seamless without over-fetching at world scale.
+   */
+  streamPrefetchChunks: 1,
+  /**
+   * Below this rendered size a tile is sub-legible, so the tile tier is suppressed
+   * and the Tier-A cartogram carries the whole-map view (world-scale-migration §2).
+   */
+  streamMinPixelsPerTile: 6
 } as const;

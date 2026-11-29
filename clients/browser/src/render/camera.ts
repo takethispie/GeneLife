@@ -23,6 +23,8 @@ export class Camera {
   private maxZoom: number;
   private reducedMotion: boolean;
   private bounds: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
+  /** The world extent in TILE coordinates (inclusive), for viewport derivation. */
+  private extent: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
   private tileSizeValue = 1;
 
   constructor(options: CameraOptions = {}) {
@@ -56,15 +58,60 @@ export class Camera {
   }
 
   setMap(map: DecodedMap): void {
-    this.tileSizeValue = map.tileSize;
+    this.applyExtent(map.minX, map.minY, map.maxX, map.maxY, map.tileSize);
+  }
+
+  /**
+   * Sets the world extent from the manifest, without a whole-map decode. This is
+   * what lets the camera frame a 32000-tile world: the extent is a rectangle, not
+   * a tile array, and the tile-true tier is scoped separately by the viewport.
+   */
+  setWorldExtent(
+    extent: { minX: number; minY: number; maxX: number; maxY: number },
+    tileSize = 1
+  ): void {
+    this.applyExtent(extent.minX, extent.minY, extent.maxX, extent.maxY, tileSize);
+  }
+
+  private applyExtent(minX: number, minY: number, maxX: number, maxY: number, tileSize: number): void {
+    this.tileSizeValue = tileSize;
+    this.extent = { minX, minY, maxX, maxY };
     this.bounds = {
-      minX: (map.minX - 0.5) * map.tileSize,
-      minY: (map.minY - 0.5) * map.tileSize,
-      maxX: (map.maxX + 0.5) * map.tileSize,
-      maxY: (map.maxY + 0.5) * map.tileSize
+      minX: (minX - 0.5) * tileSize,
+      minY: (minY - 0.5) * tileSize,
+      maxX: (maxX + 0.5) * tileSize,
+      maxY: (maxY + 0.5) * tileSize
     };
+    // The fit zoom is a legal minimum, however small: framing the whole world is a
+    // first-class view (the cartogram), not an error state.
     this.minZoom = Math.min(this.minZoom, this.fitZoom());
     this.clampTarget();
+    this.snapToTarget();
+  }
+
+  /** The world extent in tile coordinates (inclusive), or null before a map is set. */
+  get worldExtent(): { minX: number; minY: number; maxX: number; maxY: number } | null {
+    return this.extent;
+  }
+
+  get screenSize(): { width: number; height: number } {
+    return { width: this.screenWidth, height: this.screenHeight };
+  }
+
+  /** Rendered pixels per tile at the current zoom (camera zoom × tile size). */
+  get pixelsPerTile(): number {
+    return this.zoomValue * this.tileSizeValue;
+  }
+
+  /** Frames the whole world and centres on it: the cartogram view. */
+  fitWorld(): void {
+    this.setZoom(this.fitZoom());
+    if (this.extent !== null) {
+      this.centerOnWorld(
+        ((this.extent.minX + this.extent.maxX) / 2) * this.tileSizeValue,
+        ((this.extent.minY + this.extent.maxY) / 2) * this.tileSizeValue
+      );
+    }
     this.snapToTarget();
   }
 
@@ -154,6 +201,22 @@ export class Camera {
     };
   }
 
+  /**
+   * The tiles the camera can see, clamped to the world extent. This is the
+   * world-extent version: it needs no decoded map, which is what lets the
+   * streaming client derive its chunk request from the camera alone (E-6).
+   */
+  visibleTiles(): TileRect {
+    if (this.extent === null) return { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+    const halfW = this.screenWidth / (2 * this.zoomValue);
+    const halfH = this.screenHeight / (2 * this.zoomValue);
+    const minX = Math.max(this.extent.minX, Math.floor((this.centerX - halfW) / this.tileSizeValue));
+    const maxX = Math.min(this.extent.maxX, Math.ceil((this.centerX + halfW) / this.tileSizeValue));
+    const minY = Math.max(this.extent.minY, Math.floor((this.centerY - halfH) / this.tileSizeValue));
+    const maxY = Math.min(this.extent.maxY, Math.ceil((this.centerY + halfH) / this.tileSizeValue));
+    return { minX, minY, maxX: Math.max(minX, maxX), maxY: Math.max(minY, maxY) };
+  }
+
   visibleTileRect(map: DecodedMap): TileRect {
     const halfW = this.screenWidth / (2 * this.zoomValue);
     const halfH = this.screenHeight / (2 * this.zoomValue);
@@ -171,11 +234,16 @@ export class Camera {
     return Math.abs(x - this.centerX) <= halfW && Math.abs(y - this.centerY) <= halfH;
   }
 
-  private fitZoom(): number {
+  /**
+   * The zoom that frames the whole world. Deliberately unclamped at the low end:
+   * at 32000 tiles this is ~0.02 px/tile, and framing the whole world is the
+   * cartogram view, so the fit must stay reachable (world-scale-migration-32000 §2).
+   */
+  fitZoom(): number {
     if (this.bounds === null) return this.minZoom;
     const worldWidth = this.bounds.maxX - this.bounds.minX;
     const worldHeight = this.bounds.maxY - this.bounds.minY;
-    return Math.min(32, this.screenWidth / Math.max(1, worldWidth), this.screenHeight / Math.max(1, worldHeight));
+    return Math.min(this.screenWidth / Math.max(1, worldWidth), this.screenHeight / Math.max(1, worldHeight));
   }
 
   private clampTarget(): void {

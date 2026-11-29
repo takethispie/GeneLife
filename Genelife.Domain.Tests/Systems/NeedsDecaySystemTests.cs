@@ -50,4 +50,25 @@ public class NeedsDecaySystemTests
         ref var needs = ref world.Get<Needs>(entity);
         Assert.Equal(99f, needs.Hunger, 3);
     }
+
+    [Fact]
+    public void Update_SkipsAbsentGenosesButDecaysPresentOnes()
+    {
+        var world = World.Create();
+        var absent = world.Create(new Needs(), new Absent(1));
+        var present = world.Create(new Needs());
+        var system = new NeedsDecaySystem(world);
+
+        system.Update(1f);
+
+        // The offline player's genos is frozen exactly as it logged off.
+        ref var frozen = ref world.Get<Needs>(absent);
+        Assert.Equal(100f, frozen.Hunger);
+        Assert.Equal(100f, frozen.Energy);
+        Assert.Equal(100f, frozen.Hygiene);
+        Assert.Equal(100f, frozen.Bladder);
+
+        // Control: an entity without the marker still decays.
+        Assert.Equal(99.5f, world.Get<Needs>(present).Hunger, 3);
+    }
 }

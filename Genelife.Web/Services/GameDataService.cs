@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Genelife.Api.Commands;
 using Genelife.Api.DTOs;
 using Genelife.Web.Models;
 
@@ -52,6 +53,32 @@ public sealed class GameDataService
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<MapStatus>(cancellationToken: cancellationToken)
             ?? new MapStatus();
+    }
+
+    public async Task<TownBellDigestDto?> GetDigestAsync(
+        string playerId,
+        long? windowTicks = null,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/admin/digest/{Uri.EscapeDataString(playerId)}";
+        if (windowTicks is > 0)
+            url += $"?windowTicks={windowTicks.Value}";
+
+        using var response = await SendWithAuthRetryAsync(
+            () => http.GetAsync(url, cancellationToken), cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return null;
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<TownBellDigestDto>(cancellationToken: cancellationToken);
+    }
+
+    public async Task<DigestStatusDto> GetDigestStatusAsync(CancellationToken cancellationToken = default)
+    {
+        using var response = await SendWithAuthRetryAsync(
+            () => http.GetAsync("api/admin/digest", cancellationToken), cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<DigestStatusDto>(cancellationToken: cancellationToken)
+            ?? new DigestStatusDto(0, 0, 0, 0, 0, Array.Empty<DigestEntryDto>());
     }
 
     public async Task PlaceBuildingAsync(
@@ -525,8 +552,22 @@ public sealed class GameDataService
         CancellationToken cancellationToken = default) =>
         GetAdminAsync<AppearanceFamilyData>($"api/appearance/{genosNetworkId}/family", cancellationToken);
 
+    public Task<GenosCausesData> GetCausesAsync(ulong genosNetworkId, CancellationToken cancellationToken = default) =>
+        GetAdminAsync<GenosCausesData>($"api/causes/{genosNetworkId}", cancellationToken);
+
     public Task<PlayerOverviewData> GetPlayerOverviewAsync(CancellationToken cancellationToken = default) =>
         GetAdminAsync<PlayerOverviewData>("api/player", cancellationToken);
+
+    /// <summary>
+    /// The action catalogue read model for one player (GDD chapter 08 §8.5(1), §8.6 admin-first).
+    /// Admin-only: it is an operator view of the same evaluation the dial and the tick share.
+    /// </summary>
+    public Task<ActionCatalogue> GetPlayerActionCatalogueAsync(
+        string playerId,
+        CancellationToken cancellationToken = default) =>
+        GetAdminAsync<ActionCatalogue>(
+            $"api/player/{Uri.EscapeDataString(playerId)}/actions/catalogue",
+            cancellationToken);
 
     public Task<PlayerLifePageData> GetPlayerLivesAsync(
         int take = 100,

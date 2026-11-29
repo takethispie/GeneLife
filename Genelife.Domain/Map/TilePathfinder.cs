@@ -21,6 +21,17 @@ public static class TilePathfinder
     /// Finds a path and reports how many nodes were expanded, so callers can
     /// enforce a per-tick work budget based on actual cost rather than the
     /// worst-case limit.
+    /// <para>
+    /// <paramref name="maxLength"/> is a hard cap on <b>both</b> the path's tile
+    /// length (the g-score bound) and the number of nodes expanded. The second
+    /// half is what makes the reported <paramref name="iterations"/> a real work
+    /// budget: bounding only the g-score let an <b>unreachable</b> target expand
+    /// every tile within a Manhattan cost of <paramref name="maxLength"/> —
+    /// <c>O(maxLength²)</c> nodes. At the 32000 extent the live path budget of
+    /// 8192 then meant ~1e8 node expansions and ~20 GB allocated in a single
+    /// tick, while the caller's budget read 8192 and no per-system timer showed
+    /// it (the tick-path systems run unbudgeted on non-sampled ticks).
+    /// </para>
     /// </summary>
     public static List<TileCoord>? FindPath(
         WorldMap map,
@@ -43,7 +54,9 @@ public static class TilePathfinder
 
         while (open.TryDequeue(out var current, out _))
         {
-            iterations++;
+            if (++iterations > maxLength)
+                return null;
+
             if (current == target)
                 return Reconstruct(cameFrom, start, target);
 

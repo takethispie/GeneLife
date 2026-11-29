@@ -1,4 +1,12 @@
 # Building sizing and world scale — the prerequisite for cutaway interiors
+>
+> **SUPERSEDED 2026-11-28 — performance is no longer frozen.** This document records the PO ruling of
+> 2026-11-27 that put performance work out of scope until the Godot desktop client reached parity with
+> the browser client. **The PO reversed that ruling on 2026-11-28** ("we've delayed performance tuning
+> enough"): performance work is now **in scope and wanted**, because the simulation drops ticks — at the
+> 32000 default extent a single tick allocates 142 MB and took 70 s against a 50 ms budget. The *balance*
+> half of the old ruling still stands. Treat every "performance is out of scope" line below as
+> superseded, and do not cite it to decline or defer performance work.
 
 **Author:** @roberto (Solution Researcher) · **Date:** 2026-11-27 · **Branch:** `docs/roberto/building-sizing-and-world-scale`
 **Verified against:** `develop` @ `b92fbbd` · **Card:** *"research(sizing): scope proper building sizing and world scale (the cutaway prerequisite)"* (`t_e5c9ae44`)
@@ -13,6 +21,21 @@ and `04-data-and-sim-model.md` (the room model).
 regenerated (acceptance criterion 7). Every claim about *this* codebase carries a `file:line`. Every number that was
 measured rather than read is marked **measured**, with the harness that produced it in the appendix. Where a number
 cannot be established from the repository, the text says so instead of inventing one (criterion 8).
+
+> **Implementation status (landed).** Part 1's MINIMUM VIABLE column and the
+> footprint → lot-pitch coupling of §5.1 are implemented. `BuildingFootprints`
+> (`ForProperty`/`ForOffice`/`ForSchool`) now derives the minimal near-square
+> footprint from the occupant places (2×2 room, ×1.25 circulation, plus the kind's
+> common area), clamped to `BuildingFootprints.MaxDimension = 23` (the largest
+> minimum-viable value above, the 100-pupil school). `MapGenerationOptions.RoadSpacing`
+> is derived from that maximum (`MaxDimension + 1 = 24`), so a lot interior is
+> 23×23 and contains every footprint the generator can produce. In the same change
+> water is no longer placed inside a lot interior — a lot is a buildable parcel
+> (`WorldMap.CanPlace` requires `lot.Bounds.Contains(footprint)`), and at these
+> sizes a scattered water tile would make generation throw (Part 1.3) — and
+> `MapGenerator.GeneratorVersion` moved 2 → 3. See the card *"map(footprints):
+> size the building footprints to hold a real interior, lot pitch in the same
+> change"* (`t_6e420a42`) for the landed before/after per kind.
 
 ---
 

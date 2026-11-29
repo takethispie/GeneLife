@@ -5,7 +5,10 @@ using Genelife.Components.Gen;
 namespace Genelife.Application.Systems;
 
 /// <summary>
-/// Decays needs for every living genos.
+/// Decays needs for every living genos whose owner is present. A genos carrying
+/// <see cref="Absent"/> belongs to a disconnected player and its needs are frozen
+/// for the whole absence (the player's ruling: no need decay at all while away),
+/// so it is excluded here rather than merely skipped inside the loop.
 /// </summary>
 public class NeedsDecaySystem : ISimulationSystem
 {
@@ -15,7 +18,7 @@ public class NeedsDecaySystem : ISimulationSystem
     public NeedsDecaySystem(World world)
     {
         this.world = world;
-        queryDescription = new QueryDescription().WithAll<Needs>().WithNone<Components.Gen.Dead>();
+        queryDescription = new QueryDescription().WithAll<Needs>().WithNone<Components.Gen.Dead, Components.Gen.Absent>();
     }
 
     public string Name => "NeedsDecay";

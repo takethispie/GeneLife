@@ -10,6 +10,10 @@ namespace Genelife.Application.Systems;
 /// <summary>
 /// Death from sustained critical need depletion. Debounces so a genos eating or
 /// waiting for a purchase is not killed, and requires no household funds.
+///
+/// Excludes <see cref="Absent"/> genoses: an offline player's needs are frozen, so
+/// the needs gate must never kill it (the player's ruling). Deaths from any other
+/// cause still apply to an absent genos — only this needs gate is skipped.
 /// </summary>
 public class NeedsDeathSystem : ISimulationSystem
 {
@@ -26,7 +30,7 @@ public class NeedsDeathSystem : ISimulationSystem
     {
         this.world = world;
         this.economy = economy;
-        query = new QueryDescription().WithAll<Alive, Needs>().WithNone<Dead>();
+        query = new QueryDescription().WithAll<Alive, Needs>().WithNone<Dead, Absent>();
     }
 
     public string Name => "NeedsDeath";
