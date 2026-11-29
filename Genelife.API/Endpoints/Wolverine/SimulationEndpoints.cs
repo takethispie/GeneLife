@@ -44,6 +44,10 @@ public static class SimulationEndpoints
         return Results.Ok(new
         {
             isRunning = simulationManager.IsRunning,
+            // Non-null while persistence is failing (e.g. a full disk): the on-disk
+            // world is behind the live world. Surfaced so a broken write is visible
+            // rather than mistaken for a healthy world (t_9ee2f1ba).
+            persistenceError = simulationManager.LastPersistenceError,
             genoses = await simulationManager.GetAllGenosesAsync()
         });
     }

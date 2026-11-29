@@ -116,8 +116,38 @@ public sealed class GenosPositionsEndpointTests : IClassFixture<TestApplicationF
         Assert.True(batch.AsOfTick > 0, "asOfTick must identify a tick, not a plausible zero");
 
         // #153/#154 made the read model carry positions; the LIVE read must too.
-        Assert.Contains(batch.Genoses, g => g.X != 0f || g.Y != 0f);
+        // The t_9ee2f1ba regression was a full-length array of (0,0) — a plausible
+        // zero that "successfully" drew nothing. Assert the positions are DISTINCT,
+        // not merely that the array is non-empty.
+        var distinct = batch.Genoses.Select(g => (g.X, g.Y)).Distinct().Count();
+        Assert.True(distinct > batch.Genoses.Count / 2,
+            $"only {distinct}/{batch.Genoses.Count} distinct positions — agents are collapsed");
         Assert.Equal(oracle.Count, batch.Genoses.Select(g => g.NetworkId).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task Ruled_extent_returns_distinct_positions_not_all_at_the_origin()
+    {
+        var client = await CreateWorldAsync(width: 32000, height: 32000, population: 5000, seed: 77);
+
+        var batch = await GetPositionsAsync(client);
+
+        Assert.Equal(5000, batch.Genoses.Count);
+
+        // The exact acceptance from t_9ee2f1ba: distinct positions matching the live
+        // agents (the earlier verified figure was ~4,921 of 5,000), not 5,000 zeros.
+        var distinct = batch.Genoses.Select(g => (g.X, g.Y)).Distinct().Count();
+        Assert.True(distinct >= 4900, $"only {distinct}/5000 distinct positions");
+
+        // And the population is clustered in towns, not collapsed onto the origin: the
+        // median agent stands well away from (0,0) (the verified median was 145 tiles).
+        var distances = batch.Genoses
+            .Select(g => Math.Sqrt((double)g.X * g.X + (double)g.Y * g.Y))
+            .OrderBy(d => d)
+            .ToList();
+        var median = distances[distances.Count / 2];
+        Assert.True(median > 50, $"median distance from the capital was only {median:F0} tiles");
+        Assert.True(batch.Genoses.Any(g => g.X != 0f || g.Y != 0f));
     }
 
     [Fact]
