@@ -16,12 +16,20 @@ public record struct JobApplication
     public ApplicationStatus Status;
     public float MatchScore;
 
-    public JobApplication(Entity applicant, Entity jobPosting, float matchScore = 0f)
-        : this(applicant, jobPosting, string.Empty, Entity.Null, matchScore)
+    /// <summary>
+    /// Simulation tick the application was created on. Used by the retention
+    /// sweep to order resolved applications oldest-first (never wall clock,
+    /// which is non-deterministic under fast-forward). Mirrors
+    /// <see cref="JobPosting.PostedAtTick"/>.
+    /// </summary>
+    public long CreatedTick;
+
+    public JobApplication(Entity applicant, Entity jobPosting, float matchScore = 0f, long createdTick = 0)
+        : this(applicant, jobPosting, string.Empty, Entity.Null, matchScore, createdTick)
     {
     }
 
-    public JobApplication(Entity applicant, Entity jobPosting, string position, Entity company, float matchScore = 0f)
+    public JobApplication(Entity applicant, Entity jobPosting, string position, Entity company, float matchScore = 0f, long createdTick = 0)
     {
         Applicant = applicant;
         JobPosting = jobPosting;
@@ -30,5 +38,6 @@ public record struct JobApplication
         ApplicationDate = DateTime.UtcNow;
         Status = ApplicationStatus.Pending;
         MatchScore = matchScore;
+        CreatedTick = createdTick;
     }
 }
