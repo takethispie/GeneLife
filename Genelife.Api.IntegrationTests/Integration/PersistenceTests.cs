@@ -1,5 +1,7 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Genelife.Api.Auth;
 using Genelife.Api.Models;
 using Genelife.Api.Services;
@@ -20,6 +22,20 @@ public sealed class PersistenceTests : IClassFixture<TestApplicationFactory>
     }
 
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
+
+    private static async Task WaitForCommandResultAsync(HttpClient client, Guid commandId)
+    {
+        for (var attempt = 0; attempt < 200; attempt++)
+        {
+            var response = await client.GetAsync($"/api/commands/{commandId}", CancellationToken);
+            if (response.StatusCode == HttpStatusCode.OK)
+                return;
+
+            await Task.Delay(25, CancellationToken);
+        }
+
+        throw new TimeoutException($"Command {commandId} was not applied in time.");
+    }
 
     [Fact]
     public async Task Simulation_stop_saves_to_marten()
@@ -44,7 +60,13 @@ public sealed class PersistenceTests : IClassFixture<TestApplicationFactory>
             "/api/simulation/genoses",
             new { name, age = 31 },
             CancellationToken);
-        add.EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Accepted, add.StatusCode);
+
+        // The endpoint returns 202 + a command id; the command is applied on the next tick.
+        // Wait for the outcome before snapshotting the world so the genos is present.
+        using var addDoc = JsonDocument.Parse(await add.Content.ReadAsStringAsync(CancellationToken));
+        var commandId = addDoc.RootElement.GetProperty("commandId").GetGuid();
+        await WaitForCommandResultAsync(client, commandId);
 
         await saveService.SaveAsync(engine.World!, engine.EmploymentIndex!);
 

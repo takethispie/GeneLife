@@ -1,3 +1,4 @@
+using Genelife.Api.Commands;
 using Genelife.Api.Services;
 using Genelife.Api.DTOs;
 using Genelife.Api.Models;
@@ -12,20 +13,16 @@ namespace Genelife.Api.Endpoints.Wolverine;
 public static class GenosEndpoints
 {
     [WolverinePost("/api/genoses")]
-    public static async Task<IResult> CreateGenos(CreateGenos command, SimulationManager simulationManager)
+    public static IResult CreateGenos(CreateGenos command, SimulationEngine engine, HttpContext http)
     {
         if (string.IsNullOrWhiteSpace(command.Name))
             return Results.BadRequest(new { message = "Name is required" });
 
-        try
-        {
-            var networkId = simulationManager.AddGenos(command.Name, command.Age);
-            return Results.Accepted("/api/genoses/" + networkId, new { networkId });
-        }
-        catch (InvalidOperationException ex)
-        {
-            return Results.BadRequest(new { message = ex.Message });
-        }
+        return Enqueue(engine, new CreateGenosCommand(
+            Guid.NewGuid(),
+            http.User.Identity?.Name ?? "admin",
+            command.Name,
+            command.Age));
     }
 
     [WolverineGet("/api/genoses")]
@@ -46,33 +43,31 @@ public static class GenosEndpoints
     }
 
     [WolverinePost("/api/genoses/{networkId}/action")]
-    public static IResult SetGenosAction(ulong networkId, SetGenosAction command, SimulationManager simulationManager)
+    public static IResult SetGenosAction(
+        ulong networkId,
+        SetGenosAction command,
+        SimulationEngine engine,
+        HttpContext http)
     {
-        try
-        {
-            simulationManager.SetGenosAction(networkId, command.ActionType);
-            return Results.Accepted();
-        }
-        catch (InvalidOperationException ex)
-        {
-            return Results.NotFound(new { message = ex.Message });
-        }
+        return Enqueue(engine, new SetGenosActionCommand(
+            Guid.NewGuid(),
+            http.User.Identity?.Name ?? "admin",
+            networkId,
+            command.ActionType));
     }
 
     [WolverineDelete("/api/genoses/{networkId}")]
-    public static IResult DeleteGenos(ulong networkId, SimulationManager simulationManager)
+    public static IResult DeleteGenos(ulong networkId, SimulationEngine engine, HttpContext http)
     {
-        try
-        {
-            var deleted = simulationManager.DeleteGenos(networkId);
-            if (!deleted)
-                return Results.NotFound(new { message = "Genos not found" });
+        return Enqueue(engine, new DeleteGenosCommand(
+            Guid.NewGuid(),
+            http.User.Identity?.Name ?? "admin",
+            networkId));
+    }
 
-            return Results.Accepted();
-        }
-        catch (InvalidOperationException ex)
-        {
-            return Results.BadRequest(new { message = ex.Message });
-        }
+    private static IResult Enqueue(SimulationEngine engine, AdminCommand command)
+    {
+        var commandId = engine.EnqueueAdminCommand(command);
+        return Results.Accepted($"/api/commands/{commandId}", new { commandId });
     }
 }
