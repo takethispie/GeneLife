@@ -63,7 +63,13 @@ public class PopulationInflowSystem : ISimulationSystem
         var workers = life.Index.StageCount(LifeStage.Work);
         var unemploymentRate = workers > 0 ? unemployed / (decimal)workers : 0m;
 
-        if (unemploymentRate > policy.UnemploymentPauseThreshold)
+        // Continuity backstop: below the floor the unemployment pause is
+        // overridden. The pause is a labour-market signal; it must never be the
+        // reason a town is starved of arrivals into extinction.
+        var continuityFloor = policy.EffectiveContinuityFloor();
+        var atContinuityRisk = continuityFloor > 0 && current < continuityFloor;
+
+        if (!atContinuityRisk && unemploymentRate > policy.UnemploymentPauseThreshold)
         {
             if (!state.Paused)
             {
@@ -71,6 +77,13 @@ public class PopulationInflowSystem : ISimulationSystem
                 economy.Emit(new ImmigrationPaused($"unemployment {unemploymentRate:P1}", tick));
             }
             return;
+        }
+
+        if (atContinuityRisk && state.Paused)
+        {
+            // Lift the pause only because the town is below its floor — surface
+            // the override so it is never silent.
+            economy.Emit(new ImmigrationResumed("continuity floor", current, continuityFloor, tick));
         }
 
         state.Paused = false;
