@@ -43,14 +43,17 @@ public class HousingMoveSystem : ISimulationSystem
 
     public void Update(long tick)
     {
-        var households = new List<(Entity Entity, Household Household)>();
+        // Only the entity id is needed: the household component is re-read below with
+        // world.Get. Copying the whole Household struct into a tuple list allocated
+        // ~120 B per household per run at the 32000 extent for no benefit.
+        var households = new List<Entity>();
         var query = new QueryDescription().WithAll<Household>();
-        world.Query(in query, (Entity entity, ref Household household) => households.Add((entity, household)));
-        households.Sort((a, b) => a.Entity.Id.CompareTo(b.Entity.Id));
+        world.Query(in query, (Entity entity, ref Household _) => households.Add(entity));
+        households.Sort((a, b) => a.Id.CompareTo(b.Id));
 
         var cooldown = economy.Clock.TicksPerMonth * economy.HousingOptions.MoveCooldownMonths;
 
-        foreach (var (entity, household) in households)
+        foreach (var entity in households)
         {
             if (!world.IsAlive(entity))
                 continue;
@@ -106,38 +109,25 @@ public class HousingMoveSystem : ISimulationSystem
 
             var members = Math.Max(1, registry.MemberCount(entity));
             var maxTier = HousingTierPolicy.Next(unit.Tier);
-            var candidates = allocator.RankVacant(
-                income,
-                members,
-                includeShelter: false,
-                requireAffordable: true,
-                maxTier: maxTier);
 
-            UnitCandidate? target = null;
-            foreach (var candidate in candidates)
-            {
-                if (candidate.Unit == data.Unit)
-                    continue;
-                if (target is null)
-                {
-                    target = candidate;
-                    continue;
-                }
-
-                var current = target.Value;
-                if (candidate.Neighbourhood > current.Neighbourhood ||
-                    (Math.Abs(candidate.Neighbourhood - current.Neighbourhood) < 0.001f &&
-                     candidate.Rent < current.Rent))
-                    target = candidate;
-            }
-
-            if (target is null)
+            // Single pass over the vacant set: build no candidate list, just the best
+            // move target (neighbourhood desc, then rent asc). At the 32000 extent the
+            // per-household candidate list was the dominant allocation in this system.
+            if (!allocator.TrySelectBest(
+                    income,
+                    members,
+                    includeShelter: false,
+                    requireAffordable: true,
+                    maxTier: maxTier,
+                    excludeUnit: data.Unit,
+                    preferNeighbourhood: true,
+                    out var target))
             {
                 world.Get<Household>(entity) = data;
                 continue;
             }
 
-            var deposit = HousingCostPolicy.Deposit(target.Value.Rent);
+            var deposit = HousingCostPolicy.Deposit(target.Rent);
             var fee = HousingCostPolicy.MovingFee;
             if (finance.TotalWealth(entity) < deposit + fee)
             {
@@ -145,7 +135,7 @@ public class HousingMoveSystem : ISimulationSystem
                 continue;
             }
 
-            var landlord = registry.EffectiveOwner(target.Value.Unit);
+            var landlord = registry.EffectiveOwner(target.Unit);
             var landlordNetworkId = landlord == Entity.Null
                 ? EconomyAccountIds.Government
                 : NetworkIdOf(landlord);
@@ -180,10 +170,10 @@ public class HousingMoveSystem : ISimulationSystem
 
             if (!allocator.TryAssign(
                     entity,
-                    target.Value.Unit,
+                    target.Unit,
                     Tenure.Renter,
                     tick,
-                    target.Value.Rent,
+                    target.Rent,
                     "housing.move",
                     resetArrears: false))
                 continue;
@@ -197,7 +187,7 @@ public class HousingMoveSystem : ISimulationSystem
             economy.Emit(new HouseholdMoved(
                 NetworkIdOf(entity),
                 NetworkIdOf(oldUnit),
-                NetworkIdOf(target.Value.Unit),
+                NetworkIdOf(target.Unit),
                 deposit.Cents,
                 fee.Cents,
                 tick));

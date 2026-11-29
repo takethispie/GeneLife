@@ -110,6 +110,146 @@ public sealed class HousingAllocator
         return candidates;
     }
 
+    /// <summary>
+    /// Single-pass selection of the best vacant unit under the same ordering
+    /// <see cref="RankVacant"/> sorts by, WITHOUT materialising and sorting the
+    /// whole candidate list. Callers only ever need the best candidate, and at the
+    /// 32000 extent a vacant-unit list per household is the dominant allocation in
+    /// the monthly housing pass, so this keeps the allocation O(1) per call.
+    /// </summary>
+    public bool TrySelectBest(
+        Money monthlyIncome,
+        int members,
+        bool includeShelter,
+        bool requireAffordable,
+        HousingTier? maxTier,
+        Entity excludeUnit,
+        bool preferNeighbourhood,
+        out UnitCandidate best)
+    {
+        best = default;
+        var found = false;
+
+        foreach (var unit in registry.VacantUnits())
+        {
+            if (unit == excludeUnit)
+                continue;
+            if (!TryBuildCandidate(unit, monthlyIncome, members, includeShelter, requireAffordable, maxTier,
+                    out var candidate))
+                continue;
+
+            if (!found ||
+                (preferNeighbourhood
+                    ? IsBetterForMove(candidate, best)
+                    : IsBetterByRank(candidate, best)))
+            {
+                best = candidate;
+                found = true;
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// Best vacant unit of a single tier (used for the shelter fallback), same
+    /// single-pass shape as <see cref="TrySelectBest"/>.
+    /// </summary>
+    public bool TrySelectBestShelter(
+        Money monthlyIncome,
+        int members,
+        Entity excludeUnit,
+        out UnitCandidate best)
+    {
+        best = default;
+        var found = false;
+
+        foreach (var unit in registry.VacantUnits())
+        {
+            if (unit == excludeUnit)
+                continue;
+            if (!TryBuildCandidate(unit, monthlyIncome, members, includeShelter: true, requireAffordable: false,
+                    maxTier: null, out var candidate))
+                continue;
+            if (candidate.Tier != HousingTier.Shelter)
+                continue;
+
+            if (!found || IsBetterByRank(candidate, best))
+            {
+                best = candidate;
+                found = true;
+            }
+        }
+
+        return found;
+    }
+
+    private bool TryBuildCandidate(
+        Entity unit,
+        Money monthlyIncome,
+        int members,
+        bool includeShelter,
+        bool requireAffordable,
+        HousingTier? maxTier,
+        out UnitCandidate candidate)
+    {
+        candidate = default;
+
+        if (!world.IsAlive(unit) || !world.Has<HousingUnit>(unit))
+            return false;
+
+        var data = world.Get<HousingUnit>(unit);
+        if (!world.IsAlive(data.Property) || !world.Has<Property>(data.Property))
+            return false;
+        if (data.Condition < HousingCostPolicy.UninhabitableThreshold)
+            return false;
+        if (data.Tier == HousingTier.Shelter && !includeShelter)
+            return false;
+        if (maxTier is not null && data.Tier > maxTier.Value)
+            return false;
+        if (data.Tier != HousingTier.Shelter && data.Capacity < members)
+            return false;
+
+        var property = world.Get<Property>(data.Property);
+        var rent = MarketRent(unit);
+        if (requireAffordable && monthlyIncome.IsPositive &&
+            rent > monthlyIncome.Multiply(economy.HousingOptions.AffordabilityRatio))
+            return false;
+
+        candidate = new UnitCandidate(
+            unit,
+            data.Property,
+            data.Tier,
+            rent,
+            data.Capacity,
+            registry.MemberCount(registry.HouseholdIn(unit)),
+            data.Condition,
+            property.NeighbourhoodScore);
+        return true;
+    }
+
+    /// <summary>RankVacant's ordering: rent asc, non-shelter first, neighbourhood desc, condition asc.</summary>
+    private static bool IsBetterByRank(UnitCandidate a, UnitCandidate b)
+    {
+        var byRent = a.Rent.Cents.CompareTo(b.Rent.Cents);
+        if (byRent != 0)
+            return byRent < 0;
+        var byShelter = (a.Tier == HousingTier.Shelter ? 1 : 0)
+            .CompareTo(b.Tier == HousingTier.Shelter ? 1 : 0);
+        if (byShelter != 0)
+            return byShelter < 0;
+        var byNeighbourhood = b.Neighbourhood.CompareTo(a.Neighbourhood);
+        if (byNeighbourhood != 0)
+            return byNeighbourhood < 0;
+        return a.Condition.CompareTo(b.Condition) < 0;
+    }
+
+    /// <summary>Voluntary-move ordering: neighbourhood desc, then rent asc.</summary>
+    private static bool IsBetterForMove(UnitCandidate candidate, UnitCandidate current) =>
+        candidate.Neighbourhood > current.Neighbourhood ||
+        (Math.Abs(candidate.Neighbourhood - current.Neighbourhood) < 0.001f &&
+         candidate.Rent < current.Rent);
+
     public bool TryFindBest(
         Entity household,
         out Entity unit,
@@ -124,30 +264,23 @@ public sealed class HousingAllocator
         var members = Math.Max(1, registry.MemberCount(household));
         var income = incomeOverride ?? finance.MonthlyIncome(household);
 
-        var candidates = RankVacant(income, members, includeShelter: false, requireAffordable: true);
-        if (candidates.Count == 0)
-            candidates = RankVacant(income, members, includeShelter: false, requireAffordable: false);
-
-        if (excludeUnit != Entity.Null)
-            candidates.RemoveAll(candidate => candidate.Unit == excludeUnit);
-
-        if (candidates.Count > 0)
+        // Single pass over the vacant set instead of building and sorting a full
+        // candidate list per household (see TrySelectBest).
+        if (TrySelectBest(income, members, includeShelter: false, requireAffordable: true,
+                maxTier: null, excludeUnit, preferNeighbourhood: false, out var best) ||
+            TrySelectBest(income, members, includeShelter: false, requireAffordable: false,
+                maxTier: null, excludeUnit, preferNeighbourhood: false, out best))
         {
-            unit = candidates[0].Unit;
+            unit = best.Unit;
             return true;
         }
 
         if (!includeShelter)
             return false;
 
-        var shelter = RankVacant(income, members, includeShelter: true, requireAffordable: false);
-        foreach (var candidate in shelter)
+        if (TrySelectBestShelter(income, members, excludeUnit, out var shelter))
         {
-            if (candidate.Tier != HousingTier.Shelter)
-                continue;
-            if (candidate.Unit == excludeUnit)
-                continue;
-            unit = candidate.Unit;
+            unit = shelter.Unit;
             sheltered = true;
             return true;
         }
