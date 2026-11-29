@@ -1,0 +1,10 @@
+- [ ] Tracks 01-05 delivered and merged to develop
+- [ ] `godot --path .` opens one client: map, HUD, camera, genoses
+- [ ] `--verify-hud` 60/60 on the release candidate
+- [ ] runtime CI job green, including the assembled-app assertions and their negative controls
+- [ ] client boots against a live 32000x32000 server with `degraded=0` and a matching spec hash
+- [ ] no visible string traces to a server prose field (AC-5 assertion wired)
+- [ ] every list panel caps at 5 entries with `+N more`
+- [ ] refused actions render a cause (AC-4b), forced in a test
+- [ ] `GeneLife.Desktop` still private; lander and develop-guard still the enforcement
+- [ ] reviewer sign-off against a named build (record the commit)

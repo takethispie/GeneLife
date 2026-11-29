@@ -13,7 +13,9 @@ Feature roadmaps (`roadmap-vN`) record delivered implementation only. Production
 | [V5](roadmap-v5/README.md) | Playable society (player life, appearance, consumption, social, live ops) | Released |
 | [V6](roadmap-v6/README.md) | Tick performance (dropped ticks, lock contention, parallelism) | Implemented |
 | [V7](roadmap-v7/README.md) | Economic closure & balance bands; operator plane; persistence durability | Defining |
+| [V8](roadmap-v8/README.md) | Desktop client (Godot/C#) — assembly, genos surface, live HUD, interaction parity | Draft (PO review) |
 | [release-roadmap-V5](release-roadmap-V5/README.md) | V5 production release checks | Released |
+| [release-roadmap-V8](release-roadmap-V8/README.md) | V8 production release checks | Draft (flat checklist) |
 
 ---
 
@@ -83,6 +85,32 @@ Feature roadmaps (`roadmap-vN`) record delivered implementation only. Production
 - **Measurements:** 1k p95 2.74→0.20 ms; 5k p95 6.43→5.95 ms; allocation roughly flat (dominated by economy systems). 32-player soak passes.
 - **Open:** legacy admin endpoints wait up to 50 ms for the next tick (could move to 202 + command-id pattern). `StaggerCadence` was re-measured in Release: no gain (2k p95 1.97 vs 2.72 ms, within noise), stays opt-in/off; `ParallelSystem`s removed in 3.2.
 
+## V8 — Desktop Client (Godot 4.7 / C#)
+
+**Scope:** the native client in `GeneLife.Desktop` reaching parity with the **game surface** of the
+browser client, and becoming the game client. No admin/operator client in the engine, no server
+changes, no client-authoritative simulation.
+**Target:** one runnable client — map, HUD, camera and genoses over the live replicated world —
+then the interaction models the UI spec already commits to.
+
+- **This REVERSES the direction V2, V3 and V5 state** ("no Godot/native client — the browser client
+  remains the game client"). Those lines stand as delivered history and are not rewritten; V8 is the
+  first roadmap that goes the other way, deliberately.
+- **Features:** track 01 assembly & interaction spine; 02 genos surface; 03 live HUD; 04 interaction
+  models; 05 building interiors.
+- **Key decisions:** C#-only (no GDScript), server stays authoritative, HUD acceptance criteria
+  AC-1..AC-6 locked by `docs/godot-ui-spec.md`, frame contract 1920x1080, list panels cap at 5
+  entries with `+N more`. `GeneLife.Desktop` is private, so the auto-lander and `develop-guard` are
+  the enforcement rather than GitHub branch protection.
+- **Already delivered before this roadmap opened:** chunk protocol + RLE + cache (40/40 against a
+  live 32000 server, `degraded=0`), world extent from the manifest, HUD skeleton with AC-1/2/3/6
+  MET, CI (build + runtime required checks), and the server-side occupancy fields the client needs.
+- **Open defect carried in:** the client is two half-built scenes — `scenes/Main.tscn` has the HUD
+  but no camera input, `scenes/CityMap.tscn` has the input but no HUD — and nothing renders genoses.
+- **Estimate:** roughly 3–5 engineering weeks across the five tracks; the foundation (the expensive
+  part) is done. Not validated area-by-area against all 11 browser capability areas.
+- **Status:** draft for PO review. Only the P1 assembly defect is on the board.
+
 ---
 
 ## Cross-roadmap themes
@@ -103,6 +131,11 @@ Feature roadmaps (`roadmap-vN`) record delivered implementation only. Production
 - **V7: defining.** Economic closure & balance bands (spine), the operator plane, and persistence
   durability. No track is released. See [`roadmap-v7/`](roadmap-v7/README.md) for the plan and
 [`roadmap-v7/STATUS.md`](roadmap-v7/STATUS.md) for delivered state.
-- **Balance and performance work is deprioritised by the PO at this stage of development.** V7's
-  spine is a balance track, so its remaining items are not started unless the PO re-opens them; this
-  is a priority ruling, not a defect in the plan. The V5 balance regression is fixed.
+- **Balance work remains deprioritised by the PO at this stage of development.** V7's spine is a
+  balance track, so its remaining items are not started unless the PO re-opens them; this is a
+  priority ruling, not a defect in the plan. The V5 balance regression is fixed.
+- **Performance is NOT deprioritised — the earlier freeze was REVERSED by the PO (2026-11-28).** Do
+  not cite the old freeze. V6 is implemented, and the 32000 world-scale performance work has landed:
+  the loop holds 20 Hz with a ~1.3 ms mean tick and zero dropped ticks under interactive use.
+- **V8: draft for PO review** — the desktop client roadmap. Nothing is dispatched from it beyond the
+  P1 assembly defect the PO hit directly. See [`roadmap-v8/`](roadmap-v8/README.md).
