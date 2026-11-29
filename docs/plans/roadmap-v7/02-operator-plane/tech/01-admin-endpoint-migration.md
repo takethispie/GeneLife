@@ -15,11 +15,11 @@ V6 also notes a related fix: legacy admin mutations now go through typed admin c
 
 ## Tasks
 
-- [ ] Locate the wait-for-next-tick path and enumerate every endpoint that reaches it.
-- [ ] Record the endpoint -> command mapping, including any endpoint with no typed command yet.
-- [ ] Migrate the endpoints to `202 Accepted` + command id, matching the newer pattern.
-- [ ] For each endpoint left synchronous, record the reason.
-- [ ] Confirm no admin endpoint waits on the tick after the change, and that the command is still applied exactly once.
+- [x] Locate the wait-for-next-tick path and enumerate every endpoint that reaches it.
+- [x] Record the endpoint -> command mapping, including any endpoint with no typed command yet.
+- [x] Migrate the endpoints to `202 Accepted` + command id, matching the newer pattern.
+- [x] For each endpoint left synchronous, record the reason.
+- [x] Confirm no admin endpoint waits on the tick after the change, and that the command is still applied exactly once.
 
 ## Files
 
@@ -38,3 +38,21 @@ V6 also notes a related fix: legacy admin mutations now go through typed admin c
 - No admin endpoint blocks waiting for the next tick, except those with a recorded reason.
 - The endpoint -> command inventory exists and matches the code.
 - A migrated endpoint returns a command id that can be used to observe the outcome.
+
+## Result
+
+Delivered. The endpoint -> command -> owner inventory is recorded in
+[`01-admin-endpoint-inventory.md`](01-admin-endpoint-inventory.md) (produced before any code
+moved). The wait-for-next-tick path was located at `SimulationEngine.ExecuteAdminCommandSync`
+(completing `adminWaiters` from `DrainAdminCommands` at tick start); five HTTP endpoints reach
+it and all five now return the newer shape. The four `Genelife.API/Handlers/*` message
+counterparts on the same path were migrated too, so no code in the API assembly calls the
+blocking manager methods any more. `DELETE /api/companies/{networkId}` and the
+lifecycle/map-control endpoints stay synchronous with recorded reasons (see the inventory).
+No simulation-path code changed: commands are still enqueued via
+`SimulationEngine.EnqueueAdminCommand` and applied exactly once at tick start under the write
+lock.
+
+Tests: `Genelife.Api.IntegrationTests` 97/97 green (endpoint shape, `Location` header,
+observable `/api/commands/{id}` outcome, exactly-once), `Genelife.Domain.Tests` 717/717 green
+(the sync-manager contract in `AdminCommandQueueTests` is unchanged).
