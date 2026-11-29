@@ -211,4 +211,26 @@ public sealed class SpatialIndex
             if (cells.ContainsKey((cx, cy)))
                 yield return (cx, cy);
     }
+
+    /// <summary>
+    /// The number of indexed entities whose cell overlaps the radius box — the
+    /// true size of the area of interest, in O(cells in the box) time and with no
+    /// per-entity work. Callers choosing between walking the AOI cells and walking
+    /// a candidate pool must compare against THIS, not <see cref="EntityCount"/>
+    /// (the whole-world total): the world count is always the larger of the two,
+    /// so comparing against it makes the pool branch win unconditionally and turns
+    /// a local neighbourhood query into a full population scan per genos.
+    /// </summary>
+    public int CountInRadius(Vector2 center, float radius)
+    {
+        var minCell = Cell(new Vector2(center.X - radius, center.Y - radius));
+        var maxCell = Cell(new Vector2(center.X + radius, center.Y + radius));
+
+        var count = 0;
+        for (int cx = minCell.cx; cx <= maxCell.cx; cx++)
+        for (int cy = minCell.cy; cy <= maxCell.cy; cy++)
+            if (cells.TryGetValue((cx, cy), out var list))
+                count += list.Count;
+        return count;
+    }
 }
