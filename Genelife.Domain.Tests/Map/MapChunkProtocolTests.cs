@@ -73,6 +73,34 @@ public class MapChunkProtocolTests
     }
 
     [Fact]
+    public void Manifest_publishes_the_zoom_tier_thresholds()
+    {
+        using var engine = NewEngine();
+        var manifest = engine.BuildMapManifest();
+
+        Assert.NotNull(manifest.ZoomTiers);
+        Assert.Equal(MapChunkProtocol.TilesToBlocksPixelsPerTile, manifest.ZoomTiers.TilesToBlocksPixelsPerTile);
+        Assert.Equal(MapChunkProtocol.BlocksToCartogramPixelsPerTile, manifest.ZoomTiers.BlocksToCartogramPixelsPerTile);
+        // The tiers are ordered coarse-to-fine: the tile tier cannot start below the
+        // cartogram hand-off, or the two boundaries would cross.
+        Assert.True(manifest.ZoomTiers.TilesToBlocksPixelsPerTile >= manifest.ZoomTiers.BlocksToCartogramPixelsPerTile);
+    }
+
+    [Fact]
+    public void Manifest_serialises_the_zoom_tiers_with_their_wire_names()
+    {
+        using var engine = NewEngine();
+        var json = JsonSerializer.Serialize(
+            engine.BuildMapManifest(),
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+
+        // The clients read these exact camelCase keys; a rename breaks them silently.
+        Assert.Contains("\"zoomTiers\"", json);
+        Assert.Contains("\"tilesToBlocksPixelsPerTile\":6", json);
+        Assert.Contains("\"blocksToCartogramPixelsPerTile\":6", json);
+    }
+
+    [Fact]
     public void Manifest_reports_no_map_before_generation()
     {
         using var engine = new SimulationEngine();

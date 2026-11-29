@@ -44,6 +44,46 @@ public static class MapChunkProtocol
     public const int TileEncodingVersion = 1;
 
     /// <summary>
+    /// Rendered size of one tile, in <b>pixels per tile</b>, at or above which a client
+    /// draws the 1:1 <b>tile</b> tier; below it the tile tier gives way to the next-coarser
+    /// tier (the <b>block</b> tier when a client implements one, otherwise the whole-world
+    /// <b>cartogram</b> — see <see cref="BlocksToCartogramPixelsPerTile"/>).
+    ///
+    /// <para>
+    /// This is the shared zoom-tier RULE that both clients (browser and Godot) read from
+    /// the world manifest, so what a user sees at a given zoom has exactly one home and the
+    /// two clients cannot drift. The rule rides the manifest because the manifest is already
+    /// fetched at boot; the <b>asset</b> (the cartogram) stays client-side and deterministic
+    /// — CityGen is deterministic and client-side, so nothing is streamed
+    /// (docs/api/map-protocol.md).
+    /// </para>
+    /// <para>
+    /// <b>Unit:</b> rendered pixels per world tile at the current camera zoom — the browser's
+    /// <c>pixelsPerTile</c> (camera zoom × tile size) and the Godot client's
+    /// <c>TilePx × zoom</c>. <b>Default 6</b> is the value the browser client already used
+    /// (a tile below 6 px is sub-legible). A client MUST treat a manifest value as
+    /// authoritative and fall back to this default only when the server omits it.
+    /// </para>
+    /// </summary>
+    public const double TilesToBlocksPixelsPerTile = 6;
+
+    /// <summary>
+    /// Rendered size of one tile, in <b>pixels per tile</b>, below which the <b>block</b>
+    /// tier gives way to the whole-world <b>cartogram</b> (the coarse overview tier).
+    ///
+    /// <para>
+    /// Reserved for the block tier (the coarse-tileset pyramid): neither client implements
+    /// a block tier today, so this currently carries the same effective value as
+    /// <see cref="TilesToBlocksPixelsPerTile"/> — a client with no block tier transitions
+    /// tiles → cartogram at one boundary, which is exactly the browser's behaviour today.
+    /// When a block tier lands only this value moves; the tiers above and below are
+    /// unchanged. Unit and fallback semantics are as for
+    /// <see cref="TilesToBlocksPixelsPerTile"/>.
+    /// </para>
+    /// </summary>
+    public const double BlocksToCartogramPixelsPerTile = 6;
+
+    /// <summary>
     /// Tile count above which the whole-map snapshot path (<c>MapSnapshot</c>,
     /// <c>GET /api/map/snapshot</c>, the <c>SendMapSnapshot</c> broadcast) is
     /// disabled.

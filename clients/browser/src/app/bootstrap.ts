@@ -31,6 +31,7 @@ import { PixiScene } from "../render/pixi-app";
 import { SceneRenderer, type MapStreamView, type SceneStats } from "../render/render-loop";
 import { MapSession, type MapTransport } from "../simulation/map/map-session";
 import { computeViewport, type MapViewport } from "../simulation/map/map-viewport";
+import { resolveZoomTiers } from "../simulation/map/zoom-tiers";
 import { createFixtureMapTransport } from "../test/fixtures/map-stream-fixture";
 import { buildViewportMap, seedFromSpec } from "../simulation/map/viewport-map";
 import { SimulationStore } from "../simulation/store";
@@ -166,7 +167,8 @@ export async function startClient(options: StartClientOptions): Promise<ClientRu
       },
       manifest,
       GAME_CONSTANTS.streamPrefetchChunks,
-      GAME_CONSTANTS.streamMinPixelsPerTile
+      // The zoom gate is the manifest's rule (one source for both clients), not a client constant.
+      resolveZoomTiers(manifest).tilesToBlocksPixelsPerTile
     );
     const key = `${view.tiles.minX},${view.tiles.minY},${view.tiles.maxX},${view.tiles.maxY},${view.showTiles}`;
     if (key === streamingWindowKey) return;

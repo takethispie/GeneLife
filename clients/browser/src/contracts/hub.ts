@@ -64,6 +64,19 @@ export const MAP_CHUNK_SIZE = 64;
 /** RLE tile encoding version - mirrors `MapChunkProtocol.TileEncodingVersion`. */
 export const MAP_TILE_ENCODING_VERSION = 1;
 
+/**
+ * The zoom-tier thresholds the world manifest publishes (mirrors
+ * `Genelife.Api.DTOs.MapZoomTiers`): rendered pixels per tile at which each detail tier
+ * takes over, coarse-to-fine (cartogram -> block -> tile). Optional — an older server omits
+ * it, so a client must fall back to the contract defaults (`simulation/map/zoom-tiers.ts`).
+ */
+export interface MapZoomTiers {
+  /** Pixels per tile at or above which the 1:1 tile tier is drawn. */
+  tilesToBlocksPixelsPerTile: number;
+  /** Pixels per tile below which the block tier gives way to the cartogram. */
+  blocksToCartogramPixelsPerTile: number;
+}
+
 /** Fetched once per session; a `specHash` change is a full cache purge. */
 export interface MapManifest {
   hasMap: boolean;
@@ -78,6 +91,8 @@ export interface MapManifest {
   maxY: number;
   chunksPerSideX: number;
   chunksPerSideY: number;
+  /** Zoom-tier thresholds; absent (older server) -> the client uses its contract defaults. */
+  zoomTiers?: MapZoomTiers | null;
 }
 
 /** One chunk of tiles; `tiles` are runs in CHUNK-LOCAL coordinates (0..chunkSize-1). */
