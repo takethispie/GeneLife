@@ -125,6 +125,13 @@ private readonly NetworkIdRegistry networkIds = new();
     private CancellationTokenSource? snapshotCancellation;
     private AutoResetEvent? snapshotSignal;
     private int snapshotPending;
+    // Serialises the snapshot-consumer start/stop handshake. The tick thread
+    // starts the consumer (SignalSnapshotConsumer) while a stop request tears it
+    // down (StopSnapshotConsumer); unguarded, a stop could observe a
+    // published-but-unstarted thread and Join it (ThreadStateException) or read a
+    // nulled cancellation source (NullReferenceException). See the soak guard
+    // SimulationEngineSnapshotRaceTests.
+    private readonly object snapshotConsumerGate = new();
     private readonly Action<SystemRunResult> recordSystemRun;
     private readonly ConcurrentQueue<EnqueuedCommand> queuedCommands = new();
     private readonly ConcurrentQueue<AdminCommand> adminCommands = new();
@@ -768,18 +775,31 @@ private readonly NetworkIdRegistry networkIds = new();
 
     private void EnsureSnapshotConsumer()
     {
-        if (snapshotThread is not null)
-            return;
-
-        snapshotCancellation = new CancellationTokenSource();
-        var signal = new AutoResetEvent(false);
-        snapshotSignal = signal;
-        snapshotThread = new Thread(() => SnapshotConsumerLoop(signal, snapshotCancellation.Token))
+        lock (snapshotConsumerGate)
         {
-            IsBackground = true,
-            Name = "genelife-snapshot-consumer"
-        };
-        snapshotThread.Start();
+            if (snapshotThread is not null)
+                return;
+
+            var cancellation = new CancellationTokenSource();
+            var signal = new AutoResetEvent(false);
+            snapshotCancellation = cancellation;
+            snapshotSignal = signal;
+
+            // Capture the locals in the thread body, never the mutable fields: a
+            // concurrent StopSnapshotConsumer nulls the fields, so reading
+            // snapshotCancellation inside the lambda threw NullReferenceException
+            // on the consumer thread.
+            var thread = new Thread(() => SnapshotConsumerLoop(signal, cancellation.Token))
+            {
+                IsBackground = true,
+                Name = "genelife-snapshot-consumer"
+            };
+            snapshotThread = thread;
+
+            // Start while holding the gate so StopSnapshotConsumer can never
+            // observe a published-but-unstarted thread and Join it.
+            thread.Start();
+        }
     }
 
     /// <summary>
@@ -826,13 +846,23 @@ private readonly NetworkIdRegistry networkIds = new();
 
     private void StopSnapshotConsumer()
     {
-        var cancellation = snapshotCancellation;
-        var signal = snapshotSignal;
-        var thread = snapshotThread;
+        Thread? thread;
+        AutoResetEvent? signal;
+        CancellationTokenSource? cancellation;
 
-        snapshotCancellation = null;
-        snapshotSignal = null;
-        snapshotThread = null;
+        // Detach the consumer under the same gate EnsureSnapshotConsumer uses, so
+        // only one caller ever owns a given consumer and the thread it hands back
+        // is always started.
+        lock (snapshotConsumerGate)
+        {
+            cancellation = snapshotCancellation;
+            signal = snapshotSignal;
+            thread = snapshotThread;
+
+            snapshotCancellation = null;
+            snapshotSignal = null;
+            snapshotThread = null;
+        }
 
         if (cancellation is null || thread is null)
             return;
