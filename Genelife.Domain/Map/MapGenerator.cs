@@ -49,7 +49,8 @@ public sealed class MapGenerator
             Tiles = tiles,
             Lots = lots,
             SpawnPoints = spawns,
-            CanonicalSignature = signature
+            CanonicalSignature = signature,
+            RoadSpacing = Math.Max(4, generationOptions.RoadSpacing)
         };
     }
 

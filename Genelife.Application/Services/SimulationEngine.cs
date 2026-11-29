@@ -3357,96 +3357,92 @@ private readonly NetworkIdRegistry networkIds = new();
     /// row-major RLE. Derived from the static terrain, so it is stable for a given
     /// spec hash and is computed once per world (the client fetches it once when
     /// the map opens).
+    ///
+    /// <para>
+    /// Each chunk is decided by <see cref="ChunkTerrain.Dominant"/> in O(1) instead
+    /// of by scanning its 4096 tiles, and the raster is built OUTSIDE the world
+    /// write lock: it reads only the immutable generated terrain, so a map-open
+    /// request never holds the tick loop behind it. The whole-world scan it
+    /// replaced took the lock for over a minute at 32000 squared and stalled the
+    /// loop with it, dropping every catch-up tick past the backlog cap.
+    /// </para>
     /// </summary>
     public MapOverview? BuildMapOverview()
     {
-        using (WriteLock())
+        GeneratedMap? layout;
+        MapOptions options;
+        string specHash;
+
+        // Capture the immutable terrain under a short shared lock; the build itself
+        // must NOT hold the world lock, because the tick loop needs it (see Tick).
+        using (ReadLock())
         {
             if (mapContext is null)
                 return null;
 
-            var specHash = mapContext.Generated.CanonicalSignature;
+            specHash = mapContext.Generated.CanonicalSignature;
             if (cachedMapOverview is not null && cachedMapOverviewSpecHash == specHash)
                 return cachedMapOverview;
 
-            var options = mapContext.Options;
-            var bounds = options.Bounds;
-            var layout = mapContext.Map.Layout;
-            var columns = MapChunkProtocol.ChunksPerSide(options.Width);
-            var rows = MapChunkProtocol.ChunksPerSide(options.Height);
+            layout = mapContext.Map.Layout;
+            options = mapContext.Options;
+        }
 
-            var overview = new MapOverview
+        var bounds = options.Bounds;
+        var columns = MapChunkProtocol.ChunksPerSide(options.Width);
+        var rows = MapChunkProtocol.ChunksPerSide(options.Height);
+
+        var overview = new MapOverview
+        {
+            SpecHash = specHash,
+            ChunkSize = MapChunkProtocol.ChunkSize,
+            Width = options.Width,
+            Height = options.Height,
+            Columns = columns,
+            Rows = rows
+        };
+
+        for (var cy = 0; cy < rows; cy++)
+        {
+            var runStart = 0;
+            var runTerrain = DominantTerrain(layout, MapChunkProtocol.ChunkTileBounds(0, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
+
+            for (var cx = 1; cx < columns; cx++)
             {
-                SpecHash = specHash,
-                ChunkSize = MapChunkProtocol.ChunkSize,
-                Width = options.Width,
-                Height = options.Height,
-                Columns = columns,
-                Rows = rows
-            };
+                var terrain = DominantTerrain(layout, MapChunkProtocol.ChunkTileBounds(cx, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
+                if (terrain == runTerrain)
+                    continue;
 
-            for (var cy = 0; cy < rows; cy++)
-            {
-                var runStart = 0;
-                var runTerrain = layout is null
-                    ? "Land"
-                    : DominantTerrain(layout, MapChunkProtocol.ChunkTileBounds(0, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
-
-                for (var cx = 1; cx < columns; cx++)
-                {
-                    var terrain = layout is null
-                        ? "Land"
-                        : DominantTerrain(layout, MapChunkProtocol.ChunkTileBounds(cx, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
-                    if (terrain == runTerrain)
-                        continue;
-
-                    overview.Dominant.Add(new MapOverviewRun { Row = cy, Start = runStart, Length = cx - runStart, Terrain = runTerrain });
-                    runStart = cx;
-                    runTerrain = terrain;
-                }
-
-                overview.Dominant.Add(new MapOverviewRun { Row = cy, Start = runStart, Length = columns - runStart, Terrain = runTerrain });
+                overview.Dominant.Add(new MapOverviewRun { Row = cy, Start = runStart, Length = cx - runStart, Terrain = runTerrain });
+                runStart = cx;
+                runTerrain = terrain;
             }
 
-            cachedMapOverview = overview;
-            cachedMapOverviewSpecHash = specHash;
-            return overview;
+            overview.Dominant.Add(new MapOverviewRun { Row = cy, Start = runStart, Length = columns - runStart, Terrain = runTerrain });
         }
+
+        using (WriteLock())
+        {
+            // Publish only if the world was not regenerated while we built.
+            if (mapContext is not null && mapContext.Generated.CanonicalSignature == specHash)
+            {
+                cachedMapOverview = overview;
+                cachedMapOverviewSpecHash = specHash;
+            }
+        }
+
+        return overview;
     }
 
     /// <summary>
-    /// The terrain category that covers the most tiles of one chunk. Ties are
-    /// broken Water &gt; Road &gt; Land so a water body is never hidden by a road
-    /// that happens to tie it. "None" is only reachable for a chunk entirely
-    /// outside the world.
+    /// One chunk's dominant terrain — O(1) via <see cref="ChunkTerrain"/> for an
+    /// in-bounds chunk. A null layout means no terrain was generated, which the
+    /// client renders as Land.
     /// </summary>
-    private static string DominantTerrain(GeneratedMap layout, (int MinX, int MinY, int MaxX, int MaxY) chunk)
-    {
-        long land = 0, road = 0, water = 0, none = 0;
-        for (var y = chunk.MinY; y <= chunk.MaxY; y++)
-        {
-            for (var x = chunk.MinX; x <= chunk.MaxX; x++)
-            {
-                var flags = layout.FlagsAt(new TileCoord(x, y));
-                if ((flags & TileFlags.Water) != 0)
-                    water++;
-                else if ((flags & TileFlags.Road) != 0)
-                    road++;
-                else if ((flags & TileFlags.Land) != 0)
-                    land++;
-                else
-                    none++;
-            }
-        }
-
-        if (water >= road && water >= land && water >= none)
-            return "Water";
-        if (road >= land && road >= none)
-            return "Road";
-        if (land >= none)
-            return "Land";
-        return "None";
-    }
+    private static string DominantTerrain(GeneratedMap? layout, (int MinX, int MinY, int MaxX, int MaxY) chunk) =>
+        layout is null
+            ? "Land"
+            : ChunkTerrain.Dominant(layout, new MapBounds(chunk.MinX, chunk.MinY, chunk.MaxX, chunk.MaxY));
 
 
     private readonly record struct MapSnapshotCacheKey(
