@@ -1,7 +1,7 @@
 # Persistence Durability — Summary
 
 **Folder:** `03-persistence-durability/`
-**Status:** Not started.
+**Status:** In progress — step 02 (read-model staleness guards) landed; step 01 (migration rehearsal) outstanding.
 **Track:** 3 — secondary
 
 **Depends on:** V1->V5 schema history (4 -> 15), the V5 release checklist, `DtoGuard` and the snapshot DTO guards, the Marten read models and projections
@@ -34,6 +34,42 @@ Both problems are currently covered by human diligence: a checklist item and an 
 1. The schema migration/rollback rehearsal runs automatically, not as a release-checklist step.
 2. Guard-style completeness checks cover the read models and projections, not only the snapshot DTOs.
 3. The V5 release checklist entry is updated to reflect that the rehearsal is automated.
+
+## Read-model coverage
+
+Step 02 reflects over each Marten read model (`Genelife.Domain.Tests/Snapshots/ReadModelStalenessTests.cs`)
+and fails naming any field a producer stops writing. A read model has two producers here — the
+event-sourced Marten projection and the live-world save producer (`WorldSaveService.Build`) — and
+they are guarded **separately**, because each is its own staleness surface: the projection rebuilds
+from events, the save reads the world directly.
+
+| Read model | Producer(s) | Fields no producer writes |
+|---|---|---|
+| `GenosDocument` | `GenosProjection`, `WorldSaveService.Build` | `SkillTotal` |
+| `CompanyDocument` | `CompanyProjection`, `WorldSaveService.Build` | — |
+| `MapDocument`, `BuildingDocument` | `MapProjection` | — |
+| `FamilyDocument` | `FamilyProjection` | `Sex` |
+| `FamilyAdminActionDocument` | `FamilyProjection` | `CreatedAt` |
+| `RelationshipDocument` | `RelationshipProjection` | — |
+| `PregnancyDocument` | `PregnancyProjection` | `CareArrearsCents`, `CarePaidCents`, `Source` |
+| `ChildDocument` | `ChildProjection` | — |
+| `HouseholdCompositionDocument` | `HouseholdCompositionProjection` | — |
+| `EstateDocument` | `EstateProjection` | — |
+| `PlayerDocument` | `PlayerProjection` | — |
+
+Per-producer gaps — fields the *other* producer owns — are recorded in the test's `ProducerCoverage`
+table, so the projection and the live save cannot drift apart without failing a test. The gaps that
+matter as findings: `GenosDocument.SkillTotal` is written by nobody; the live save does not write
+`Stage`/`Health`/`Seniority` (the projection does); and `CompanyProjection` writes none of the
+company financials (`Balance`, `ReservedForPayroll`, `Arrears`, `RevenueLastCycle`, `WagesLastCycle`,
+`Solvency`, `OfficeCount`) — the live save reads those from the company account.
+
+Read models left uncovered, named rather than implied:
+
+- `ChatMessageDocument`, `SocialReportDocument`, `ModerationActionDocument` — written by ad-hoc
+  Marten sessions in `ChatStore` and `MartenSocialAuditStore`, not by a projection or the world save,
+  so there is no producer definition to reflect over. Covering them would mean driving Marten itself
+  and that scaffolding is deliberately not added.
 
 ## Architecture
 

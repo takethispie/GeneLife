@@ -16,17 +16,22 @@ Marten projections and read models carry the same silent-staleness risk: a field
 
 ## Tasks
 
-- [ ] Enumerate the Marten projections and read models and identify which have fields derived from live sources.
-- [ ] Generalise `DtoGuard` so it can probe a projection's shape as well as a DTO's properties.
-- [ ] Add a guard per projection that fails naming any field which stops being populated.
-- [ ] Add a producer-side test where a projection definition omits a field.
-- [ ] Record any read model left uncovered, with the reason.
+- [x] Enumerate the Marten projections and read models and identify which have fields derived from live sources.
+- [x] Generalise `DtoGuard` so it can probe a projection's shape as well as a DTO's properties.
+- [x] Add a guard per projection that fails naming any field which stops being populated.
+- [x] Add a producer-side test where a projection definition omits a field.
+- [x] Record any read model left uncovered, with the reason.
 
 ## Files
 
-- `Genelife.Domain.Tests/Snapshots/DtoGuard.cs`
-- `Genelife.Domain.Tests/Snapshots/` (guards)
-- Marten projection definitions under `Genelife.Application/` and `Genelife.Infrastructure/`
+- `Genelife.Domain.Tests/Snapshots/DtoGuard.cs` — generalised with `PropertyNames<T>()` and
+  `EnsureProbeable(Type)` (the shared generic-property probe and its fail-loud value-type table).
+- `Genelife.Domain.Tests/Snapshots/ProjectionGuard.cs` — reflects over each read-model shape and
+  reads the producer definitions (Marten projections and `WorldSaveService.Build`).
+- `Genelife.Domain.Tests/Snapshots/ReadModelStalenessTests.cs` — the per-producer and union guards,
+  the producer-side control and the fail-loud probe test.
+- Marten projection definitions under `Genelife.Infrastructure/Projections/` and the live save
+  producer `Genelife.Infrastructure/Services/WorldSaveService.cs`.
 
 ## Contracts
 
