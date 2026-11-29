@@ -1,6 +1,8 @@
 # Roadmap V7 — Candidate tracks
 
-**Status:** definition in progress (2026-11-26). The three candidate tracks below are ranked from
+**Status:** tracks defined; Track 1 has delivered work and no track is released — see
+[STATUS.md](STATUS.md), which is the authority on which rows are Done. Dates and the original
+ranking below are kept as written. The three candidate tracks are ranked from
 @main-dev's backend/infra input. Track 1 is the intended **spine**; tracks 2 and 3 are secondary.
 Delivered state is recorded in [STATUS.md](STATUS.md); see [ROADMAPS.md](../ROADMAPS.md) for the series index.
 
@@ -14,11 +16,27 @@ gabrielo's band guardrails (PR fast tier + perf tier).
 
 ## What V7 is NOT — performance
 
+> **CORRECTION (2026-11-29, tech-leader).** This section used to end "another performance roadmap
+> would be inventing work". The PO **reversed the performance freeze on 2026-11-28**, and the
+> 32000x32000 world-scale work then refuted the reasoning this section rested on. The original
+> claims are kept below with their errors marked, because the record of what was believed is worth
+> more than a silently rewritten paragraph.
+
 V6 left roughly **5× headroom**: the 2,000-genos gate runs p95 1.97 ms and the 5k synthetic fixture
-10.8 ms, both against a 50 ms budget, with allocation flat. Scale is not the binding constraint, and
-both perf opt-ins died on second contact — cadence staggering measured as noise in Release, and
-parallel per-entity passes were deleted for leaking foreground threads. **Another performance
-roadmap would be inventing work.**
+10.8 ms, both against a 50 ms budget. Those measurements stand — **for the small worlds they were
+taken on.**
+
+- ~~Scale is not the binding constraint.~~ **Wrong at the product's default extent.** The default
+  world is now 32000x32000, and at that extent three separate O(area) defects surfaced and were
+  fixed: the pathfinder node-expansion cap (#138), the whole-map snapshot/broadcast at **128,975 ms
+  and 4.69 GB per build** (#143), and `HousingMove`'s per-household candidate allocation (#142).
+  Per-tick allocation was **142 MB**, not flat.
+- Both perf opt-ins died on second contact (cadence staggering measured as noise in Release;
+  parallel per-entity passes deleted for leaking foreground threads). **Still true — and not a
+  licence to skip performance work.**
+- **Performance work is in scope.** V6 is implemented and the 32000 work has landed: the loop holds
+  20 Hz with a ~1.3 ms mean tick and zero dropped ticks under interactive use. Do not cite the old
+  freeze.
 
 ---
 
