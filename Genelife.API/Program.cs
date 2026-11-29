@@ -98,6 +98,9 @@ builder.Services.AddSingleton<Genelife.Api.Snapshots.ViewportRegistry>();
 builder.Services.AddSingleton<WorldRestoreService>();
 builder.Services.AddSingleton<WorldSaveService>();
 builder.Services.AddSingleton<IWorldPersistence>(provider => provider.GetRequiredService<WorldSaveService>());
+// Serialises the whole-map save and the simulation event writer so their
+// concurrent upserts of mt_doc_genosdocument cannot deadlock (40P01).
+builder.Services.AddSingleton<Genelife.Api.Persistence.IDocumentWriteCoordinator, Genelife.Api.Persistence.DocumentWriteCoordinator>();
 builder.Services.AddSingleton<IReadModelStore, MartenReadModelStore>();
 builder.Services.AddSingleton<IEventConsumerProbe, MartenEventConsumerProbe>();
 builder.Services.AddSingleton<Genelife.Api.Handlers.Push.GenosStatePushHandler>();
@@ -297,6 +300,28 @@ app.MapWolverineEndpoints();
 app.MapHub<WorldHub>("/hubs/world");
 
 app.MapDefaultEndpoints();
+
+// Apply the Marten schema (documents, event store, inline projections) eagerly,
+// off the tick path. Left lazy, the first write from the simulation writer takes
+// Weasel's schema-migration lock (Weasel.Core.Migrations.TimedLock, 5s timeout)
+// on a writer thread; applying here means every runtime storage check finds the
+// schema already in place. Best-effort: if the store is unreachable the app still
+// starts and the loop keeps ticking, dropping writes with a warning.
+{
+    var martenStore = (Marten.IDocumentStore?)app.Services.GetService(typeof(Marten.IDocumentStore));
+    if (martenStore is not null)
+    {
+        try
+        {
+            await martenStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+            app.Logger.LogInformation("Marten schema applied eagerly at startup");
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogWarning(ex, "Eager Marten schema application failed; a runtime write may trigger a lazy schema check");
+        }
+    }
+}
 
 app.Run();
 

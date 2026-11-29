@@ -1,8 +1,10 @@
 using System.Threading.Channels;
+using Genelife.Api.Persistence;
 using Genelife.Messages.Events;
 using Marten;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace Genelife.Api.Services;
 
@@ -23,17 +25,20 @@ public sealed class SimulationEventWriter : BackgroundService
     private readonly IDocumentStore? documentStore;
     private readonly ISimulationEventSink? sink;
     private readonly ILogger<SimulationEventWriter>? logger;
+    private readonly IDocumentWriteCoordinator writeCoordinator;
 
     public SimulationEventWriter(
         SimulationEngine engine,
         IDocumentStore? documentStore = null,
         ISimulationEventSink? sink = null,
-        ILogger<SimulationEventWriter>? logger = null)
+        ILogger<SimulationEventWriter>? logger = null,
+        IDocumentWriteCoordinator? writeCoordinator = null)
     {
         this.engine = engine;
         this.documentStore = documentStore;
         this.sink = sink;
         this.logger = logger;
+        this.writeCoordinator = writeCoordinator ?? new DocumentWriteCoordinator();
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -79,6 +84,18 @@ public sealed class SimulationEventWriter : BackgroundService
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
+            }
+            catch (Exception ex) when (IsStoreUnavailable(ex))
+            {
+                // A down or unreachable store is a bounded, dropped-with-a-warning
+                // condition: the batch is discarded and the drain continues. The
+                // tick loop is never blocked — it only ever TryWrites to the
+                // bounded outbound channel (DropWrite).
+                logger?.LogWarning(
+                    "Simulation event store unavailable; dropping {Count} event(s), loop continues ({Reason})",
+                    batch.Count,
+                    ex.GetType().Name);
+                batch.Clear();
             }
             catch (Exception ex)
             {
@@ -172,13 +189,37 @@ public sealed class SimulationEventWriter : BackgroundService
             await AppendBatchAsync(updates, cancellationToken);
     }
 
-    private async Task AppendBatchAsync(List<object> batch, CancellationToken cancellationToken)
+    private Task AppendBatchAsync(List<object> batch, CancellationToken cancellationToken)
     {
-        await using var session = documentStore!.LightweightSession();
+        // Inline projections upsert mt_doc_genosdocument (and its NetworkId index)
+        // from these appended events, so this write contends with WorldSaveService's
+        // whole-map save. Both go through the same coordinator so they cannot form
+        // the 40P01 lock cycle. See DocumentWriteCoordinator.
+        return writeCoordinator.ExecuteAsync(async ct =>
+        {
+            await using var session = documentStore!.LightweightSession();
 
-        foreach (var e in batch)
-            session.Events.Append(Guid.NewGuid(), e);
+            foreach (var e in batch)
+                session.Events.Append(Guid.NewGuid(), e);
 
-        await session.SaveChangesAsync(cancellationToken);
+            await session.SaveChangesAsync(ct);
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// True when the failure is the store being unreachable (connection refused,
+    /// socket error, or a timeout) rather than a data/schema fault. These are the
+    /// failures a down database produces; they must drop the batch and let the
+    /// drain continue, never propagate as an unhandled fault.
+    /// </summary>
+    private static bool IsStoreUnavailable(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is NpgsqlException or System.Net.Sockets.SocketException or TimeoutException)
+                return true;
+        }
+
+        return false;
     }
 }
