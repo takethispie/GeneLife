@@ -221,18 +221,19 @@ public class MapChunkProtocolTests
         Assert.Equal(manifest.ChunksPerSideX, overview.Columns);
         Assert.Equal(manifest.ChunksPerSideY, overview.Rows);
         Assert.Equal(MapChunkProtocol.ChunkSize, overview.ChunkSize);
+        Assert.Equal(MapChunkProtocol.OverviewEncodingVersion, overview.OverviewEncodingVersion);
 
         var cells = new Dictionary<(int Cx, int Cy), string>();
-        foreach (var run in overview.Dominant)
+        foreach (var run in overview.Cells)
         {
             Assert.InRange(run.Length, 1, overview.Columns);
             for (var offset = 0; offset < run.Length; offset++)
-                cells[(run.Start + offset, run.Row)] = run.Terrain;
+                cells[(run.Start + offset, run.Row)] = run.Class;
         }
 
         Assert.Equal(overview.Columns * overview.Rows, cells.Count);
-        foreach (var terrain in cells.Values)
-            Assert.Contains(terrain, new[] { "Land", "Road", "Water", "None" });
+        foreach (var cellClass in cells.Values)
+            Assert.Contains(cellClass, new[] { "None", "Wild", "Sparse", "Settled", "Dense" });
     }
 
     [Fact]
@@ -244,20 +245,23 @@ public class MapChunkProtocolTests
         Assert.Equal(first, second);
     }
 
+    /// <summary>
+    /// Every cell's published class must equal the quantised built fraction of its chunk -
+    /// the property the old dominant-terrain raster could not hold, because at the
+    /// generator's densities roads are ~3.5% of tiles and can never dominate a 4096-tile cell.
+    /// </summary>
     [Fact]
-    public void Overview_dominant_matches_the_majority_terrain_of_each_chunk()
+    public void Overview_class_matches_the_built_fraction_of_each_chunk()
     {
         using var engine = NewEngine();
         var layout = engine.MapContext!.Map.Layout!;
         var bounds = engine.MapContext.Options.Bounds;
         var overview = engine.BuildMapOverview()!;
 
-        var dominant = new Dictionary<(int Cx, int Cy), string>();
-        foreach (var run in overview.Dominant)
-        {
+        var cells = new Dictionary<(int Cx, int Cy), string>();
+        foreach (var run in overview.Cells)
             for (var offset = 0; offset < run.Length; offset++)
-                dominant[(run.Start + offset, run.Row)] = run.Terrain;
-        }
+                cells[(run.Start + offset, run.Row)] = run.Class;
 
         for (var cy = 0; cy < overview.Rows; cy++)
         {
@@ -265,25 +269,29 @@ public class MapChunkProtocolTests
             {
                 var (minX, minY, maxX, maxY) = MapChunkProtocol.ChunkTileBounds(
                     cx, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY);
+                var rect = new MapBounds(minX, minY, maxX, maxY);
 
-                long land = 0, road = 0, water = 0;
-                for (var y = minY; y <= maxY; y++)
-                {
-                    for (var x = minX; x <= maxX; x++)
-                    {
-                        var flags = layout.FlagsAt(new TileCoord(x, y));
-                        if ((flags & TileFlags.Water) != 0) water++;
-                        else if ((flags & TileFlags.Road) != 0) road++;
-                        else land++;
-                    }
-                }
-
-                var expected = water >= road && water >= land ? "Water"
-                    : road >= land ? "Road"
-                    : "Land";
-
-                Assert.Equal(expected, dominant[(cx, cy)]);
+                var expected = ChunkTerrain.Classify(ChunkTerrain.BuiltTiles(layout, rect), rect.Area);
+                Assert.Equal(expected, cells[(cx, cy)]);
             }
         }
+    }
+
+    /// <summary>
+    /// The regression this card exists for: a whole-world overview must contain more than
+    /// one run per row and cells that are not empty country, so the far zoom carries
+    /// information instead of one flat rectangle.
+    /// </summary>
+    [Fact]
+    public void Overview_carries_structure_not_one_run_per_row()
+    {
+        using var engine = NewEngine();
+        var overview = engine.BuildMapOverview()!;
+
+        Assert.True(overview.Cells.Count > overview.Rows,
+            $"expected more than one run per row, got {overview.Cells.Count} runs for {overview.Rows} rows");
+
+        var nonWild = overview.Cells.Where(r => r.Class != "Wild").Sum(r => (long)r.Length);
+        Assert.True(nonWild > 0, "the whole overview collapsed to empty country");
     }
 }

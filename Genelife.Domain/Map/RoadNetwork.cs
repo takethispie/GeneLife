@@ -305,6 +305,19 @@ public sealed class RoadNetwork
         return tiles * 2 + 2 * count;
     }
 
+    /// <summary>
+    /// The number of segment tiles the network rasterises inside the chunk whose min
+    /// corner is <paramref name="chunkMinX"/>,<paramref name="chunkMinY"/> — the exact
+    /// Bresenham count. <see cref="ChunkTerrain.BuiltTiles"/> adds it to a chunk's
+    /// closed-form lattice count to get the chunk's built footprint. Only meaningful for
+    /// a bucket-aligned chunk (see <see cref="IsBucketAligned"/>).
+    /// </summary>
+    public int SegmentTileCount(int chunkMinX, int chunkMinY)
+    {
+        var key = ChunkIndexFromMin(chunkMinX, chunkMinY);
+        return segmentTilesByChunk.TryGetValue(key, out var tiles) ? tiles : 0;
+    }
+
     // ---- generation ---------------------------------------------------------
 
     private void Build()

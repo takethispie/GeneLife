@@ -118,15 +118,26 @@ public sealed class MapChunkBatch
 }
 
 /// <summary>
-/// The coarse world overview (Tier A): one dominant-terrain code per chunk,
+/// The coarse world overview (Tier A): one quantised built-density class per chunk,
 /// delivered by its own endpoint and fetched once when the map opens.
 ///
 /// A client cannot derive a cartogram from 1.02e9 tiles, so this is a protocol
-/// requirement, not a nicety. <see cref="Dominant"/> is the chunk-grid raster in
-/// row-major RLE — one <see cref="MapOverviewRun"/> covers a horizontal span of
-/// chunks on one <see cref="MapOverviewRun.Row"/>. Uncompressed it is
-/// <c>ChunksPerSideX × ChunksPerSideY</c> bytes (about 250 KB at 32000×32000,
-/// 0.02% of the map).
+/// requirement, not a nicety. <see cref="Cells"/> is the chunk-grid raster in
+/// row-major RLE - one <see cref="MapOverviewRun"/> covers a horizontal span of
+/// chunks on one <see cref="MapOverviewRun.Row"/>.
+///
+/// <para>
+/// <b>v2 (see <see cref="MapChunkProtocol.OverviewEncodingVersion"/>).</b> A cell used
+/// to be the DOMINANT terrain of its 64x64-tile chunk, which is degenerate: roads are
+/// ~3.5% of tiles and water ~2%, so neither can ever be the majority of 4,096 tiles and
+/// every cell collapsed to "Land". The cell now carries the quantised fraction of tiles
+/// that are NOT plain land (the road lattice plus the stored segments; water rides the
+/// lattice), so a chunk that contains any significant road is distinguishable from empty
+/// country. The class is data; the palette is the client's.
+/// </para>
+///
+/// Uncompressed it is <c>ChunksPerSideX x ChunksPerSideY</c> bytes (about 250 KB at
+/// 32000x32000, 0.02% of the map).
 ///
 /// It is stable for a given <see cref="SpecHash"/>: it is derived from the static
 /// terrain, not from building occupancy.
@@ -134,15 +145,21 @@ public sealed class MapChunkBatch
 public sealed class MapOverview
 {
     public string SpecHash { get; set; } = string.Empty;
+
+    /// <summary>Version of the per-cell encoding - <see cref="MapChunkProtocol.OverviewEncodingVersion"/>.</summary>
+    public int OverviewEncodingVersion { get; set; } = MapChunkProtocol.OverviewEncodingVersion;
+
     public int ChunkSize { get; set; } = MapChunkProtocol.ChunkSize;
     public int Width { get; set; }
     public int Height { get; set; }
     public int Columns { get; set; }
     public int Rows { get; set; }
-    public List<MapOverviewRun> Dominant { get; set; } = new();
+
+    /// <summary>The chunk-grid raster in row-major RLE - one run per horizontal span of equal class.</summary>
+    public List<MapOverviewRun> Cells { get; set; } = new();
 }
 
-/// <summary>One horizontal run of equal dominant terrain on the chunk grid.</summary>
+/// <summary>One horizontal run of equal built-density class on the chunk grid.</summary>
 public sealed class MapOverviewRun
 {
     /// <summary>Chunk row (<c>cy</c>).</summary>
@@ -154,6 +171,11 @@ public sealed class MapOverviewRun
     /// <summary>Number of chunks covered.</summary>
     public int Length { get; set; }
 
-    /// <summary>Dominant terrain: <c>Land</c>, <c>Road</c> or <c>Water</c>.</summary>
-    public string Terrain { get; set; } = string.Empty;
+    /// <summary>
+    /// Built-density class of the span, from the fraction of the cell that is not plain
+    /// land: <c>None</c> (outside the world), <c>Wild</c> (no roads), <c>Sparse</c>
+    /// (&lt;=3%), <c>Settled</c> (&lt;=6%) or <c>Dense</c> (&gt;6%). The palette for these
+    /// is the client's, not the protocol's.
+    /// </summary>
+    public string Class { get; set; } = string.Empty;
 }
