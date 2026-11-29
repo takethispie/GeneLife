@@ -334,6 +334,15 @@ public class SimulationManager : IHostedService, IDisposable
         });
     }
 
+    /// <summary>
+    /// The agents' draw positions for a tile rect (or all agents when the rect is
+    /// omitted), stamped with the tick they were read at. Its own resource,
+    /// separate from the map protocol — see
+    /// <see cref="SimulationEngine.BuildGenosPositions"/>.
+    /// </summary>
+    public GenosPositionBatch GetGenosPositions(int? minX, int? minY, int? maxX, int? maxY) =>
+        engine.BuildGenosPositions(minX, minY, maxX, maxY);
+
     public ulong AddCompany(string name)
     {
         var result = ExecuteAdminSync(

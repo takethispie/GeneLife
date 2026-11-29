@@ -31,6 +31,59 @@ public static class GenosEndpoints
         return simulationManager.GetAllGenosesAsync();
     }
 
+    /// <summary>
+    /// The agents' DRAW positions — its own resource, separate from the map
+    /// protocol. The map is static and cacheable; agents move every tick, so this
+    /// is a small, frequently-polled read that carries only
+    /// <c>{ networkId, x, y }</c> plus the tick it was read at.
+    ///
+    /// <para>
+    /// The <c>minX/minY/maxX/maxY</c> rectangle is an optional filter in world
+    /// TILE coordinates; a client passes the rect it is drawing and gets the
+    /// agents whose tile falls inside it (inclusive). All four bounds must be
+    /// supplied together, or none: with none, every agent is returned (about
+    /// 5000 rows — a few hundred KB — so a renderer should always pass a rect).
+    /// An inverted or partial rectangle is a defined 400.
+    /// </para>
+    ///
+    /// <para>
+    /// The response is stamped with <c>asOfTick</c> so the client can tell a
+    /// current payload from a stale one and render the difference rather than a
+    /// plausible zero (V8 AC-4b).
+    /// </para>
+    /// </summary>
+    [WolverineGet("/api/genoses/positions")]
+    public static IResult GetGenosPositions(
+        int? minX,
+        int? minY,
+        int? maxX,
+        int? maxY,
+        SimulationManager simulationManager)
+    {
+        var supplied = (minX.HasValue ? 1 : 0) + (minY.HasValue ? 1 : 0)
+                     + (maxX.HasValue ? 1 : 0) + (maxY.HasValue ? 1 : 0);
+
+        if (supplied is not (0 or 4))
+        {
+            return Results.BadRequest(new
+            {
+                code = "incomplete-rect",
+                message = "Supply minX, minY, maxX and maxY together, or omit all four to read every agent."
+            });
+        }
+
+        if (supplied == 4 && (minX > maxX || minY > maxY))
+        {
+            return Results.BadRequest(new
+            {
+                code = "invalid-rect",
+                message = "The genos position rectangle is inverted (min must not exceed max)."
+            });
+        }
+
+        return Results.Ok(simulationManager.GetGenosPositions(minX, minY, maxX, maxY));
+    }
+
     [WolverineGet("/api/genoses/{networkId}")]
     public static async Task<IResult> GetGenos(ulong networkId, SimulationManager simulationManager)
     {
