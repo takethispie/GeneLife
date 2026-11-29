@@ -45,6 +45,11 @@ public class SimulationEngine : IDisposable
     private World? world;
     private Metrics metrics = new();
     private EconomyContext? economy;
+    /// <summary>
+    /// A bounded history of the day's finished intervals, for the day ribbon's RECORDED lane
+    /// (GDD ch.08 §8.5(4)). Transient process memory — no new persistence, no schema change.
+    /// </summary>
+    private readonly ScheduleEventLog scheduleLog = new();
     private MapContext? mapContext;
     private MovementIndex? movementIndex;
     private MapMetricsSystem? mapMetrics;
@@ -650,6 +655,7 @@ private readonly NetworkIdRegistry networkIds = new();
             connectedPlayers.Clear();
             systems = null;
             history.Clear();
+            scheduleLog.Clear();
             networkIds.Clear();
             _latest = null;
             appearanceCache.Clear();
@@ -722,6 +728,9 @@ private readonly NetworkIdRegistry networkIds = new();
                 foreach (var e in economy.DrainEvents())
                 {
                     events.Add(e);
+                    // Tap the same outbound stream the persistence writer drains, for the day
+                    // ribbon's recorded lane. Cheap: only the classified kinds are retained.
+                    scheduleLog.Observe(e, tick);
                     ObservePlayerLifecycleEvent(currentWorld, e, events);
                 }
             }
@@ -2046,6 +2055,7 @@ private readonly NetworkIdRegistry networkIds = new();
         pendingPlayerCommands.Clear();
         playerCommandResults.Clear();
         playerCommandAudit.Clear();
+        scheduleLog.Clear();
     }
 
     private void RebuildMovementRequests()
@@ -3759,7 +3769,8 @@ private readonly NetworkIdRegistry networkIds = new();
                     Month = clock.MonthOfYear(currentTick),
                     IsRunning = running,
                     CapturedAt = DateTimeOffset.UtcNow,
-                    Map = BuildMapSummary()
+                    Map = BuildMapSummary(),
+                    Schedule = BuildSchedule()
                 };
             }
 
@@ -4002,8 +4013,166 @@ private readonly NetworkIdRegistry networkIds = new();
         result.Housing = BuildHousingStatus();
         result.Lifecycle = BuildLifecycleSummary();
         result.RecentLedger = BuildRecentLedger(200);
+        result.Schedule = BuildSchedule();
         return result;
     }
+
+    /// <summary>
+    /// Builds the day-ribbon schedule read model (GDD ch.07 §7.4 item 4; ch.08 §8.5(4)): three lanes —
+    /// committed / scheduled / recorded — over the current in-game day. It is a READ over commitments
+    /// the simulation already makes (live actions, the venue/clock cadence, the outbound event
+    /// channel). No parallel persistence and no prediction.
+    /// </summary>
+    public ScheduleStatus BuildSchedule()
+    {
+        using (ReadLock())
+        {
+            var ticksPerDay = Math.Max(1, venueOptions.TicksPerDay);
+            var from = FloorToDayStart(tick, ticksPerDay);
+            var schedule = new ScheduleStatus
+            {
+                AsOfTick = tick,
+                FromTick = from,
+                ToTick = from + ticksPerDay,
+                TicksPerDay = ticksPerDay,
+            };
+
+            if (!isRunning || world is null)
+                return schedule;
+
+            BuildScheduledLane(world, from, schedule);
+            BuildCommittedLane(world, tick, schedule);
+            BuildRecordedLane(tick, from, schedule);
+            return schedule;
+        }
+    }
+
+    /// <summary>
+    /// Scheduled lane: the recurring windows the systems will actually read this day — venue/office/
+    /// school/civic open ticks (GDD ch.08 §8.5(4)), plus a payday or rent-due boundary when one falls
+    /// inside the window. One block per venue KIND present, so a world with no venues produces an EMPTY
+    /// lane and the client's no-source state stays reachable. This is the schedule grid the simulation
+    /// executes, not a prediction of an outcome.
+    /// </summary>
+    private void BuildScheduledLane(World currentWorld, long from, ScheduleStatus schedule)
+    {
+        var ticksPerDay = schedule.TicksPerDay;
+
+        // Open windows are stated as a tick-of-day, so the earliest open for each kind is the window.
+        var openFrom = new Dictionary<SocialVenueKind, long>();
+        var venueQuery = new QueryDescription().WithAll<SocialVenue>();
+        currentWorld.Query(in venueQuery, (ref SocialVenue venue) =>
+        {
+            if (venue.Closed)
+                return;
+            var open = PositiveModulo(venue.OpenFromTick, ticksPerDay);
+            if (!openFrom.TryGetValue(venue.Kind, out var current) || open < current)
+                openFrom[venue.Kind] = open;
+        });
+
+        foreach (var pair in openFrom.OrderBy(entry => (int)entry.Key))
+        {
+            schedule.Scheduled.Add(new ScheduleBlockStatus
+            {
+                State = ScheduleStates.Scheduled,
+                Code = "venue:" + VenueCode(pair.Key),
+                Fact = pair.Value,
+                SinceTick = from + pair.Value,
+            });
+        }
+
+        var payday = clock.NextPayCycleBoundary(schedule.AsOfTick);
+        if (payday > schedule.AsOfTick && payday < schedule.ToTick)
+            schedule.Scheduled.Add(new ScheduleBlockStatus
+            {
+                State = ScheduleStates.Scheduled,
+                Code = "payday",
+                Fact = payday,
+                SinceTick = payday,
+            });
+
+        var rentDue = clock.NextMonthBoundary(schedule.AsOfTick);
+        if (rentDue > schedule.AsOfTick && rentDue < schedule.ToTick)
+            schedule.Scheduled.Add(new ScheduleBlockStatus
+            {
+                State = ScheduleStates.Scheduled,
+                Code = "rent_due",
+                Fact = rentDue,
+                SinceTick = rentDue,
+            });
+    }
+
+    /// <summary>
+    /// Committed lane: the genoses' current action (GDD ch.08 §8.5(4)) — what is under way NOW and will
+    /// run to completion. Aggregated per action kind (the town-level read the ribbon binds); <c>Fact</c>
+    /// is the number of genoses in that action. Idle is not a commitment, so it is excluded and an
+    /// all-idle world produces an EMPTY lane.
+    /// </summary>
+    private void BuildCommittedLane(World currentWorld, long tick, ScheduleStatus schedule)
+    {
+        var counts = new SortedDictionary<string, long>(StringComparer.Ordinal);
+        var actionQuery = new QueryDescription().WithAll<CurrentAction>().WithNone<Dead>();
+        currentWorld.Query(in actionQuery, (ref CurrentAction action) =>
+        {
+            if (action.Type == ActionType.Idle)
+                return;
+            var code = "action:" + action.Type.ToString().ToLowerInvariant();
+            counts[code] = counts.GetValueOrDefault(code) + 1;
+        });
+
+        foreach (var pair in counts)
+            schedule.Committed.Add(new ScheduleBlockStatus
+            {
+                State = ScheduleStates.Committed,
+                Code = pair.Key,
+                Fact = pair.Value,
+                SinceTick = tick,
+            });
+    }
+
+    /// <summary>
+    /// Recorded lane: a bounded history of intervals already finished this day (GDD ch.08 §8.5(4)),
+    /// grouped by the structured event code. An empty history produces an EMPTY lane.
+    /// </summary>
+    private void BuildRecordedLane(long tick, long from, ScheduleStatus schedule)
+    {
+        var entries = scheduleLog.Between(from, tick);
+        var groups = new SortedDictionary<string, (long Count, long First)>(StringComparer.Ordinal);
+        foreach (var entry in entries)
+        {
+            groups[entry.Code] = groups.TryGetValue(entry.Code, out var current)
+                ? (current.Count + 1, current.First)
+                : (1, entry.Tick);
+        }
+
+        foreach (var pair in groups)
+            schedule.Recorded.Add(new ScheduleBlockStatus
+            {
+                State = ScheduleStates.Recorded,
+                Code = pair.Key,
+                Fact = pair.Value.Count,
+                SinceTick = pair.Value.First,
+            });
+    }
+
+    private static long FloorToDayStart(long tick, int ticksPerDay) =>
+        tick - PositiveModulo(tick, ticksPerDay);
+
+    private static long PositiveModulo(long value, int modulus)
+    {
+        var result = value % modulus;
+        return result < 0 ? result + modulus : result;
+    }
+
+    private static string VenueCode(SocialVenueKind kind) => kind switch
+    {
+        SocialVenueKind.Cafe => "cafe",
+        SocialVenueKind.Park => "park",
+        SocialVenueKind.Civic => "civic",
+        SocialVenueKind.OfficeLobby => "office",
+        SocialVenueKind.SchoolYard => "school",
+        _ => kind.ToString().ToLowerInvariant(),
+    };
 
     public EconomyStatus BuildEconomyStatus()
     {
