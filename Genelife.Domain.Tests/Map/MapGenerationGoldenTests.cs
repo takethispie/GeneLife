@@ -39,6 +39,17 @@ namespace Genelife.UnitTests.Map;
 /// version 5): the terrain classifier is untouched. Only the lots' zones — and so
 /// the spec signature below — changed.
 /// </para>
+///
+/// <para>
+/// They were re-pinned a third time by the tiered road network
+/// (<c>docs/research/road-network-zoning.md</c> §6.2-6.4, <see cref="MapGenerator"/>
+/// version 6): roads are no longer one uniform lattice — the core gains arterials
+/// and ring collectors, the industrial band gets a coarser lattice, and nature
+/// gets routed lanes only — so the terrain moves <b>on purpose</b> and the digests
+/// below follow it. The residential band keeps the historic <c>RoadSpacing</c>
+/// lattice exactly, which is asserted separately by
+/// <c>TieredRoadNetworkTests.Residential_band_keeps_the_historic_lattice</c>.
+/// </para>
 /// </summary>
 public class MapGenerationGoldenTests
 {
@@ -66,7 +77,7 @@ public class MapGenerationGoldenTests
             MapGenerationOptions.Default);
 
         Assert.Equal(
-            "6AA6A06B8E5D6DD8153B863CA20EC26DBBE626486D965BB50C957835EF97D3DB",
+            "48EBA3C6E233BD9DB4399018EC82AC2C2BCD914B83ACD98828F08D85310DFDF0",
             TileDigest(map));
         Assert.Equal(100, map.Lots.Count);
         Assert.Equal(9, map.SpawnPoints.Count);
@@ -80,7 +91,7 @@ public class MapGenerationGoldenTests
             new MapGenerationOptions { RoadSpacing = 10, WaterFraction = 0.01f });
 
         Assert.Equal(
-            "F9B5A7E8667EF34B8BE362D8E0911AD862AF3F80F6E02B7CF6809FC61621CF1B",
+            "0C280B38F3638C81B6588EB7F0F6D8FC9A3B8B4D413EE09B8EE9CC13C6705DE1",
             TileDigest(map));
         Assert.Equal(36, map.Lots.Count);
         Assert.Equal(9, map.SpawnPoints.Count);
@@ -92,7 +103,7 @@ public class MapGenerationGoldenTests
         var map = new MapGenerator().Generate(new MapOptions { Seed = 42, Width = 64, Height = 64 });
 
         Assert.Equal(
-            "508B252F9E112027E358A74CBC71DBA51ECE13D2B6B7B01BE8F95EE7C7A835AB",
+            "2B38CDFC7BA52704819554067828B11F66902095AE03F97BBD066D8A0C173ADA",
             TileDigest(map));
         Assert.Equal(4, map.Lots.Count);
     }
@@ -105,7 +116,7 @@ public class MapGenerationGoldenTests
             new MapGenerationOptions { WaterFraction = 0f, RoadSpacing = 8 });
 
         Assert.Equal(
-            "6C3783DE8F1C5C958E6084897CEC6A994E5B2A211BA86AD37273D169989C4BFD",
+            "F6DF1780B97A0235A0CA0D80B809E6F5E77D85E7A370E7CB189A89D63A68C25E",
             TileDigest(map));
         Assert.Equal(9, map.Lots.Count);
     }
@@ -117,10 +128,9 @@ public class MapGenerationGoldenTests
     /// spec, so a change to the algorithm or the spec format is meant to move
     /// this constant (and its version) on purpose, never silently reuse a
     /// signature that would then describe two different worlds. It moved to
-    /// <b>5</b> when zoning became spatial
-    /// (<c>docs/research/road-network-zoning.md</c> §6.1): the terrain is
-    /// unchanged, so the tile digests above did NOT move, but the lots' zones and
-    /// therefore the spec — which now carries the zone-band options — did.
+    /// <b>6</b> when the road network became tiered
+    /// (<c>docs/research/road-network-zoning.md</c> §6.2-6.4): the spec now
+    /// carries the region radii, the industrial pitch and the lane options.
     /// </summary>
     [Fact]
     public void Signature_is_a_pure_function_of_the_generator_spec()
@@ -130,7 +140,7 @@ public class MapGenerationGoldenTests
             MapGenerationOptions.Default);
 
         Assert.Equal(
-            "52421F95E1A1426411564998F4C87C8D9840341317452B19E271A99855743011",
+            "1B0A2C39792AFAB6BBD67F29EF8FAA287884F75CC60B5998499F9F5C46F54B08",
             map.CanonicalSignature);
     }
 
@@ -150,7 +160,7 @@ public class MapGenerationGoldenTests
 
         Assert.Equal(32000 * 32000, map.Tiles.Count);
         Assert.Equal(TileFlags.Land | TileFlags.Road, map.FlagsAt(new TileCoord(0, 0)));
-        Assert.Equal(TileFlags.Land, map.FlagsAt(new TileCoord(1, 1)));
+        Assert.Equal(TileFlags.Land, map.FlagsAt(new TileCoord(1000, 500)));
         Assert.Equal(TileFlags.None, map.FlagsAt(new TileCoord(32000, 0)));
     }
 }
