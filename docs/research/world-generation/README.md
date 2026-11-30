@@ -162,21 +162,51 @@ versioned break. That sequencing is adopted in `00-architecture.md` §7.
 
 ## 9. Open questions for the PO
 
-1. **World extent.** The GDD amendment defers to `MapOptions.Default` (16,000). At 1 m²/tile that is
-   **16 km per side** — a region with a few towns and countryside, not a planet. Confirm 16,000 is the
-   canvas, because every settlement count and density figure in `02` scales from it.
+1. ~~**World extent.**~~ **RESOLVED — PO, 2026-11-30: the canvas is 16 km** (16,000 tiles at 1 m²).
+   Consequences are worked through in §10: it is a region with one main city and a handful of towns, not a
+   planet, and every density figure in `02` now scales from that.
 2. **Coastline blockiness.** At 1 m² tiles a shoreline is a staircase of 1 m steps. Is a visibly blocky
    coast acceptable (honest to the art style), or must the rasteriser smooth shorelines over 2–3 tiles?
    Flat colour hides nothing, so this is a visible design decision.
 3. **Median boulevards vs. roads-as-tiles.** Two carriageways plus median consumes 3× the width of a
    single carriageway. Confirm medians are wanted, since they change both `03`'s junction rules and
    `06`'s colour budget for parks-in-street.
-4. **Arterial tier inside cities.** §3 proposes arterial 768–800 and trunk 1536. Confirm the trunk tier is
-   wanted in a 16 km world — at that extent a 1.5 km trunk grid yields only ~10 corridors across the map.
+4. **Trunk tier — recommendation, not a question.** Now that 16 km is fixed: a 1,536 m trunk grid yields
+   ~10 corridors per axis, which is more than a 16 km region has towns to justify. Recommendation: keep the
+   tier but expect **2–4 actual trunk routes** (inter-town, connecting settlement pairs from `02`'s siting
+   ladder), and do not build it as a regular lattice.
 
 ---
 
-## 10. Suggested reading order
+## 10. The canvas is 16 km — what that settles
+
+**PO ruling, 2026-11-30.** The world is 16,000 × 16,000 tiles = **16 km per side = 256 km²**. That is a
+region: one main city, a handful of towns, their countryside, and the wild land between them. It is the
+single most consequential number in the study, because almost every density figure scales from it.
+
+| Consequence | Effect at 16 km | Where it bites |
+|---|---|---|
+| **Arterial grid** | 16,000 / 800 = **20 arterial lines per axis** (~400 intersections) | `03` Scheme B holds: arterial 768–800 is right for this extent |
+| **Trunk tier** | 16,000 / 1,536 ≈ **10 corridors per axis** | §3's split survives, but a trunk is now an *inter-town* road, not a bypass belt: expect 2–4 actual trunk routes, not a grid |
+| **Settlement count** | With Christaller spacing (ratio ~2.6) on a 16 km canvas: **1 primary city + 3–6 secondary towns + scattered hamlets** | `02`'s siting ladder; the leading figure is the one that must be validated against a generated map |
+| **City core radius** | A city whose influence reaches the next town sits at ~1.5–2.5 km radius, i.e. **1,500–2,500 tiles** | `02` density falloff: at 16 km the wilderness band is only a few km wide, so the countryside must read convincingly in a narrow ring, not as an ocean of empty |
+| **Coast** | A 16 km square has **4 edges totalling 64 km** of possible coastline; whether the map is coastal is a seed-level decision, not a given | `01` land fraction 0.45 is now a *very* visible parameter — at this extent, "is there a sea?" changes the whole character |
+| **Relief** | 0.29° of latitude ≈ 0.19 °C — climate is **not** latitude-driven; relief and distance-to-sea carry all of it | `01`'s conclusion that Köppen is unusable is stronger at 16 km than at 32 km |
+| **Population plausibility** | 256 km² of varied land supports a *town-and-country* region, not a metropolis | Any density figure in `02` implying a multi-million population should be rejected on sight |
+
+**Two things this rules out.** A world-spanning single city (today's failure mode) is geometrically
+impossible to justify at 16 km — one continuous urban fabric across the whole canvas would be a 256 km²
+city, larger than most real ones. And a multi-continent generator is over-engineering: one landmass with
+one sea, or an inland region, is the realistic range of outcomes, which simplifies `01`'s tectonic template
+choice to a handful of presets.
+
+**One thing it makes urgent.** At 16 km the wilderness is only a few kilometres wide, so the *edge* between
+city and countryside is on screen constantly. That is exactly where the "rings" complaint lives, which is
+why `02`'s argmax-of-independent-fields fix is the first thing to implement and the first thing to test.
+
+---
+
+## 11. Suggested reading order
 
 1. `00-architecture.md` — the nine-pass pipeline and why the order cannot be shuffled.
 2. `02-settlements-and-zoning/` — the structural fix for the complaint that started this work.
