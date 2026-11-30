@@ -7,8 +7,10 @@ not release sign-off.
 
 - Chunk protocol adopted from the server contract; RLE decode; chunk cache with spec-change
   purge and a back-off path — `MapProtocolSelfTest` passes 40 checks against a live server.
-- World extent driven by the manifest: the client renders 32000x32000 at chunk 64 with
-  `degraded=0` and a spec hash matching the server.
+- World extent driven by the manifest: the client renders the server's extent at chunk 64 with
+  `degraded=0` and a spec hash matching the server. *(CORRECTION 2026-11-30: this line recorded a
+  32000x32000 render; the product extent is now 16000x16000, and the client follows the manifest either
+  way.)*
 - HUD skeleton with the Civic Paper token set; node-tree contract obeyed (no UI under
   `WorldCamera`).
 - AC-1 (fonts bundled, display weight proven), AC-2 (HUD scale independent of zoom),

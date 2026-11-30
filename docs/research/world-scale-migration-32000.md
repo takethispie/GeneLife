@@ -1,5 +1,13 @@
 # Growing the world to 32000×32000 — migration surface, streaming discipline, and phased sequencing
 >
+> **SUPERSEDED 2026-11-30 — the product extent has since been halved.** The PO halved the product
+> world extent from 32000×32000 to 16000×16000 (sim #188 / client #53), so 32000×32000 is no longer
+> the current product default; `MapOptions.Default` is the authority for that. This document is the
+> **record of the migration TO 32000** and is kept verbatim — its findings (the lazy-tile work in §4.2
+> and the phase plan in §5.2) remain valid as the record of that work, and the code comments that cite
+> this file by section number still resolve. Read every extent statement below as what was built and
+> measured at the time, not as a claim about today's world.
+>
 > **SUPERSEDED 2026-11-28 — performance is no longer frozen.** This document records the PO ruling of
 > 2026-11-27 that put performance work out of scope until the Godot desktop client reached parity with
 > the browser client. **The PO reversed that ruling on 2026-11-28** ("we've delayed performance tuning
