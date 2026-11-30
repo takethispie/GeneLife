@@ -36,6 +36,13 @@ public readonly record struct LayerId(byte Value)
 public static class PassIds
 {
     /// <summary>
+    /// P1 "terrain sample": the chunk-tier pass that samples the coarse terrain model
+    /// (world-generation passes 1–5) to a per-tile layer. It reads no neighbouring
+    /// tile, so it is the pass the determinism harness exercises for the terrain work.
+    /// </summary>
+    public static readonly PassId TerrainSample = new(1);
+
+    /// <summary>
     /// P8 "finish": the composite pass that decides a tile's final
     /// <see cref="TileFlags"/>. Today it is the only pass, and it is the
     /// historical classifier unchanged — see <see cref="TerrainClassifyPass"/>.
@@ -48,4 +55,7 @@ public static class LayerIds
 {
     /// <summary>The final composite tile layer — the one the client contract serves.</summary>
     public static readonly LayerId Tiles = new(1);
+
+    /// <summary>The per-tile terrain biome sampled from the coarse model (world-generation pass 1–5 output).</summary>
+    public static readonly LayerId TerrainBiome = new(2);
 }
