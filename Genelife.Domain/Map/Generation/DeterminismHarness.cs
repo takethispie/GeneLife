@@ -193,6 +193,12 @@ public static class DeterminismHarness
 
         var world = context.Bounds;
         surface ??= new WorldSurface(world);
+
+        if (!surface.Bounds.Equals(world))
+            throw new ArgumentException(
+                $"The supplied surface is {surface.Bounds} but the context's world is {world}; they must be the same region.",
+                nameof(surface));
+
         var origins = ChunkOrigins(world, chunkSize, order, shuffleSeed);
         var terminal = pipeline.TerminalLayer;
 

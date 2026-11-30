@@ -73,7 +73,7 @@ public sealed class ChunkBuffer
         if (!Contains(x, y))
         {
             throw new ChunkWriteOutOfBoundsException(
-                $"Pass wrote tile ({x},{y}) but owns only chunk {Bounds} (layer {Layer}). " +
+                $"Pass touched tile ({x},{y}) but owns only chunk {Bounds} (layer {Layer}). " +
                 "Cross-chunk content must be emitted as a feature record and merged deterministically; " +
                 "a pass may never write outside its own chunk.");
         }
