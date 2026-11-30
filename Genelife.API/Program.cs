@@ -45,7 +45,14 @@ builder.Services.AddCors(options =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-builder.Services.AddSingleton<SimulationEngine>();
+builder.Services.Configure<Genelife.SimulationClockOptions>(
+    builder.Configuration.GetSection("Simulation:Clock"));
+builder.Services.AddSingleton<SimulationEngine>(provider =>
+{
+    var engine = ActivatorUtilities.CreateInstance<SimulationEngine>(provider);
+    engine.ClockOptions = provider.GetRequiredService<IOptions<Genelife.SimulationClockOptions>>().Value;
+    return engine;
+});
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<RequestRateLimiter>();
 builder.Services.Configure<SnapshotStoreOptions>(builder.Configuration.GetSection(SnapshotStoreOptions.SectionName));

@@ -170,6 +170,7 @@ public class EconomyInvariantGuardrailTests
     private static SimulationEngine Seeded(int genoses, int seed)
     {
         var engine = new SimulationEngine();
+        engine.ClockOptions = TestClock.Fast();
         engine.Initialize();
         engine.ExecuteWithWorld(world =>
         {

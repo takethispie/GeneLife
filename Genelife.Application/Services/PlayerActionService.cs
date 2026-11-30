@@ -56,9 +56,9 @@ public readonly record struct PlayerActionResult(
 /// </summary>
 public sealed partial class PlayerActionService
 {
-    private const int OfferLifetimeTicks = 100;
-    private const int InvitationLifetimeTicks = 100;
-    private const int ConsentCooldownTicks = 600;
+    private const int OfferLifetimeTicks = 288_000;
+    private const int InvitationLifetimeTicks = 288_000;
+    private const int ConsentCooldownTicks = 1_728_000;
 
     private readonly World world;
     private readonly EconomyContext economy;

@@ -4,23 +4,25 @@ namespace Genelife.Social;
 
 public sealed class VenueOptions
 {
-    public int TicksPerDay { get; set; } = 24;
+    // One in-game day = 9,600 ticks (8 real minutes at 20 ticks/s).
+    // Positions within the day are the hour x 400 (0..9,599).
+    public int TicksPerDay { get; set; } = 9_600;
     public int CafeCapacity { get; set; } = 8;
     public int ParkCapacity { get; set; } = 20;
     public int CivicCapacity { get; set; } = 16;
     public int OfficeLobbyCapacity { get; set; } = 12;
     public int SchoolYardCapacity { get; set; } = 24;
 
-    public int CafeOpenFromTick { get; set; } = 7;
-    public int CafeOpenToTick { get; set; } = 22;
-    public int ParkOpenFromTick { get; set; } = 6;
-    public int ParkOpenToTick { get; set; } = 22;
-    public int CivicOpenFromTick { get; set; } = 6;
-    public int CivicOpenToTick { get; set; } = 22;
-    public int OfficeLobbyOpenFromTick { get; set; } = 8;
-    public int OfficeLobbyOpenToTick { get; set; } = 18;
-    public int SchoolYardOpenFromTick { get; set; } = 8;
-    public int SchoolYardOpenToTick { get; set; } = 15;
+    public int CafeOpenFromTick { get; set; } = 2_800;   // 07:00
+    public int CafeOpenToTick { get; set; } = 8_800;     // 22:00
+    public int ParkOpenFromTick { get; set; } = 2_400;   // 06:00
+    public int ParkOpenToTick { get; set; } = 8_800;     // 22:00
+    public int CivicOpenFromTick { get; set; } = 2_400;  // 06:00
+    public int CivicOpenToTick { get; set; } = 8_800;    // 22:00
+    public int OfficeLobbyOpenFromTick { get; set; } = 3_200; // 08:00
+    public int OfficeLobbyOpenToTick { get; set; } = 7_200;   // 18:00
+    public int SchoolYardOpenFromTick { get; set; } = 3_200; // 08:00
+    public int SchoolYardOpenToTick { get; set; } = 6_000;   // 15:00
 
     public int ActivityCooldownTicks { get; set; } = 5;
     public int RejectionNoticeCooldownTicks { get; set; } = 25;

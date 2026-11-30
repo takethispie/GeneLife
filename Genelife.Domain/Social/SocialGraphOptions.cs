@@ -2,9 +2,9 @@ namespace Genelife.Social;
 
 public sealed class SocialGraphOptions
 {
-    public int FriendRequestLifetimeTicks { get; set; } = 100;
-    public int FriendDeclineCooldownTicks { get; set; } = 600;
-    public int ReportDedupeWindowTicks { get; set; } = 600;
+    public int FriendRequestLifetimeTicks { get; set; } = 288_000;
+    public int FriendDeclineCooldownTicks { get; set; } = 1_728_000;
+    public int ReportDedupeWindowTicks { get; set; } = 1_728_000;
 
     public void Validate()
     {

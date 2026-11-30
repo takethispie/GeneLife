@@ -1,14 +1,17 @@
 namespace Genelife;
 
 /// <summary>
-/// Configures the simulation calendar. Payroll already runs every 300 ticks;
-/// that cycle is the authoritative in-game quarter.
+/// Configures the simulation calendar. At the loop's fixed 20 ticks/s, one
+/// in-game day is 480 s = 9,600 ticks, so a month is 288,000 ticks, a pay cycle
+/// (one quarter) is 864,000 ticks and a year is 3,456,000 ticks. Bound from the
+/// <c>Simulation:Clock</c> configuration section so the pace is adjustable
+/// without a rebuild.
 /// </summary>
 public sealed class SimulationClockOptions
 {
-    public int TicksPerMonth { get; set; } = 100;
-    public int TicksPerPayCycle { get; set; } = 300;
-    public int TicksPerYear { get; set; } = 1200;
+    public int TicksPerMonth { get; set; } = 288_000;
+    public int TicksPerPayCycle { get; set; } = 864_000;
+    public int TicksPerYear { get; set; } = 3_456_000;
     public int StartingYear { get; set; } = 0;
 
     public void Validate()
@@ -30,7 +33,7 @@ public sealed class SimulationClockOptions
 
 /// <summary>
 /// Single source of truth for month, pay-cycle and year boundaries. Systems use
-/// this instead of hard-coded 100/300/1200 constants.
+/// this instead of hard-coded boundary constants.
 /// </summary>
 public sealed class SimulationClock
 {

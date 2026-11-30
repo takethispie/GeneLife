@@ -28,7 +28,11 @@ public sealed class ModerationTests : IDisposable
         directory.Add("alice", "Alice", 10, 10);
         directory.Add("bob", "Bob", 11, 10);
         chat = new ChatService(store, social, directory, new ChatOptions(), TimeProvider.System);
-        moderation = new ModerationService(engine, chat, social);
+        // Explicit retention so the few-tick literals below (purge at tick 2,500) stay
+        // meaningful; the shipping defaults are now month/year scale (a pay cycle etc.).
+        moderation = new ModerationService(
+            engine, chat, social,
+            new ModerationOptions { ReportRetentionTicks = 1_200, ActionRetentionTicks = 2_400 });
 
         Entity created = default;
         engine.ExecuteWithWorld(world =>
