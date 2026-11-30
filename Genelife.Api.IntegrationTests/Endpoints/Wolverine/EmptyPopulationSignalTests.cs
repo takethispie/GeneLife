@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Genelife.Api.Auth;
 using Genelife.Api.DTOs;
+using Genelife.Map;
 using Genelife.TestSupport;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -80,6 +81,22 @@ public sealed class EmptyPopulationSignalTests : IClassFixture<TestApplicationFa
     public async Task Stopping_and_starting_again_recreates_the_worlds_content()
     {
         var client = CreateClient(AdminToken());
+        await StopIfRunningAsync(client);
+
+        // Name the world this test stops and restarts instead of inheriting whatever the
+        // previous test left on the shared engine. Left to inherit, it picks up the 128x128
+        // empty world above and the start rebuilds 2,500 genoses across 16,384 tiles — a
+        // density the product never runs, where PathfindingSystem's periodic pass overruns
+        // the tick budget by 200-270ms every ~60 ticks (t_4c60f991). The product extent is
+        // read from MapOptions.Default, never restated, so a resize moves it.
+        var created = await client.PostAsJsonAsync(
+            "/api/map/create",
+            new CreateMapRequest(63, MapOptions.Default.Width, MapOptions.Default.Height, 0, 63, null, null, true),
+            CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+
+        // create stood the world up; stop it so the start below is the real stop-then-start
+        // the test is about, on this world rather than on the shared engine's leftover map.
         await StopIfRunningAsync(client);
 
         // Starting after a stop rebuilds the world — and a world is its map AND its
