@@ -36,13 +36,24 @@ Just use the tools or commands; there's no need to mention memory checks in your
 
 ## Git workflow — pull requests required
 
-`master` is protected: **direct pushes are rejected**. Every change lands through a pull request.
+`master` is reserved for the product owner: **never merge to `master`**, and never target it with a PR. All normal work lands on **`develop`**, the repo default.
 
-- Branch off the latest `master`: `<type>/<handle>/<slug>` (e.g. `fix/ricardo/admin-a11y-form-labels`); `type` ∈ feat | fix | test | docs | chore | perf | refactor.
-- Push the branch and open a PR: `gh pr create --fill` (fill the PR template).
-- **Only @tech-leader merges `master`** — `gh pr merge <n> --squash --delete-branch`. Agents never merge their own PR.
-- Keep CI green (`.github/workflows/ci.yml`) before requesting a merge.
-- After the merge, refresh your worktree: `git fetch origin && git rebase origin/master`.
+- Branch off the latest `develop`: `<type>/<handle>/<slug>` (e.g. `fix/ricardo/admin-a11y-form-labels`); `type` ∈ feat | fix | test | docs | chore | perf | refactor.
+- Push the branch and open a PR **against `develop`**: `gh pr create --fill` (fill the PR template).
+- **Put the card id in the PR title.** On a kanban-driven team the card's work is associated with the board through the PR title; a card id that appears only in the PR body has been mis-attributed (a PR quoting the origin card was credited to it instead of its own card).
+- Keep CI green (`.github/workflows/ci.yml`). `develop` and `master` are both PR-protected with four required checks, so a direct push is rejected.
+- Merging is not your job: the auto-lander merges a green PR once the card behind it is `done`. Agents never merge their own PRs, and **only the product owner merges `master`**, by hand.
+- After the merge, refresh your worktree: `git fetch origin && git rebase origin/develop`.
+
+## Tests
+
+Run test projects with `dotnet run`, never `dotnet test` — the .NET 10 SDK rejects the VSTest target:
+
+```
+dotnet run --project <test>.csproj --no-launch-profile -- <args>
+```
+
+The fast loop excludes the Scenario category; add `-trait- "Category=Scenario"` to the test arguments.
 
 Full detail: `CONTRIBUTING.md`. Note: reviews are advisory in the current single-account setup — see that file for why.
 
