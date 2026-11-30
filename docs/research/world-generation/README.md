@@ -81,7 +81,7 @@ These are the reconciled defaults from the studies; every one is justified in it
 | Block pitch | local **96**, collector **384**, arterial **768–800**, trunk **1536** | `03` Scheme B (+ §3 resolution) — yields ~90 m blocks and ~17 % road coverage, matching Brisbane's 100×200 m blocks |
 | Boulevards | **two carriageways + median band**, junction boxes excepted over the median | `03` — the median omission silently severs crossing roads (measured: 2 components, no error raised) |
 | Diagonal intent | staircase of cardinal runs, steps 1–2× road width, class ≤ local; perpendicular thickness ≈ 1.41×w | `03` — naive thickened diagonals gave **3 disconnected components** |
-| Biome share | no biome above 35 % of land | `01` |
+| Biome share | no biome above 35 % of land; every present (emitted) biome ≥ 0.5 % | `01` |
 | Palette | **No cap.** One tile = one colour; as many families/variants as the ground needs. Families share one L\* ladder; ΔE₇₆ ≥ 10 kept **only** between classes that are semantically confusable | `06` + PO ruling 2026-11-30 |
 | Per-tile variation | **lightness only**, ±2–3 L\*, wavelength 30–150 tiles, **zero below 6 px/tile** | `06` — prevents pan shimmer; hue variation at <2 px averages to mud |
 | Determinism | positioned hashes keyed by `(seed, pass, purpose, x, y)`; SplitMix64/xoshiro | `01`, `04`, `05` — unanimous; `System.Random` and `string.GetHashCode` are banned by evidence, not taste. The ban's scope, and the population/trait exception to it, are recorded in §12. |
@@ -148,13 +148,21 @@ one-second glance test; CVD simulation **on rendered screenshots, not swatches**
 no pan shimmer; semantically confusable classes separable by greyscale Δ ≥ 0.08.
 
 **Runtime self-assertions** (`01`) — acyclic flow graph, one lake outlet (or explicitly endorheic),
-1–4 % lake cover, headwater count in range, no biome above 35 % of land, water L\* < 45 and water darker than the §8.4 shore band it meets.
+1–4 % lake cover, headwater count in range, no biome above 35 % of land, every present (emitted) biome ≥ 0.5 %,
+speckle ≤ 1 per 40 km² counted over the cleanup-attributable components, water L\* < 45 and water darker than the §8.4 shore band it meets.
 
 > **CORRECTION 2026-11-30 (PO ruling t_a4781f81, point 1).** The runtime self-assertion read "water L\* < 45 and
 > **land > 45**"; the land half contradicted `01`'s own §8.2 (the ground band is 35–88, with three §8.1 land
 > roles below 45). It now reads "water L\* < 45 and water darker than the §8.4 shore band it meets". The
 > at-every-contact form is the render gate's, not the coarse tier's — see `01-terrain-and-climate/README.md`
 > §11's correction note.
+
+> **CORRECTION 2026-11-30 (PO ruling t_a4781f81, points 2 and 3).** Two more §11 rows were restated. **Biome
+> area** now reads "every **present** (emitted) biome ≥ 0.5 %" — a biome §8.3 merged away, or one the classifier
+> never emits, reads 0 % and is not an invisible biome. **Speckle** now counts the components the S8 cleanup is
+> responsible for (isolation not attributable to water); the literal count and the water-isolated island count
+> stay reported. Both rows still fail on a genuine violation — see `01-terrain-and-climate/README.md` §11's
+> correction notes.
 
 ---
 

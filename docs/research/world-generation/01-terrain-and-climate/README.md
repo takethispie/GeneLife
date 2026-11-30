@@ -580,8 +580,8 @@ Every generation run should be able to print a report, and every report should h
 | River width | 3 ≤ w ≤ 200 tiles | hard | 1-tile rivers are the classic artefact |
 | Flow graph | forest, acyclic | hard | a cycle is an infinite loop waiting to happen |
 | Lakes | exactly 1 outlet, or endorheic | hard | half-outlet lakes are visible artefacts |
-| Biome area | no biome > 35% of land, none < 0.5% | — | monobiome worlds and invisible biomes |
-| Speckle | connected components of any biome ≤ 1 per 40 km² | — | salt-and-pepper detection |
+| Biome area | no biome > 35 % of land; every **present** (emitted) biome ≥ 0.5 % | — | monobiome worlds and invisible biomes |
+| Speckle | S8-cleanup-attributable connected components of any biome ≤ 1 per 40 km² (a component whose isolation is attributable to water is not counted) | — | salt-and-pepper detection |
 | Palette | every adjacent pair ΔE₇₆ ≥ 10 | hard | legibility, incl. CVD simulation |
 | Greyscale | water L* < 45, and water darker than the §8.4 shore band it meets (coarse terrain tier); the per-contact form is the render gate's, where the §8.4 ecotone exists | hard | the "does it read desaturated" test |
 
@@ -596,6 +596,30 @@ Every generation run should be able to print a report, and every report should h
 > ladder is deliberate: it changes no colour value, so nothing in the render moves. Re-deriving the ladder would
 > change palette values and force a golden-digest re-pin plus a fresh ΔE₇₆ ≥ 10.3 re-verification under
 > simulated deuteranopia/protanopia.
+
+> **CORRECTION 2026-11-30 (PO ruling t_a4781f81, point 2) — the speckle row is restated to the
+> cleanup-attributable count.** The row read "connected components of any biome ≤ 1 per 40 km²". Measured
+> literally over land it counts every biome component, and most of what it counts is **not** speckle: a river
+> or lake meander cuts a land piece off, and that piece is a component of its biome whose isolation is
+> attributable to **water**, not to the classifier's placement. Reclassification cannot merge such a piece —
+> whatever biome it became, a land piece whose only 4-neighbours are water would still be water-isolated — so
+> the S8 cleanup is not responsible for it. The row now names the metric the S8 cleanup *is* responsible for:
+> a component is counted when its isolation is **not** attributable to water. The literal count and the
+> water-isolated island count stay **reported** alongside it, so the decomposition is visible and an exploding
+> island count is still noticeable; only the cleanup-attributable count is asserted, against the existing
+> budget (1 per 40 km² → 6 at the 256 km² product extent). It is a real assertion, not a pass by construction:
+> with the S8 cleanup defeated the cleanup-attributable count rises from 4 to 362 on the canonical seed.
+
+> **CORRECTION 2026-11-30 (PO ruling t_a4781f81, point 3) — the biome-area row measures present biomes.** The
+> row read "no biome > 35 % of land, none < 0.5 %", measured over **all declared** biomes. A biome the
+> classifier never emits, or one §8.3 merges away because it fell below the floor, then reads **0 %** and the
+> row fails on a world behaving exactly as designed (it does so on seeds 12345 and 20261231 in the
+> pre-amendment code). It now reads "every **present** (emitted) biome ≥ 0.5 %": a biome that is not present is
+> not an invisible biome — which is what this row is for — while a biome that is present but tiny is exactly
+> what it catches. This makes the row a **guard on §8.3**: §8.3 already merges below-floor biomes away, so the
+> row verifies that merge actually ran rather than re-deriving the same threshold against a set that includes
+> biomes which no longer exist. The merged-away biome ids stay **reported** so the behaviour is visible rather
+> than silent.
 
 Golden seeds: 12–16 canonical `worldSeed` values, each pinned by a digest of the coarse model and of a 512×512
 tile render. Any change to the pipeline that moves those digests is a *world change* and must be a deliberate,

@@ -807,7 +807,7 @@ public static class TerrainModelBuilder
         for (var i = 0; i < n; i++)
             model.Biome[i] = (byte)Classify(model, i, temperaturePercentile[i], precipitationPercentile[i]);
 
-        CleanupBiomes(model);
+        model.MergedAwayBiomeIds = CleanupBiomes(model);
 
         for (var i = 0; i < n; i++)
             model.Material[i] = (byte)MaterialFor(model, i);
@@ -836,15 +836,25 @@ public static class TerrainModelBuilder
     /// islands from the speckle this pass removes.
     /// </para>
     /// </summary>
-    private static void CleanupBiomes(TerrainModel model)
+    /// <returns>
+    /// The ids of the declared land biomes this pass removed entirely — present right after
+    /// classification and absent once the merge finished — so the §11 report can name them.
+    /// </returns>
+    private static int[] CleanupBiomes(TerrainModel model)
     {
         var grid = model.Grid;
         var n = grid.CellCount;
 
+        // Snapshot the emitted biome set before any cleanup, so the report can name the biomes
+        // §8.3 actually removed. Bookkeeping only — it reads no cell differently.
+        var emittedBeforeCleanup = new bool[256];
         var landCells = 0;
         for (var i = 0; i < n; i++)
             if (model.Water[i] == WaterClass.Dry)
+            {
                 landCells++;
+                emittedBeforeCleanup[model.Biome[i]] = true;
+            }
 
         var minArea = Math.Max(1, (int)((long)landCells * model.Options.MinBiomeComponentPerMille / 1000));
         var minShare = Math.Max(1, (int)((long)landCells * model.Options.MinBiomeSharePerMille / 1000));
@@ -922,6 +932,18 @@ public static class TerrainModelBuilder
             if (!merged)
                 break;
         }
+
+        var presentAfterCleanup = new bool[256];
+        for (var i = 0; i < n; i++)
+            if (model.Water[i] == WaterClass.Dry)
+                presentAfterCleanup[model.Biome[i]] = true;
+
+        var mergedAway = new List<int>();
+        for (var b = 0; b < emittedBeforeCleanup.Length; b++)
+            if (emittedBeforeCleanup[b] && !presentAfterCleanup[b])
+                mergedAway.Add(b);
+
+        return mergedAway.ToArray();
     }
 
     /// <summary>Safety cap for the fixed-point merge; the loop breaks as soon as a round changes nothing.</summary>
