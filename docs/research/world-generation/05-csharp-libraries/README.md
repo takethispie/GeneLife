@@ -121,6 +121,8 @@ warn the sequence may change again. A world seed must reproduce a world after a 
 upgrade, so `System.Random` is out — as are `Random.Shared`, `Guid.NewGuid()`,
 `string.GetHashCode()` (randomised per process) and `object.GetHashCode()`.
 
+**Scope (recorded 2026-11-30):** this ban covers the **terrain generator** (`Genelife.Domain/Map/Generation/`). The population and trait draws still use `System.Random` as a known, documented exception — see the ruling trail in `world-generation/README.md` §12, which names the six call sites and the remedy.
+
 Candidate packages, both rejected as unnecessary:
 
 - **PCGSharp** (`igiagkiozis/PCGSharp`) — MIT, a PCG32 implementation, last push
