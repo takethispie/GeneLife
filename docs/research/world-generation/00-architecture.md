@@ -197,7 +197,7 @@ that was resolved:
 | `01` wants 16 m scalar cells, `04` proposes 64-tile coarse cells | Different layers: scalar fields at 16-tile cells, settlement/road data as vectors, chunk raster queries both |
 | `03` proposes arterial pitch 1536, itself citing an 800 m reality | Split: arterial 768–800 intra-urban, trunk ~1536 inter-town |
 | `02` rejects Voronoi for zoning, `01` builds on a Voronoi mesh | Voronoi at kilometre scale (biomes), block lattice at 80–120 m scale (land use) |
-| `01` finds ~20 biome ids, `06` caps visible fills at ≤ 8 | Split `BiomeId` (simulation) from `PaletteId` (render) |
+| `01` finds ~20 biome ids, `06` proposed capping visible fills at ≤ 8 | **PO ruling 2026-11-30: no colour budget, one tile = one colour.** The split becomes optional (`PaletteId` may equal `BiomeId`), and the palette can expand to dozens of materials |
 
 One correction to this document, from `03`: the staircase rule in §4 is directionally right but must be
 specified — steps of 1–2× road width, corners overlapping on both axes, class ≤ local, perpendicular

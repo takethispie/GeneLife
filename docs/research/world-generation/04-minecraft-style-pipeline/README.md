@@ -93,7 +93,7 @@ cell — the single most reusable idea in the whole system.
 | Placement grids (`spacing`/`separation`/`salt`) | **Yes, everywhere** | Trees, parks, settlement sites, landmarks, benches. |
 | 3D density isosurfaces, 384-block columns, caves | **No** | We have no vertical axis. Terrain is a *classification*, not an isosurface. |
 | Infinite world, never global | **No** | We are finite, and finiteness is an advantage: real hydrology becomes affordable. |
-| Biomes from a 5-D climate space | **Partly** — climate is useful, but our "biomes" are ~8 flat-colour ground materials, not 60. | Art budget is 8 colours, not 60 block palettes. |
+| Biomes from a 5-D climate space | **Yes** — climate is worth a full space because flat colour has no budget to hide behind. | **Corrected 2026-11-30:** there is no 8-colour art budget — the only rule is one tile = one colour, so 50+ ground materials are legitimate and a rich climate→material mapping is desirable, not wasteful. |
 
 The honest summary: **copy the pipeline, not the terrain.** What makes Minecraft's generation good is that a
 continent-scale decision and a grass-block-scale decision live in different stages with different costs and

@@ -435,12 +435,19 @@ Test it by desaturating a screenshot. If ground, water and mountain do not separ
 wrong regardless of how it looks in colour. (This is the same value-hierarchy discipline that makes sprite-based
 tilemaps read, per Mila's "sticker" analysis: ground is the page and must stay boring; props carry the contrast.)
 
-### 8.3 Palette budget: ~6 fills per screen
+### 8.3 No palette budget — one tile, one colour
 
-The eye resolves roughly 7 ± 2 categories at once. A 64×64-tile viewport (a 64 m window) should show **at most 6
-distinct fills**. Concretely:
+**PO RULING 2026-11-30: there is no colour limit.** The only rule is **one tile = one colour**. Anything in this
+document that reads as a fill cap ("~6 per screen", "8-ish values", "PaletteId") is withdrawn — the palette can carry
+as many families and variants as the generated world needs, and `PaletteId` no longer has to collapse biomes into a
+handful of fills (it may be one-to-one with `BiomeId`).
 
-- Never more than **3** members of one family (3 water depths, or 3 dry-grass rungs) on screen.
+What still holds, because it is about perception rather than art cost:
+
+- Members of one family may be as numerous as the ground requires, but they should stay *readable as one family*
+  (same hue neighbourhood, adjacent ladder rungs) or the map dissolves into confetti.
+- The old advice that follows is kept as **guidance** for cases where two classes sit next to each other and mean
+  different things — it is no longer a limit on how many classes exist.
 - Desert and steppe must not be adjacent without a `dry_grass` band — enforced by the classifier, not by luck.
 - If a biome occupies < 0.5% of land area, merge it into its nearest neighbour in colour space rather than
   shipping it. Rare biomes are invisible at map scale and only consume palette.

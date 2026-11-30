@@ -27,7 +27,7 @@ Two views:
 | Diagonal is a **staircase**, never a diagonal | bottom of the inset, steps of 2× road width |
 | Water is **hydrological**, not decorative | the river descends from the high edge and leaves the map; the tributary joins at the city; the basin lake has no outlet |
 | Relief is **anchored**, not random | high ground on the NW edge, plains elsewhere, which is also what gives drainage a direction |
-| Colour is the only carrier of meaning | 8 region classes, measured ΔE ≥ 10, colour-blind safe |
+| Colour is the only carrier of meaning | **no colour budget** — one tile = one colour; the drawn page now uses ~50 fills across families |
 
 ## Numbers behind the picture
 
@@ -36,8 +36,9 @@ Two views:
 - Block pitch 96 m; collector 384 m; arterial 768–800 m; 2–4 trunk routes (not a lattice)
 - Road widths 2–3 / 6–9 / 12–16 / 20–30 / 30–60 m
 - River ≥ 3 tiles wide after smoothing; lake cover 1–4 % of land
-- Palette: deep water `#17517a`, forest `#467553`, grass `#7a915f`, dry `#b8ae87`, rock `#2c2d33`,
-  snow `#ebeff2`, urban `#f4efe3`, park `#c1efda`
+- Palette: **no limit** (PO ruling 2026-11-30). The page uses ~50 fills grouped into families — water 4, forest 5,
+  grass 5, pasture 3, arable 4, dry 4, rock 4, snow 2, urban 6, industrial 4, park 3, plaza 3, orchard 2 — with the
+  anchor colours `#17517a` water, `#467553` forest, `#7a915f` grass, `#f4efe3` urban, `#c1efda` park
 
 ## Honest limits of this page
 

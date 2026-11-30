@@ -1,5 +1,12 @@
 # 06 · Coloured Tile Style — making a flat-colour map read as a place
 
+> **PO RULING 2026-11-30 — there is NO colour budget.** The only colour rule is **one tile = one colour**.
+> Read every "≤ 8 fills", "≤ 6 per viewport", "8-colour art budget" statement in this document as **withdrawn**:
+> the palette may be as rich as the world needs (dozens of families, per-block variants, 50+ fills if that is what
+> the ground wants). What survives is **structure, not arithmetic** — hue families, one lightness ladder, contrast
+> distributed rather than flat, and separation where classes are semantically confusable. Those were always the
+> reason flat colour reads as a place; the caps were a guess about art cost that no longer applies.
+
 **Scope.** GeneLife's map is flat colour only: 1 tile = 1 m, no textures, no outlines, no shading, no props. It is viewed at ~12 px/tile (street) and at <2 px/tile (world). Colour carries 100% of the meaning. This document collects what cartography, perception science and small-palette game art know about making that constraint produce a *place* rather than a spreadsheet, and turns it into rules that can be implemented as a palette generator.
 
 **The question is not "which colours?" but "what structure do the colours have?"** A spreadsheet is a set of categories that are all equally important, equally saturated, equally spaced and mutually unrelated. A place is a few large quiet masses, a small number of loud lines, and a continuous gradient of material between them. Everything below is a way of buying that structure with hue and lightness alone.
@@ -16,7 +23,7 @@
 6. **Order hues along a natural continuum** (blue → teal → green → yellow-green → khaki → tan → warm grey), so a biome boundary is a short step in hue, not a political border.
 7. **Design at the smallest scale first.** Pick 6 colours that survive at 1 px, *then* subdivide each into material variants.
 8. **Between-family contrast ≥ 3× within-family spread.** That ratio is what makes downsampling produce clean regions instead of mud.
-9. **Per-tile variation must be lightness-only, ≤ ±3 L\*, zero-mean, and attenuated below ~6 px/tile.** Random per-tile hue jitter is never worth it.
+9. **Per-tile variation is free in hue now, but it still has to survive downsampling.** With no palette cap you may vary hue per tile; what you may *not* do is vary it so finely that it averages to mud below 2 px/tile. The attenuation rule below ~6 px/tile stays as a rendering-quality rule, not as a colour limit.
 10. **Verify in greyscale, in deuteranopia, and after 8× box-downsampling.** If it fails any of the three, it is decoration, not information.
 
 ---

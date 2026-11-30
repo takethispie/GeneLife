@@ -59,7 +59,7 @@ mattered:
 | **Coarse-grid resolution** | `01` wants scalar fields at **16 m** per cell; `04` proposes one coarse cell per **64 tiles** | They are different *layers*, not competing choices. **Scalar fields** (elevation, temperature, moisture) live at **16-tile cells** because river and coastline accuracy demands it. **Settlement and road data are vector** (polylines, polygons) and are resolution-independent. The chunk raster queries both. Adopt `01`'s grid, `04`'s chunk tier. |
 | **Arterial spacing** | `03`'s "Scheme B" proposes arterial pitch **1536** while itself citing Brisbane's **800 m** arterial grid; `00` proposed 400–1000 | Split the tier: **arterial 768–800** inside a settlement's influence, and a separate **trunk** tier at ~1536 for inter-town connectivity. 1536 is a reasonable *regional* road spacing and a poor *intra-urban* one. |
 | **Zone representation** | `02` argues explicitly **against** Voronoi polygons (block-lattice suitability + relaxation); `01` builds on a Voronoi/Delaunay mesh | Both are right at their own scale: **Voronoi for terrain/biome cells** (kilometre scale), **block lattice for urban land use** (80–120 m scale). The urban layer must not inherit polygon edges, because roads are cardinal and blocks are rectangles. |
-| **Colour count** | `01` identifies ~20 biome ids; `06` caps visible fills at ≤8 and ≤6 per viewport | Consistent once split: `BiomeId` (simulation, ~20 values) is separate from `PaletteId` (render, ~8 values). A flat palette cannot carry 20 distinguishable fills, and it should not try. |
+| **Colour count** | `01` identifies ~20 biome ids; `06` proposed capping visible fills at ≤8 | **Resolved by PO ruling 2026-11-30: there is no colour budget.** One tile = one colour, and the palette may be as rich as the world needs — `BiomeId` and `PaletteId` may now be one-to-one. `06`'s structure advice (families, ladder, distributed contrast) stands; its numeric caps are withdrawn. |
 
 ---
 
@@ -82,7 +82,7 @@ These are the reconciled defaults from the studies; every one is justified in it
 | Boulevards | **two carriageways + median band**, junction boxes excepted over the median | `03` — the median omission silently severs crossing roads (measured: 2 components, no error raised) |
 | Diagonal intent | staircase of cardinal runs, steps 1–2× road width, class ≤ local; perpendicular thickness ≈ 1.41×w | `03` — naive thickened diagonals gave **3 disconnected components** |
 | Biome share | no biome above 35 % of land | `01` |
-| Palette | ≤ 8 visible fills, ≤ 6 per 64×64 viewport, ΔE₇₆ ≥ 10 between classes, L\* ladder water 16–40 / ground 35–88 / rock-snow 56–96 | `06` |
+| Palette | **No cap.** One tile = one colour; as many families/variants as the ground needs. Families share one L\* ladder; ΔE₇₆ ≥ 10 kept **only** between classes that are semantically confusable | `06` + PO ruling 2026-11-30 |
 | Per-tile variation | **lightness only**, ±2–3 L\*, wavelength 30–150 tiles, **zero below 6 px/tile** | `06` — prevents pan shimmer; hue variation at <2 px averages to mud |
 | Determinism | positioned hashes keyed by `(seed, pass, purpose, x, y)`; SplitMix64/xoshiro | `01`, `04`, `05` — unanimous; `System.Random` and `string.GetHashCode` are banned by evidence, not taste |
 
@@ -143,9 +143,9 @@ one that caught a T-junction stem offset by one tile.
 **Determinism** (`04`) — same seed/options → identical bytes; **pass-order shuffle test**; **chunk-size
 independence test**; tie-break determinism under parallelism; no dictionary-order or float-cost dependence.
 
-**Colour readability** (`06`) — greyscale Δ ≥ 0.08; survives a 200 px thumbnail; one-second glance test;
-CVD simulation **on rendered screenshots, not swatches**; 8× box-downsample mean check; no pan shimmer;
-≤ 8 visible colours.
+**Colour readability** (`06`) — one tile = one colour with **no count limit**; survives a 200 px thumbnail;
+one-second glance test; CVD simulation **on rendered screenshots, not swatches**; 8× box-downsample mean check;
+no pan shimmer; semantically confusable classes separable by greyscale Δ ≥ 0.08.
 
 **Runtime self-assertions** (`01`) — acyclic flow graph, one lake outlet (or explicitly endorheic),
 1–4 % lake cover, headwater count in range, no biome above 35 % of land, water L\* < 45 and land > 45.
