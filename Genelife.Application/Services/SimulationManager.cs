@@ -38,20 +38,66 @@ public class SimulationManager : IHostedService, IDisposable
     public bool HasMap => engine.MapContext is not null;
 
     /// <summary>
-    /// Whether the world has a population to simulate. While running, the live
-    /// population index is authoritative. While stopped the in-memory world has
-    /// been torn down by <see cref="SimulationEngine.Shutdown"/>, so the latest
-    /// persisted snapshot stands in — a stopped world with saved genoses still has
-    /// a population to resume. Used by <c>POST /api/simulation/start</c> to refuse
-    /// standing up a map-only world with nobody in it (t_7a75bd2a).
+    /// The tick the served world began at — its age zero. A world's clock is its AGE
+    /// (t_24c319ad), so this is the world epoch, 0, and creating a world's content must
+    /// not advance it: population is content, not elapsed time. Reported by
+    /// <c>POST /api/simulation/start</c> so a caller can see the fresh world started at
+    /// tick 0 without racing the simulation loop (t_2f5f2dff).
     /// </summary>
-    public bool HasLivingPopulation()
-    {
-        if (engine.IsRunning)
-            return engine.Economy?.Life.Index.TotalLiving > 0;
+    public long LastWorldStartTick { get; private set; }
 
-        return store.LoadLatest() is { Genoses.Count: > 0 };
+    /// <summary>
+    /// The living genoses in the served world, or 0 when the world is not running.
+    /// This is the number <c>POST /api/simulation/start</c> reports after creating a
+    /// world's content (t_2f5f2dff).
+    /// </summary>
+    public int LivingPopulation =>
+        engine.IsRunning ? engine.Economy?.Life.Index.TotalLiving ?? 0 : 0;
+
+    /// <summary>
+    /// How many times a world has been created or loaded with a map and no people.
+    /// <para>
+    /// #179 covered this hazard by refusing to start a population-less world with
+    /// <c>409 no_population</c>. The PO ruled that resolution wrong — a world is
+    /// created WITH its content (t_2f5f2dff) — so the hazard is now covered by a
+    /// warning log and this counter, never by an HTTP status: a world with 0 genoses
+    /// looks healthy and is not (t_2b5e32dd), and the server must say so loudly.
+    /// Surfaced on <c>GET /api/simulation/status</c> and <c>GET /api/simulation/metrics</c>.
+    /// </para>
+    /// </summary>
+    public long EmptyPopulationWarnings { get; private set; }
+
+    /// <summary>
+    /// The last empty-population warning, or null when no world has been created or
+    /// loaded without people. Non-null means the served world has a map and no
+    /// genoses and the server has said so (see <see cref="EmptyPopulationWarnings"/>).
+    /// </summary>
+    public string? LastEmptyPopulationWarning { get; private set; }
+
+    /// <summary>
+    /// Logs loudly (and counts) a world that has a map and no people. Never refuses
+    /// anything: the world is served as-is, the signal is the log line and the
+    /// counter (t_2f5f2dff, keeping the real hazard #179 identified).
+    /// </summary>
+    private void WarnIfNoPopulation(string context)
+    {
+        if (LivingPopulation > 0)
+            return;
+
+        EmptyPopulationWarnings++;
+        LastEmptyPopulationWarning =
+            $"{context}: the world has a map and no living genoses — 0 genoses is " +
+            "indistinguishable from a broken load serving defaults (t_2b5e32dd).";
+
+        logger?.LogWarning(
+            "EMPTY WORLD ({Context}): a world with a map and NO POPULATION is being served — " +
+            "0 genoses looks healthy and is not (t_2b5e32dd). It is served as-is, not refused " +
+            "(t_2f5f2dff); EmptyPopulationWarnings={Count}. Remedy: POST /api/map/create " +
+            "{{ population > 0 }} or POST /api/population/generate {{ totalGenoses > 0 }}.",
+            context,
+            EmptyPopulationWarnings);
     }
+
     public DateTime? LastSaveTime { get; private set; }
     public DateTime? LastLoadTime { get; private set; }
 
@@ -77,6 +123,14 @@ public class SimulationManager : IHostedService, IDisposable
                 logger?.LogInformation("Restoring simulation from snapshot at tick {Tick}", latest.Tick);
                 engine.Restore(latest, networkIds);
                 LastLoadTime = DateTime.UtcNow;
+                // A world is created WITH its content (t_2f5f2dff), so boot does not
+                // invent people into a world that was saved without any: populating is
+                // the explicit act of starting or creating a world, and auto-populating
+                // here would silently resurrect a world that legitimately went extinct.
+                // What boot must not do is stay quiet about it — a loaded world with a
+                // map and no people is the hazard #179 identified (t_2b5e32dd), so it is
+                // served loudly (warning log + counter), never silently and never refused.
+                WarnIfNoPopulation("boot");
                 StartPeriodicSave();
             }
             else
@@ -113,7 +167,18 @@ public class SimulationManager : IHostedService, IDisposable
         await Task.CompletedTask;
     }
 
-    public void StartSimulation()
+    /// <summary>
+    /// Starts the simulation, creating the world's content — a world is its map AND
+    /// its people, not a map alone (PO ruling, t_2f5f2dff). The map is built first and
+    /// the population is created on it; the count comes from the same resolution
+    /// <c>POST /api/map/create</c> uses (<see cref="WorldPopulation.Resolve"/>), which
+    /// is the world's default when the caller names none.
+    /// <para>
+    /// Generation runs at the world's start tick, so a fresh populated world still
+    /// starts at tick 0 — population is content, not elapsed time (t_24c319ad).
+    /// </para>
+    /// </summary>
+    public void StartSimulation(int? population = null)
     {
         lifecycleGate.Wait();
         try
@@ -122,7 +187,45 @@ public class SimulationManager : IHostedService, IDisposable
                 return;
 
             networkIds.Clear();
-            engine.Initialize();
+            // A world's clock is its AGE, so a new world begins at the world epoch —
+            // never the replaced world's tick (t_24c319ad). The age zero is recorded
+            // explicitly rather than re-read from the live clock: the simulation loop is
+            // ticking while the content is created, so a re-read would report a tick
+            // that has already moved on.
+            engine.Initialize(startTick: SimulationEngine.WorldEpoch);
+            LastWorldStartTick = SimulationEngine.WorldEpoch;
+
+            var genoses = WorldPopulation.Resolve(population);
+            if (genoses > 0)
+            {
+                logger?.LogInformation(
+                    "Creating the world's content: {Genoses} genoses on map {MapId} ({Width}x{Height}, seed {Seed})",
+                    genoses,
+                    engine.MapOptions.MapId,
+                    engine.MapOptions.Width,
+                    engine.MapOptions.Height,
+                    engine.MapOptions.Seed);
+
+                try
+                {
+                    engine.GeneratePopulation(genoses, WorldPopulation.DefaultSeed);
+                }
+                catch (Exception ex)
+                {
+                    // A world that cannot be populated is not left standing as a map
+                    // with nobody in it: tear it down and fail loudly (t_2f5f2dff).
+                    logger?.LogError(
+                        ex,
+                        "World creation failed while generating {Genoses} genoses; the world was not started",
+                        genoses);
+                    engine.Shutdown();
+                    networkIds.Clear();
+                    throw new InvalidOperationException(
+                        $"The world could not be populated: {ex.Message}", ex);
+                }
+            }
+
+            WarnIfNoPopulation("start");
             StartPeriodicSave();
         }
         finally
@@ -177,6 +280,9 @@ public class SimulationManager : IHostedService, IDisposable
             networkIds.Clear();
             engine.Restore(latest, networkIds);
             LastLoadTime = DateTime.UtcNow;
+            // Same rule as boot: a world loaded without people is served loudly rather
+            // than refused (t_2f5f2dff); see SimulationManager.StartAsync.
+            WarnIfNoPopulation("restore");
             StartPeriodicSave();
         }
         finally
@@ -204,6 +310,12 @@ public class SimulationManager : IHostedService, IDisposable
             if (engine.MapContext is not null && !request.Confirm)
                 throw new WorldResetConfirmationRequiredException();
 
+            // The world's population is decided by the SAME resolution
+            // POST /api/simulation/start uses (t_2f5f2dff): an explicit count is honoured
+            // as given, an absent one resolves to the world's default. Only the source of
+            // the count differs between the two creation paths, so they cannot drift.
+            var requestedPopulation = WorldPopulation.Resolve(request.Population);
+
             var startTimestamp = Stopwatch.GetTimestamp();
 
             var previousMap = engine.BuildMapStatus();
@@ -225,7 +337,7 @@ public class SimulationManager : IHostedService, IDisposable
                 request.Seed,
                 request.Width,
                 request.Height,
-                request.Population,
+                requestedPopulation,
                 playerIds.Count,
                 SimulationEngine.WorldEpoch);
 
@@ -252,15 +364,16 @@ public class SimulationManager : IHostedService, IDisposable
             // per-event streams ordered by Marten's own sequence, and the snapshot
             // journal is scoped to the current world by store.Clear() below.
             engine.Initialize(startTick: SimulationEngine.WorldEpoch);
+            LastWorldStartTick = SimulationEngine.WorldEpoch;
             StartPeriodicSave();
 
             PopulationGenerationResult? population = null;
-            if (request.Population > 0)
+            if (requestedPopulation > 0)
             {
                 try
                 {
                     population = engine.GeneratePopulation(
-                        request.Population,
+                        requestedPopulation,
                         request.PopulationSeed,
                         request.Adults,
                         request.Children);
@@ -273,7 +386,7 @@ public class SimulationManager : IHostedService, IDisposable
                     logger?.LogError(
                         ex,
                         "World creation failed while generating a population for {Population} genoses (issued by {IssuedBy})",
-                        request.Population,
+                        requestedPopulation,
                         issuedBy);
                     throw new InvalidOperationException(
                         $"The new map could not be populated: {ex.Message} Try a different seed or a larger map.",
@@ -289,6 +402,11 @@ public class SimulationManager : IHostedService, IDisposable
                 if (genosNetworkId != 0)
                     playerGenosIds[playerId] = genosNetworkId;
             }
+
+            // A world created without people is the hazard #179 identified: it is served
+            // (an explicit population of 0 is a legitimate admin request), but loudly
+            // (t_2f5f2dff) — never silently, and never as an HTTP refusal.
+            WarnIfNoPopulation("create");
 
             foreach (var networkId in oldPlacementIds)
                 engine.Emit(new BuildingRemoved(oldMapId, oldMapVersion, networkId, engine.CurrentTick));
@@ -315,7 +433,9 @@ public class SimulationManager : IHostedService, IDisposable
                 population?.Total ?? 0,
                 playerGenosIds.Count,
                 (long)Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds,
-                engine.CurrentTick);
+                // The world's age zero, recorded when it was created — not a re-read of
+                // the live clock, which the running loop has already advanced (t_24c319ad).
+                LastWorldStartTick);
 
             worldResetNotifier?.NotifyWorldReset(new WorldResetMessage
             {

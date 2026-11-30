@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 
 namespace Genelife.TestSupport;
@@ -94,6 +96,14 @@ public sealed class TestApplicationFactory : WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:Postgres", ConnectionString);
         builder.UseSetting("Marten:SchemaName", schemaName);
         builder.UseSetting("Persistence:DatabasePath", snapshotPath);
+        // A world creation now writes a populated world (t_2f5f2dff): the event writer
+        // and the shutdown save both go through the document write coordinator, and on
+        // a loaded machine they can outlast the host's default shutdown budget. The
+        // host is torn down between test classes, so give it the time to finish rather
+        // than disposing the store under an in-flight write.
+        builder.ConfigureServices(services =>
+            services.Configure<HostOptions>(options =>
+                options.ShutdownTimeout = TimeSpan.FromSeconds(60)));
         builder.ConfigureAppConfiguration((_, config) =>
         {
             config.AddInMemoryCollection(new Dictionary<string, string?>
