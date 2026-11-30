@@ -28,6 +28,7 @@ public sealed class HousingAllocator
     private readonly EconomyContext economy;
     private readonly HousingRegistry registry;
     private readonly HouseholdFinanceService finance;
+    private HousingUnitIndex? cachedIndex;
 
     public HousingAllocator(World world, EconomyContext economy)
     {
@@ -125,7 +126,8 @@ public sealed class HousingAllocator
         HousingTier? maxTier,
         Entity excludeUnit,
         bool preferNeighbourhood,
-        out UnitCandidate best)
+        out UnitCandidate best,
+        HousingUnitIndex? index = null)
     {
         best = default;
         var found = false;
@@ -134,6 +136,31 @@ public sealed class HousingAllocator
         {
             if (unit == excludeUnit)
                 continue;
+
+            if (index is not null)
+            {
+                // The per-unit invariants were hoisted into the per-pass index, so a
+                // candidate is two array reads instead of ~10 component reads. Only
+                // the per-call filters remain here.
+                if (!index.IsValid(unit))
+                    continue;
+                ref readonly var indexed = ref index.GetRef(unit);
+                if (!PassesStructuralFilters(indexed.Tier, indexed.Capacity, indexed.Condition,
+                        includeShelter, maxTier, members) ||
+                    !PassesAffordability(indexed.Rent, monthlyIncome, requireAffordable))
+                    continue;
+
+                if (!found ||
+                    (preferNeighbourhood
+                        ? IsBetterForMove(indexed, best)
+                        : IsBetterByRank(indexed, best)))
+                {
+                    best = indexed;
+                    found = true;
+                }
+                continue;
+            }
+
             if (!TryBuildCandidate(unit, monthlyIncome, members, includeShelter, requireAffordable, maxTier,
                     out var candidate))
                 continue;
@@ -152,6 +179,46 @@ public sealed class HousingAllocator
     }
 
     /// <summary>
+    /// Snapshots every housing unit's allocation invariants for the duration of a
+    /// pass (see <see cref="HousingUnitIndex"/>). A caller that makes many selection
+    /// attempts in a row - a monthly housing pass makes one per household - builds
+    /// this once and threads it through <see cref="TrySelectBest"/>; a one-off caller
+    /// passes null and reads the live components instead.
+    ///
+    /// The indexed fields (tier, capacity, condition, neighbourhood, market rent,
+    /// occupant count) are stable for the whole pass: housing movement only flips
+    /// IsVacant/OccupantCount, and OccupantCount does not take part in the ordering,
+    /// so a lazily-built index selects the exact same unit the live reads would.
+    /// </summary>
+    public HousingUnitIndex BuildUnitIndex()
+    {
+        // The buffer is reused across passes (this allocator is long-lived) and grows
+        // on demand to the highest entity id it meets, so after the first pass a
+        // steady-state pass allocates nothing.
+        var index = cachedIndex ??= new HousingUnitIndex();
+        index.Clear();
+
+        var query = new QueryDescription().WithAll<HousingUnit>();
+        world.Query(in query, (Entity unit, ref HousingUnit data) =>
+        {
+            if (!world.IsAlive(data.Property) || !world.Has<Property>(data.Property))
+                return;
+
+            var property = world.Get<Property>(data.Property);
+            index.Set(unit, new UnitCandidate(
+                unit,
+                data.Property,
+                data.Tier,
+                MarketRent(unit),
+                data.Capacity,
+                registry.MemberCount(registry.HouseholdIn(unit)),
+                data.Condition,
+                property.NeighbourhoodScore));
+        });
+        return index;
+    }
+
+    /// <summary>
     /// Best vacant unit of a single tier (used for the shelter fallback), same
     /// single-pass shape as <see cref="TrySelectBest"/>.
     /// </summary>
@@ -159,7 +226,8 @@ public sealed class HousingAllocator
         Money monthlyIncome,
         int members,
         Entity excludeUnit,
-        out UnitCandidate best)
+        out UnitCandidate best,
+        HousingUnitIndex? index = null)
     {
         best = default;
         var found = false;
@@ -168,9 +236,29 @@ public sealed class HousingAllocator
         {
             if (unit == excludeUnit)
                 continue;
+
+            if (index is not null)
+            {
+                if (!index.IsValid(unit))
+                    continue;
+                ref readonly var indexed = ref index.GetRef(unit);
+                if (indexed.Tier != HousingTier.Shelter ||
+                    !PassesStructuralFilters(indexed.Tier, indexed.Capacity, indexed.Condition,
+                        includeShelter: true, maxTier: null, members: members))
+                    continue;
+
+                if (!found || IsBetterByRank(indexed, best))
+                {
+                    best = indexed;
+                    found = true;
+                }
+                continue;
+            }
+
             if (!TryBuildCandidate(unit, monthlyIncome, members, includeShelter: true, requireAffordable: false,
                     maxTier: null, out var candidate))
                 continue;
+
             if (candidate.Tier != HousingTier.Shelter)
                 continue;
 
@@ -183,6 +271,36 @@ public sealed class HousingAllocator
 
         return found;
     }
+
+    /// <summary>
+    /// The per-call filters every candidate must pass regardless of where its
+    /// fields came from (live components or the per-pass index): uninhabitable
+    /// condition, shelter opt-out, the tier cap and the size requirement. Rent
+    /// affordability is a separate check (it needs the computed rent).
+    /// </summary>
+    private static bool PassesStructuralFilters(
+        HousingTier tier,
+        int capacity,
+        float condition,
+        bool includeShelter,
+        HousingTier? maxTier,
+        int members)
+    {
+        if (condition < HousingCostPolicy.UninhabitableThreshold)
+            return false;
+        if (tier == HousingTier.Shelter && !includeShelter)
+            return false;
+        if (maxTier is not null && tier > maxTier.Value)
+            return false;
+        if (tier != HousingTier.Shelter && capacity < members)
+            return false;
+        return true;
+    }
+
+    private bool PassesAffordability(Money rent, Money monthlyIncome, bool requireAffordable) =>
+        !requireAffordable ||
+        !monthlyIncome.IsPositive ||
+        rent <= monthlyIncome.Multiply(economy.HousingOptions.AffordabilityRatio);
 
     private bool TryBuildCandidate(
         Entity unit,
@@ -201,19 +319,12 @@ public sealed class HousingAllocator
         var data = world.Get<HousingUnit>(unit);
         if (!world.IsAlive(data.Property) || !world.Has<Property>(data.Property))
             return false;
-        if (data.Condition < HousingCostPolicy.UninhabitableThreshold)
-            return false;
-        if (data.Tier == HousingTier.Shelter && !includeShelter)
-            return false;
-        if (maxTier is not null && data.Tier > maxTier.Value)
-            return false;
-        if (data.Tier != HousingTier.Shelter && data.Capacity < members)
+        if (!PassesStructuralFilters(data.Tier, data.Capacity, data.Condition, includeShelter, maxTier, members))
             return false;
 
         var property = world.Get<Property>(data.Property);
         var rent = MarketRent(unit);
-        if (requireAffordable && monthlyIncome.IsPositive &&
-            rent > monthlyIncome.Multiply(economy.HousingOptions.AffordabilityRatio))
+        if (!PassesAffordability(rent, monthlyIncome, requireAffordable))
             return false;
 
         candidate = new UnitCandidate(
@@ -229,7 +340,7 @@ public sealed class HousingAllocator
     }
 
     /// <summary>RankVacant's ordering: rent asc, non-shelter first, neighbourhood desc, condition asc.</summary>
-    private static bool IsBetterByRank(UnitCandidate a, UnitCandidate b)
+    private static bool IsBetterByRank(in UnitCandidate a, in UnitCandidate b)
     {
         var byRent = a.Rent.Cents.CompareTo(b.Rent.Cents);
         if (byRent != 0)
@@ -245,7 +356,7 @@ public sealed class HousingAllocator
     }
 
     /// <summary>Voluntary-move ordering: neighbourhood desc, then rent asc.</summary>
-    private static bool IsBetterForMove(UnitCandidate candidate, UnitCandidate current) =>
+    private static bool IsBetterForMove(in UnitCandidate candidate, in UnitCandidate current) =>
         candidate.Neighbourhood > current.Neighbourhood ||
         (Math.Abs(candidate.Neighbourhood - current.Neighbourhood) < 0.001f &&
          candidate.Rent < current.Rent);
@@ -256,7 +367,8 @@ public sealed class HousingAllocator
         out bool sheltered,
         bool includeShelter = true,
         Money? incomeOverride = null,
-        Entity excludeUnit = default)
+        Entity excludeUnit = default,
+        HousingUnitIndex? index = null)
     {
         unit = Entity.Null;
         sheltered = false;
@@ -267,9 +379,9 @@ public sealed class HousingAllocator
         // Single pass over the vacant set instead of building and sorting a full
         // candidate list per household (see TrySelectBest).
         if (TrySelectBest(income, members, includeShelter: false, requireAffordable: true,
-                maxTier: null, excludeUnit, preferNeighbourhood: false, out var best) ||
+                maxTier: null, excludeUnit, preferNeighbourhood: false, out var best, index) ||
             TrySelectBest(income, members, includeShelter: false, requireAffordable: false,
-                maxTier: null, excludeUnit, preferNeighbourhood: false, out best))
+                maxTier: null, excludeUnit, preferNeighbourhood: false, out best, index))
         {
             unit = best.Unit;
             return true;
@@ -278,7 +390,7 @@ public sealed class HousingAllocator
         if (!includeShelter)
             return false;
 
-        if (TrySelectBestShelter(income, members, excludeUnit, out var shelter))
+        if (TrySelectBestShelter(income, members, excludeUnit, out var shelter, index))
         {
             unit = shelter.Unit;
             sheltered = true;
@@ -353,9 +465,10 @@ public sealed class HousingAllocator
         return true;
     }
 
-    public bool TryAssignBest(Entity household, long tick, Money? incomeOverride = null)
+    public bool TryAssignBest(Entity household, long tick, Money? incomeOverride = null,
+        HousingUnitIndex? index = null)
     {
-        if (!TryFindBest(household, out var unit, out var sheltered, incomeOverride: incomeOverride))
+        if (!TryFindBest(household, out var unit, out var sheltered, incomeOverride: incomeOverride, index: index))
         {
             economy.Emit(new HouseholdHomeless(NetworkIdOf(household), tick));
             return false;
