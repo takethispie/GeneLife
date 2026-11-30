@@ -27,7 +27,10 @@ public static class MapEndpoints
         // 32000x32000 request (1.024e9 tiles) is legal but still bounded. Keep the
         // sides explicit; the product is the world, and 32000 is the ruled extent.
         const long maximumTiles = 32000L * 32000L;
-        const int maximumPopulation = 5000;
+        // One population rule for every creation path (t_2f5f2dff): the ceiling and the
+        // default both live in WorldPopulation, which POST /api/simulation/start also
+        // resolves through.
+        const int maximumPopulation = WorldPopulation.Maximum;
 
         if (request.Width < minimumDimension || request.Height < minimumDimension)
         {

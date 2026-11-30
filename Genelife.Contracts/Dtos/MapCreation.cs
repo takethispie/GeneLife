@@ -1,6 +1,41 @@
 namespace Genelife.Api.DTOs;
 
 /// <summary>
+/// The one place a new world's population is decided (t_2f5f2dff). Both creation
+/// paths resolve through <see cref="Resolve"/> — <c>POST /api/map/create</c> supplies
+/// the admin's explicit count, <c>POST /api/simulation/start</c> supplies none and
+/// gets the world's default — so the two cannot drift into separate rules.
+/// </summary>
+public static class WorldPopulation
+{
+    /// <summary>
+    /// The most genoses a world may be created with
+    /// (<c>POST /api/map/create { population }</c> is rejected above this).
+    /// </summary>
+    public const int Maximum = 5000;
+
+    /// <summary>
+    /// The population a world is created with when creation names no count. This is
+    /// the ruled default world population (docs/research/initial-population-distribution.md,
+    /// "the default population of 5,000") and the map-create ceiling, so the two
+    /// creation paths agree by construction rather than by coincidence.
+    /// </summary>
+    public const int Default = 5000;
+
+    /// <summary>The population seed a world is created with when creation names none.</summary>
+    public const int DefaultSeed = 1;
+
+    /// <summary>
+    /// Resolves the population a world is created with: an explicit count is honoured
+    /// as given (clamped to <see cref="Maximum"/> — an explicit zero is an admin asking
+    /// for an empty world), and an absent count (start has no body) is the world's
+    /// <see cref="Default"/>.
+    /// </summary>
+    public static int Resolve(int? requested) =>
+        requested is null ? Default : Math.Clamp(requested.Value, 0, Maximum);
+}
+
+/// <summary>
 /// Destructive admin world reset. When a map already exists the caller must set
 /// <see cref="Confirm"/> so the API does not replace the world by accident.
 /// </summary>

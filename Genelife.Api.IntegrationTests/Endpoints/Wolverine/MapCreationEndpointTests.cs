@@ -208,9 +208,10 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
             CancellationToken);
         Assert.Equal(HttpStatusCode.OK, created.StatusCode);
 
-        // The engine is running with a real population, so /start is the
-        // already-running 400 (NOT the empty-world 409) and must not wipe people
-        // (t_7a75bd2a).
+        // The engine is already running with a real population, so /start is the
+        // already-running 400 (never the old empty-world 409, removed by t_2f5f2dff)
+        // and must not wipe people: a start creates a world's content, it does not
+        // replace a running world.
         var start = await client.PostAsync("/api/simulation/start", null, CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, start.StatusCode);
 

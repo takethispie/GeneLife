@@ -22,23 +22,39 @@ public static class SimulationEndpoints
         if (simulationManager.IsRunning)
             return Results.BadRequest(new { message = "Simulation is already running" });
 
-        // StartSimulation() -> engine.Initialize() builds the MAP only, never a
-        // population. Starting an empty world therefore used to leave isRunning=true
-        // with zero genoses — a state indistinguishable from a broken load serving
-        // defaults. Refuse loudly and name the remedy instead of standing up a world
-        // with nobody in it (t_7a75bd2a, decided on t_2b5e32dd). The guard runs
-        // BEFORE StartSimulation, so the engine is never left marked running.
-        if (!simulationManager.HasLivingPopulation())
-            return Results.Conflict(new
-            {
-                code = "no_population",
-                message = "The world has no population to simulate. Create a populated world " +
-                          "with POST /api/map/create { population > 0 }, or add people with " +
-                          "POST /api/population/generate { totalGenoses > 0 }."
-            });
+        // A world is its map AND its people: starting creates the world's content
+        // rather than standing up a map with nobody in it. #179 refused a
+        // population-less world here with 409 { code = "no_population" }; the PO ruled
+        // that resolution wrong — "world creation should include creating its content
+        // not just the map" (t_2f5f2dff) — so the refusal is gone and the population is
+        // created instead. The size is the world's own default, resolved by the same
+        // rule POST /api/map/create uses (WorldPopulation.Resolve). The hazard #179
+        // identified is still covered, but loudly in the logs and on
+        // GET /api/simulation/status, never as an HTTP status.
+        try
+        {
+            simulationManager.StartSimulation();
+        }
+        catch (InvalidOperationException ex)
+        {
+            // The map was built but its people could not be: the engine was torn down
+            // rather than left serving a map with nobody in it.
+            return Results.Problem(
+                title: "World creation failed",
+                detail: ex.Message,
+                statusCode: StatusCodes.Status500InternalServerError);
+        }
 
-        simulationManager.StartSimulation();
-        return Results.Ok(new { message = "Simulation started" });
+        return Results.Ok(new
+        {
+            message = "Simulation started",
+            // The content the start just created, so a caller can see the world is
+            // populated rather than having to guess from a later read.
+            population = simulationManager.LivingPopulation,
+            // The world's age zero. A populated fresh world still starts at tick 0:
+            // creating people is content, not elapsed time (t_24c319ad).
+            tick = simulationManager.LastWorldStartTick
+        });
     }
 
     [WolverinePost("/api/simulation/stop")]
@@ -63,6 +79,11 @@ public static class SimulationEndpoints
             // world is behind the live world. Surfaced so a broken write is visible
             // rather than mistaken for a healthy world (t_9ee2f1ba).
             persistenceError = simulationManager.LastPersistenceError,
+            // The loud signal that replaced #179's 409: a world with a map and no
+            // people is served, but never silently (t_2f5f2dff). Non-null warning =
+            // 0 genoses is real and has been logged; never an HTTP refusal.
+            emptyPopulationWarnings = simulationManager.EmptyPopulationWarnings,
+            emptyPopulationWarning = simulationManager.LastEmptyPopulationWarning,
             genoses = await simulationManager.GetAllGenosesAsync()
         });
     }
@@ -82,6 +103,10 @@ public static class SimulationEndpoints
         {
             isRunning = simulationManager.IsRunning,
             tick = engine.CurrentTick,
+            // The empty-population metric: how many times a world has been created or
+            // loaded with a map and no people (t_2f5f2dff). This counter is what #179's
+            // 409 became — something to alert on, rather than a refusal to serve.
+            emptyPopulationWarnings = simulationManager.EmptyPopulationWarnings,
             loop = new
             {
                 ticks = loop.TickCount,

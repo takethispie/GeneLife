@@ -52,8 +52,8 @@ public sealed class EndpointParityTests : IClassFixture<TestApplicationFactory>
     {
         var client = CreateClient(AdminToken());
 
-        // Stand up a populated world first: a population-less world is now refused
-        // with 409 (t_7a75bd2a), so start is only meaningful once people exist.
+        // Stand up a populated world first: start creates the world's content now
+        // (t_2f5f2dff), so the first start is what puts a world here to stop.
         await TestSupport.SimulationTestHelpers.EnsureSimulationRunningAsync(client, CancellationToken);
 
         await client.PostAsync("/api/simulation/stop", null, CancellationToken);
