@@ -5,7 +5,7 @@ using Genelife.Map;
 namespace Genelife.UnitTests.Map;
 
 /// <summary>
-/// Phase 2 of the 32000x32000 world migration
+/// Phase 2 of the world-scale migration
 /// (<c>docs/research/world-scale-migration-32000.md</c> §5.2): WorldMap's
 /// occupancy and lot reservations are sparse, and terrain is served by the lazy
 /// <see cref="TileGrid"/> — so loading a world never materialises an
@@ -34,10 +34,10 @@ public class WorldMapSparseTests
     [Fact]
     public void Large_world_loads_without_materialising_the_dense_tile_array()
     {
-        // 32000x32000 = 1.024e9 tiles. The pre-Phase-2 Load cloned layout.Tiles
-        // into a TileFlags[area] array (~1 GB) and scanned it for reservations;
-        // the sparse map keeps only a reference to the lazy grid.
-        var options = new MapOptions { Width = 32000, Height = 32000 };
+        // A dense TileFlags[area] array was ~1 GB at the old 32000² extent. The
+        // pre-Phase-2 Load cloned layout.Tiles into one and scanned it for
+        // reservations; the sparse map keeps only a reference to the lazy grid.
+        var options = new MapOptions { Width = MapOptions.Default.Width, Height = MapOptions.Default.Height };
         var map = new WorldMap();
 
         map.Load(LargeLazyMap(options), 1);
@@ -45,20 +45,20 @@ public class WorldMapSparseTests
         Assert.Equal(options, map.Options);
         Assert.Equal(0, map.ReservedTileCount);
 
-        // (15001,15001) is off both road lines, so it is plain land, far outside
-        // the old +/-1000 AOI cap.
-        var far = new TileCoord(15001, 15001);
+        // A far corner tile (off both road lines) is plain land, well outside the
+        // old +/-1000 AOI cap.
+        var far = new TileCoord(options.Bounds.MaxX, options.Bounds.MaxY);
         Assert.Equal(TileFlags.Land, map.FlagsAt(far));
         Assert.True(map.IsWalkable(far));
 
-        // Terrain in a 32000-wide world reaches +/-16000; nothing beyond is in bounds.
-        Assert.False(map.IsInBounds(new TileCoord(20000, 0)));
+        // Terrain reaches the world's own bounds; nothing beyond is in bounds.
+        Assert.False(map.IsInBounds(new TileCoord(options.Bounds.MaxX + 1, 0)));
     }
 
     [Fact]
     public void Occupancy_and_reservation_overlay_the_lazy_terrain()
     {
-        var options = new MapOptions { Width = 32000, Height = 32000 };
+        var options = new MapOptions { Width = MapOptions.Default.Width, Height = MapOptions.Default.Height };
         var map = new WorldMap();
         map.Load(LargeLazyMap(options), 1);
 
@@ -98,7 +98,7 @@ public class WorldMapSparseTests
     public void Rebuild_clears_sparse_overlays_in_bounds_proportional_work()
     {
         using var world = World.Create();
-        var options = new MapOptions { Width = 32000, Height = 32000 };
+        var options = new MapOptions { Width = MapOptions.Default.Width, Height = MapOptions.Default.Height };
         var map = new WorldMap();
         map.Load(LargeLazyMap(options), 1);
 

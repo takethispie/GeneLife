@@ -14,7 +14,7 @@ namespace Genelife.UnitTests.Map;
 /// The failure mode is concrete and measured: a populated-world integration test created
 /// 5000 genoses in a 256x256 extent — a few thousand times the product's density, since the
 /// product runs <see cref="WorldPopulation.Default"/> across <see cref="MapOptions.Default"/>
-/// (32000x32000) — and then ticked it. Under suite load those ticks overran the 50ms budget
+/// — and then ticked it. Under suite load those ticks overran the 50ms budget
 /// by 12,529-28,471ms and dominated the run (571s for 111 tests).
 /// </para>
 ///
@@ -48,7 +48,7 @@ public sealed class WorldScaleGuardTests
 
     /// <summary>
     /// The density the product actually runs: <see cref="WorldPopulation.Default"/> genoses
-    /// spread over <see cref="MapOptions.Default"/> (32000x32000 today).
+    /// spread over <see cref="MapOptions.Default"/> today.
     /// </summary>
     internal static double ProductDensity =>
         (double)WorldPopulation.Default / ((long)MapOptions.Default.Width * MapOptions.Default.Height);

@@ -39,9 +39,9 @@ public static class MapSpawner
 
     /// <summary>
     /// Distance of each satellite town centre from the world origin, as a fraction
-    /// of the world's smaller side. At the ruled 32000² extent that is 8,000 tiles —
-    /// far enough that the towns read as distinct places, close enough to stay in
-    /// the ruled world.
+    /// of the world's smaller side (a quarter of it, whatever the configured
+    /// extent) — far enough that the towns read as distinct places, close enough
+    /// to stay inside the world.
     /// </summary>
     private const double SatelliteDistanceFraction = 0.25;
 

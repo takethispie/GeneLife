@@ -73,7 +73,7 @@ builder.Services.AddSingleton<SimulationEngine>(provider =>
     engine.ClockOptions = provider.GetRequiredService<IOptions<Genelife.SimulationClockOptions>>().Value;
 
     // The world a start creates. It is the product's default world extent
-    // (MapOptions.Default, 32000x32000) and NOT the engine's 256x256 pre-creation
+    // (MapOptions.Default) and NOT the engine's 256x256 pre-creation
     // scaffold: a world is its map AND its people (t_2f5f2dff), and the scaffold
     // cannot house the default population — ~411 buildings against ~400 lots
     // (GDD 3.3); measured, company headquarters placement fails at 2,000 genoses on

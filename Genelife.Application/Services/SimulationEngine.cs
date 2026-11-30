@@ -210,7 +210,7 @@ private readonly NetworkIdRegistry networkIds = new();
     public SimulationClockOptions ClockOptions { get; set; } = new();
     /// <summary>
     /// The map this engine runs. Defaults to <see cref="Genelife.Map.MapOptions.Scaffold"/>
-    /// — a small pre-creation placeholder — not the 32000×32000 product default
+    /// — a small pre-creation placeholder — not the product default
     /// (<see cref="Genelife.Map.MapOptions.Default"/>), which a real world gets
     /// when it is created. See the Phase-4 note in
     /// <c>docs/research/world-scale-migration-32000.md</c> §5.2.

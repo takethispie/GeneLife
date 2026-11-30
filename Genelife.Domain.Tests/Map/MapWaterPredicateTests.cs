@@ -107,26 +107,26 @@ public class MapWaterPredicateTests
 
     /// <summary>
     /// The regression guard for the whole card: with water ON and the real default
-    /// generation options, a 32000×32000 world must generate in the time a lazy
+    /// generation options, a product-extent world must generate in the time a lazy
     /// generator takes, not the tens of minutes the sequential water fill used to
     /// take. A reintroduced <c>O(area)</c> water mask blows the bound long before
     /// the test would hang the job, and a chunk at a far coordinate still answers
     /// in <c>O(chunkSize²)</c>.
     /// </summary>
     [Fact]
-    public void Generating_a_32000_world_with_water_stays_lazy()
+    public void Generating_the_product_world_with_water_stays_lazy()
     {
-        var options = new MapOptions { Seed = 1, Width = 32000, Height = 32000 };
+        var options = new MapOptions { Seed = 1, Width = MapOptions.Default.Width, Height = MapOptions.Default.Height };
         var generation = MapGenerationOptions.Default;
 
         var stopwatch = Stopwatch.StartNew();
         var map = new MapGenerator().Generate(options, generation);
         stopwatch.Stop();
 
-        Assert.Equal(32000 * 32000, map.Tiles.Count);
+        Assert.Equal((long)MapOptions.Default.Width * MapOptions.Default.Height, map.Tiles.Count);
         Assert.True(
             stopwatch.Elapsed < TimeSpan.FromSeconds(120),
-            $"32000x32000 generation took {stopwatch.Elapsed} — the water field is not a pure predicate any more.");
+            $"product-extent generation took {stopwatch.Elapsed} — the water field is not a pure predicate any more.");
 
         // Water exists somewhere, and a chunk far from the origin is classified
         // from its coordinates alone (no per-world structure to consult).

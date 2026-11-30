@@ -13,7 +13,7 @@ namespace Genelife.Api.DTOs;
 ///
 /// The grid is anchored at the world's <em>min corner</em>, not the origin:
 /// chunk <c>(0, 0)</c> starts at <c>(MapOptions.Bounds.MinX, MinY)</c>. The
-/// world is origin-centred, so at 32000×32000 that corner is <c>(-16000, -16000)</c>.
+/// world is origin-centred, so that corner is <c>(-Width/2, -Height/2)</c>.
 ///
 /// <para><b>Wire encodings</b> (documented here because the client is a second
 /// implementation — E-4):</para>

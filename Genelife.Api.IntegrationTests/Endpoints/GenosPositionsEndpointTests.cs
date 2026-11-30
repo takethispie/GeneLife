@@ -8,6 +8,7 @@ using Genelife.Api.DTOs;
 using Genelife.Api.Services;
 using Genelife.Components.Gen;
 using Genelife.Components.Map;
+using Genelife.Map;
 using Genelife.TestSupport;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -128,7 +129,8 @@ public sealed class GenosPositionsEndpointTests : IClassFixture<TestApplicationF
     [Fact]
     public async Task Ruled_extent_returns_distinct_positions_not_all_at_the_origin()
     {
-        var client = await CreateWorldAsync(width: 32000, height: 32000, population: 5000, seed: 77);
+        var client = await CreateWorldAsync(
+            width: MapOptions.Default.Width, height: MapOptions.Default.Height, population: 5000, seed: 77);
 
         var batch = await GetPositionsAsync(client);
 
@@ -223,8 +225,9 @@ public sealed class GenosPositionsEndpointTests : IClassFixture<TestApplicationF
     [Fact]
     public async Task Payload_budget_at_a_representative_viewport()
     {
-        // The ruled extent and population: 32000² with 5000 agents.
-        var client = await CreateWorldAsync(width: 32000, height: 32000, population: 5000, seed: 76);
+        // The product extent and population: MapOptions.Default with 5000 agents.
+        var client = await CreateWorldAsync(
+            width: MapOptions.Default.Width, height: MapOptions.Default.Height, population: 5000, seed: 76);
         var engine = factory.Services.GetRequiredService<SimulationEngine>();
 
         // A 1080p viewport at 32 px/tile and zoom 0.75 shows ~80×45 tiles.

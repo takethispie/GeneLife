@@ -22,9 +22,11 @@ public class MapChunkProtocolTests
     }
 
     [Fact]
-    public void Chunk_size_divides_the_32000_world_cleanly()
+    public void Chunk_size_divides_the_product_world_cleanly()
     {
-        Assert.Equal(500, MapChunkProtocol.ChunksPerSide(32000));
+        var extent = MapOptions.Default.Width;
+        Assert.Equal(0, extent % MapChunkProtocol.ChunkSize);
+        Assert.Equal(extent / MapChunkProtocol.ChunkSize, MapChunkProtocol.ChunksPerSide(extent));
         Assert.Equal(4, MapChunkProtocol.ChunksPerSide(256));
         Assert.Equal(64, MapChunkProtocol.ChunkSize);
     }
