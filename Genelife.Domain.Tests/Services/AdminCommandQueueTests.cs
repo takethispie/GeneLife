@@ -63,5 +63,7 @@ public class AdminCommandQueueTests
         }
 
         public PersistedWorldState? LoadLatest() => null;
+
+        public void Clear() { }
     }
 }

@@ -24,7 +24,8 @@ public sealed record CreateMapResult(
     int Buildings,
     int Population,
     int Players,
-    long ElapsedMs);
+    long ElapsedMs,
+    long StartTick);
 
 /// <summary>
 /// Broadcast after an admin reset so live clients can drop stale map/world state

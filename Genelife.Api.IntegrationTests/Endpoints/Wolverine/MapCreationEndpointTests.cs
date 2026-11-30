@@ -129,6 +129,7 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
         Assert.Equal(128, result.Height);
         Assert.True(result.Buildings > 0);
         Assert.True(result.Population > 0);
+        Assert.Equal(0, result.StartTick);
 
         var map = await client.GetFromJsonAsync<MapStatus>("/api/map", CancellationToken);
         Assert.NotNull(map);
