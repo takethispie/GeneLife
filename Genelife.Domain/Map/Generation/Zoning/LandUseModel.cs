@@ -1,0 +1,400 @@
+using Genelife.Map.Generation.Settlement;
+using Genelife.Map.Generation.Terrain;
+using SettlementRecord = Genelife.Map.Generation.Settlement.Settlement;
+
+namespace Genelife.Map.Generation.Zoning;
+
+/// <summary>
+/// The land-use layer of a world — world-generation pass 7, the structural fix for the
+/// concentric-ring complaint at the heart of
+/// <c>docs/research/world-generation/02-settlements-and-zoning/README.md</c>.
+///
+/// <para>
+/// A tile's class is <b>the argmax of independent per-class score fields</b> (§2):
+/// <c>zone = argmax_c S_c(x,y)</c>, where each <c>S_c</c> is built from that class's own nuclei,
+/// its own terrain response and <b>its own noise salt</b>. Nothing here thresholds one shared
+/// scalar; the shared urban-extent field <see cref="IntensityAt"/> is only a mild prior that
+/// selects <i>which class set</i> competes (§0: "same argmax, class set swapped"), never which
+/// class wins inside it. Because the fields' level sets cross rather than nest, districts come out
+/// as wedges, pockets and peninsulas, and a class can appear twice in one city (Harris–Ullman).
+/// </para>
+///
+/// <para>
+/// The solution is at block resolution (§8.1): the fields are continuous, but the map that ships
+/// is quantised to the provisional 96-tile lattice, then relaxed (§8.4). The chunk tier samples
+/// this model per tile, so the shipped map cannot depend on chunk size or chunk order.
+/// </para>
+/// </summary>
+public sealed class LandUseModel
+{
+    internal LandUseModel(
+        SettlementSitingModel siting,
+        ZoneOptions options,
+        ulong seed,
+        Zone[] blocks,
+        int blocksX,
+        int blocksY,
+        int minBlockX,
+        int minBlockY)
+    {
+        Siting = siting;
+        Options = options;
+        Seed = seed;
+        Blocks = blocks;
+        BlocksX = blocksX;
+        BlocksY = blocksY;
+        MinBlockX = minBlockX;
+        MinBlockY = minBlockY;
+    }
+
+    public SettlementSitingModel Siting { get; }
+    public ZoneOptions Options { get; }
+    public ulong Seed { get; }
+
+    /// <summary>The shipped zone map, one class per block, row-major (block 0 at <see cref="MinBlockX"/>, <see cref="MinBlockY"/>).</summary>
+    public Zone[] Blocks { get; }
+
+    public int BlocksX { get; }
+    public int BlocksY { get; }
+    public int MinBlockX { get; }
+    public int MinBlockY { get; }
+
+    private TerrainModel Terrain => Siting.Terrain;
+
+    // ── block geometry (§8.1) ────────────────────────────────────────────────
+
+    public int BlockIndexOf(int tileX, int tileY)
+    {
+        var bx = FloorDiv(tileX, Options.BlockTiles) - MinBlockX;
+        var by = FloorDiv(tileY, Options.BlockTiles) - MinBlockY;
+        return by * BlocksX + bx;
+    }
+
+    public int BlockCentreTileX(int blockX) =>
+        Math.Clamp(blockX * Options.BlockTiles + Options.BlockTiles / 2, Terrain.Grid.World.MinX, Terrain.Grid.World.MaxX);
+
+    public int BlockCentreTileY(int blockY) =>
+        Math.Clamp(blockY * Options.BlockTiles + Options.BlockTiles / 2, Terrain.Grid.World.MinY, Terrain.Grid.World.MaxY);
+
+    public int BlockXOf(int index) => MinBlockX + index % BlocksX;
+
+    public int BlockYOf(int index) => MinBlockY + index / BlocksX;
+
+    /// <summary>The shipped class at a tile — the block's class (§8.1).</summary>
+    public Zone ClassifyAt(int tileX, int tileY) => Blocks[BlockIndexOf(tileX, tileY)];
+
+    /// <summary>
+    /// The raw argmax at a tile, <b>before</b> block quantisation and relaxation. This is the
+    /// continuous field the study describes; the shipped map is this quantised. Exposed so the
+    /// §14 validation and the measurement harness can show the pre-relaxation field.
+    /// </summary>
+    public Zone ClassifyPoint(int tileX, int tileY) => Argmax(BuildContext(tileX, tileY));
+
+    // ── §4 the urban-extent field ────────────────────────────────────────────
+
+    /// <summary>The global, additive intensity field <c>I(x,y) = Σ_s I_s(x,y)</c> (§4).</summary>
+    public double IntensityAt(int tileX, int tileY) => AccumulateIntensity(tileX, tileY, out _);
+
+    /// <summary>
+    /// The §4 "is this urban at all" mask at a tile, on the continuous field (pre block quantisation).
+    /// Exposed because the §14.4 boundary test needs the mask below block resolution, which the shipped
+    /// block map cannot carry by construction.
+    /// </summary>
+    public bool IsUrbanAt(int tileX, int tileY) => BuildContext(tileX, tileY).Urban;
+
+    // ── §2 the per-class score fields ────────────────────────────────────────
+
+    /// <summary>
+    /// The candidate class set the argmax chooses from at a tile (§0 swaps the set with the urban mask;
+    /// §7 narrows the urban set by the dominant settlement's rank). Exposed for the ring-test assertions,
+    /// which must check the winner against the set it actually competed in.
+    /// </summary>
+    public Zone[] CandidatesAt(int tileX, int tileY)
+    {
+        var ctx = BuildContext(tileX, tileY);
+        return ctx.Urban ? AllowedUrban(ctx.Dominant) : Zones.Rural;
+    }
+
+    /// <summary>The score of one class's own field at a tile — the quantity the argmax consumes.</summary>
+    public double ClassScoreAt(Zone zone, int tileX, int tileY) => ClassScore(zone, BuildContext(tileX, tileY));
+
+    private Zone Argmax(SiteContext ctx)
+    {
+        var candidates = ctx.Urban ? AllowedUrban(ctx.Dominant) : Zones.Rural;
+        var best = candidates[0];
+        var bestScore = ClassScore(best, ctx);
+
+        for (var i = 1; i < candidates.Length; i++)
+        {
+            var c = candidates[i];
+            var score = ClassScore(c, ctx);
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = c;
+            }
+        }
+
+        return best;
+    }
+
+    private readonly record struct SiteContext(
+        int X,
+        int Y,
+        double Intensity,
+        bool Urban,
+        int Dominant,
+        int Flat,
+        int Water,
+        int Rock,
+        int Forest,
+        int Grass,
+        int Dry);
+
+    private SiteContext BuildContext(int x, int y)
+    {
+        var intensity = AccumulateIntensity(x, y, out var dominant);
+
+        var grid = Terrain.Grid;
+        var cell = grid.CellOfTile(x, y);
+        var slope = Terrain.SlopePercent[cell];
+        var waterTiles = Siting.WaterDistanceTilesAt(x, y);
+
+        var flat = Clamp(1000 - slope * 1000 / 21);
+        var falloff = Options.WaterAffinityFalloffTiles;
+        var water = 1000 * falloff / (falloff + Math.Min(waterTiles, 100_000));
+
+        var material = Terrain.MaterialAt(x, y);
+        var rock = material is MaterialId.Rock or MaterialId.Scree ? 1000 : 0;
+
+        var biome = Terrain.BiomeAt(x, y);
+        var forest = biome is BiomeId.BorealForest or BiomeId.TemperateForest ? 1000 : 0;
+        var grass = biome is BiomeId.Grassland or BiomeId.Savanna ? 1000 : 0;
+        var dry = biome is BiomeId.Desert or BiomeId.Steppe or BiomeId.Shrubland or BiomeId.DryGrass ? 1000 : 0;
+
+        // §4's "is this urban at all" mask, jittered per tile so the swap is a ragged edge.
+        var jitter = (Noise01(Seed, PassIds.LandUse, 0x0900, x, y) - 0.5) * 2.0;
+        var masked = Math.Min(1.0, intensity) * 1000.0 + jitter * Options.UrbanMaskJitterPerMille;
+        var urban = masked >= Options.UrbanMaskThresholdPerMille
+                    && Terrain.WaterAt(x, y) == WaterClass.Dry
+                    && slope <= 21;
+
+        return new SiteContext(x, y, intensity, urban, dominant, flat, water, rock, forest, grass, dry);
+    }
+
+    private double ClassScore(Zone zone, SiteContext ctx)
+    {
+        var p = ZoneClassProfile.For(zone);
+
+        // §10: Nature is the default class — a flat baseline the mosaic has to beat. It is deliberately
+        // high, because §13 wants 55–70 % of a credible map to be unclaimed country, not a mosaic carpet.
+        if (zone == Zone.Nature)
+            return (Options.NatureBaselinePerMille
+                  + Options.NatureNoisePerMille * Noise01(Seed, PassIds.LandUse, (ushort)(0x0700 + p.NoiseSalt), ctx.X, ctx.Y)) / 1000.0;
+
+        var site = Zones.IsUrban(zone) ? SiteProximity(zone, p, ctx) : MosaicField(p, ctx);
+        // TerrainAffinity is already a [-1, 1] weighted match; no further scaling.
+        var terrain = TerrainAffinity(p, ctx);
+        var grad = BandShape(p, ctx.Intensity);
+        var noise = Noise01(Seed, PassIds.LandUse, (ushort)(0x0700 + p.NoiseSalt), ctx.X, ctx.Y);
+
+        return (p.SiteWeightPerMille * site
+              + p.TerrainWeightPerMille * terrain
+              + p.GradWeightPerMille * grad
+              + p.NoiseWeightPerMille * noise) / 1000.0;
+    }
+
+    /// <summary>
+    /// §2's <c>siteProximity</c> for an urban class: the class's own nuclei, each an anisotropic
+    /// warped kernel. Two classes have different nucleus counts, radii and base angles (each drawn
+    /// from the class's own salt), so their kernels peak in different places — this is the term that
+    /// makes wedges cross instead of nesting.
+    /// </summary>
+    private double SiteProximity(Zone zone, ZoneClassProfile p, SiteContext ctx)
+    {
+        var settlements = Siting.Settlements;
+        var best = 0.0;
+
+        for (var si = 0; si < settlements.Length; si++)
+        {
+            var s = settlements[si];
+            var reach = s.Radius * 4.0;
+            var dx = ctx.X - s.X;
+            var dy = ctx.Y - s.Y;
+            if ((double)dx * dx + (double)dy * dy > reach * reach)
+                continue;
+
+            var scale = s.Radius * p.ScalePerMille / 1000.0;
+            if (scale < 1)
+                continue;
+
+            var sigma = Sigma(s.Rank);
+            for (var k = 0; k < p.NucleiCount; k++)
+            {
+                var (nx, ny, weight) = ClassNucleus(s, si, p, k);
+                var d = WarpedDistance(s, si, nx, ny, ctx.X, ctx.Y);
+                var v = weight * Math.Exp(-Math.Pow(d / scale, sigma));
+                if (v > best)
+                    best = v;
+            }
+        }
+
+        return best;
+    }
+
+    private (double X, double Y, double Weight) ClassNucleus(SettlementRecord s, int settlementIndex, ZoneClassProfile p, int k)
+    {
+        if (k == 0)
+            return (s.X, s.Y, 1.0);
+
+        // Every (settlement, class) pair points its satellites in its own direction — the salt is the
+        // class's, the coordinates are the settlement's, so no two classes share a wedge axis.
+        var baseAngle = Math.Tau * WorldRandom.Positional01(
+            Seed, PassIds.LandUse, (ushort)(0x0500 + p.NoiseSalt), s.X, s.Y);
+        var jitter = WorldRandom.Positional01(Seed, PassIds.LandUse, (ushort)(0x0600 + p.NoiseSalt + k), s.X, s.Y);
+
+        var theta = baseAngle + Math.Tau * k / p.NucleiCount + (jitter - 0.5) * 0.9;
+        var dist = s.Radius * p.NucleusRadiusPerMille / 1000.0 * (0.75 + 0.5 * jitter);
+
+        return (s.X + Math.Cos(theta) * dist, s.Y + Math.Sin(theta) * dist, 0.6 + 0.4 * jitter);
+    }
+
+    /// <summary>§9's rural mosaic: an independent low-frequency field per class, so the mosaic cells cross too.</summary>
+    private double MosaicField(ZoneClassProfile p, SiteContext ctx) =>
+        Fbm01(Seed, (uint)(0x0400 + p.NoiseSalt), ctx.X, ctx.Y, Options.MosaicWavelength, 2);
+
+    /// <summary>
+    /// The class's terrain match, as a <b>weighted average</b> of its coefficients over the terrain
+    /// factors (each per mille, so the result is in [-1, 1] with 1.0 a perfect match). Averaging rather
+    /// than summing matters: a sum lets a class with many coefficients score higher just by having more
+    /// of them, which would make the argmax a popularity contest instead of a taste comparison.
+    /// </summary>
+    private static double TerrainAffinity(ZoneClassProfile p, SiteContext ctx)
+    {
+        long sum = p.FlatCoef * (long)ctx.Flat
+                 + p.WaterCoef * (long)ctx.Water
+                 + p.RockCoef * (long)ctx.Rock
+                 + p.ForestCoef * (long)ctx.Forest
+                 + p.GrassCoef * (long)ctx.Grass
+                 + p.DryCoef * (long)ctx.Dry;
+
+        var norm = Math.Abs(p.FlatCoef) + Math.Abs(p.WaterCoef) + Math.Abs(p.RockCoef)
+                 + Math.Abs(p.ForestCoef) + Math.Abs(p.GrassCoef) + Math.Abs(p.DryCoef);
+
+        return norm == 0 ? 0 : (double)sum / norm / 1000.0;
+    }
+
+    private static double BandShape(ZoneClassProfile p, double intensity)
+    {
+        if (p.BandWidthPerMille <= 0)
+            return 0;
+        var t = (intensity * 1000.0 - p.BandCenterPerMille) / p.BandWidthPerMille;
+        return Math.Exp(-t * t);
+    }
+
+    private double AccumulateIntensity(int x, int y, out int dominant)
+    {
+        var settlements = Siting.Settlements;
+        var total = 0.0;
+        dominant = -1;
+        var bestIntensity = 0.0;
+
+        for (var si = 0; si < settlements.Length; si++)
+        {
+            var s = settlements[si];
+            var reach = s.Radius * 4.0;
+            var dx = x - s.X;
+            var dy = y - s.Y;
+            if ((double)dx * dx + (double)dy * dy > reach * reach)
+                continue;
+
+            var b = s.Radius * 0.53;
+            var sigma = Sigma(s.Rank);
+            var sum = 0.0;
+            foreach (var n in s.Nuclei)
+            {
+                var d = WarpedDistance(s, si, s.X + n.OffsetX, s.Y + n.OffsetY, x, y);
+                sum += n.Weight * Math.Exp(-Math.Pow(d / b, sigma));
+            }
+
+            total += sum;
+            if (sum > bestIntensity)
+            {
+                bestIntensity = sum;
+                dominant = si;
+            }
+        }
+
+        return total;
+    }
+
+    private double WarpedDistance(SettlementRecord s, int settlementIndex, double nucleusX, double nucleusY, int x, int y)
+    {
+        var dx = x - nucleusX;
+        var dy = y - nucleusY;
+
+        var b = s.Radius * 0.53;
+        var amp = Options.WarpPerMilleOfScale / 1000.0 * b;
+        var wx = (Fbm01(Seed, (uint)(0x3000 + settlementIndex * 2), x, y, Options.WarpWavelength, 2) - 0.5) * 2.0;
+        var wy = (Fbm01(Seed, (uint)(0x3000 + settlementIndex * 2 + 1), x, y, Options.WarpWavelength, 2) - 0.5) * 2.0;
+        dx += amp * wx;
+        dy += amp * wy;
+
+        var cos = Math.Cos(-s.Angle);
+        var sin = Math.Sin(-s.Angle);
+        var rx = (dx * cos - dy * sin) / s.Aspect;
+        var ry = dx * sin + dy * cos;
+        return Math.Sqrt(rx * rx + ry * ry);
+    }
+
+    private double Sigma(Rank rank) =>
+        rank >= Rank.Town ? Options.CitySigmaPerMille / 1000.0 : Options.VillageSigmaPerMille / 1000.0;
+
+    /// <summary>
+    /// §7's district vocabulary is per rank: a hamlet does not need a heavy-industry quarter, so the
+    /// candidate set is narrowed by the dominant settlement's rank (the swap §0 endorses). Wider ranks
+    /// see every urban class.
+    /// </summary>
+    private Zone[] AllowedUrban(int dominant)
+    {
+        if (dominant < 0)
+            return Zones.Urban;
+
+        return Siting.Settlements[dominant].Rank switch
+        {
+            >= Rank.City => Zones.Urban,
+            Rank.Town => TownClasses,
+            Rank.Village => VillageClasses,
+            _ => HamletClasses
+        };
+    }
+
+    private static readonly Zone[] HamletClasses =
+        [Zone.Hamlet, Zone.ResidentialLow, Zone.Park];
+
+    private static readonly Zone[] VillageClasses =
+        [Zone.Hamlet, Zone.ResidentialLow, Zone.ResidentialMid, Zone.Park, Zone.Civic, Zone.IndustryLight];
+
+    private static readonly Zone[] TownClasses =
+    [
+        Zone.ResidentialLow, Zone.ResidentialMid, Zone.ResidentialHigh, Zone.Core, Zone.Civic, Zone.Park,
+        Zone.IndustryLight, Zone.IndustryHeavy, Zone.Quarry, Zone.Port
+    ];
+
+    private static double Noise01(ulong seed, PassId pass, ushort purpose, int x, int y) =>
+        WorldRandom.Positional01(seed, pass, purpose, x, y);
+
+    private static double Fbm01(ulong seed, uint channel, int x, int y, int wavelength, int octaves) =>
+        FixedNoise.Fbm(seed, channel, FixedNoise.ToNormalized(x, wavelength), FixedNoise.ToNormalized(y, wavelength), octaves)
+        / (double)FixedNoise.One;
+
+    private static int Clamp(int value) => Math.Clamp(value, 0, 1000);
+
+    private static int FloorDiv(int value, int divisor)
+    {
+        var q = value / divisor;
+        if (value % divisor != 0 && (value < 0) != (divisor < 0))
+            q--;
+        return q;
+    }
+}
