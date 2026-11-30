@@ -69,16 +69,10 @@ public class TerrainModelTests
     {
         var model = Build();
 
-        for (var c = 0; c < model.Grid.CellCount; c++)
-        {
-            var down = model.Downstream[c];
-            if (down < 0)
-                continue;
-
-            // Priority-Flood pops a parent before its child, so following downstream
-            // strictly decreases the pop order — a cycle would need an increase.
-            Assert.True(model.PopOrder[down] < model.PopOrder[c], $"cycle: cell {c} drains to {down}");
-        }
+        // Out-degree is one by construction; the load-bearing property is that there is no cycle.
+        // The graph is walked rather than compared against the priority-flood pop order, because
+        // the single-outlet re-route legitimately re-points cells inside a flat basin.
+        Assert.True(TerrainValidation.FlowGraphIsForest(model), "the flow graph contains a cycle");
     }
 
     [Fact]

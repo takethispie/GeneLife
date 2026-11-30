@@ -14,9 +14,11 @@ namespace Genelife.Map.Generation.Terrain;
 /// </para>
 ///
 /// <para>
-/// The biome is taken from the nearest coarse cell here. The finer, bilinear-edged
-/// reconstruction and the water/road composite belong to the rasteriser card (pass 9),
-/// which is why this pass stops at the biome id.
+/// The biome is taken from the nearest coarse cell here. §10.2's bilinear reconstruction — the
+/// finer, bilinear-edged sampling and the water/road composite — belongs to the rasteriser card
+/// (pass 9), which is why this pass stops at the biome id. The model already exposes the bilinear
+/// accessors that card needs (<see cref="TerrainModel.ElevationDmAt"/>,
+/// <see cref="TerrainModel.TemperatureDeciCAt"/>, <see cref="TerrainModel.PrecipitationMmAt"/>).
 /// </para>
 /// </summary>
 public sealed class TerrainSamplePass : IChunkPass

@@ -39,6 +39,17 @@ public sealed record TerrainReport
     public required string MinBiome { get; init; }
     public required int MaxBiomeComponents { get; init; }
     public required int SpeckleBudget { get; init; }
+
+    /// <summary>
+    /// The §11 speckle row measured honestly. <see cref="MaxBiomeComponents"/> is the literal
+    /// count; <see cref="MaxBiomeIslandComponents"/> is the part of it that is water-isolated
+    /// land (a biome component whose only 4-neighbours are water — a river/lake meander cut a
+    /// piece off, which reclassification cannot merge), and
+    /// <see cref="MaxBiomeComponentsExcludingIslands"/> is the part the S8 cleanup can act on.
+    /// </summary>
+    public required int MaxBiomeComponentsExcludingIslands { get; init; }
+    public required int MaxBiomeIslandComponents { get; init; }
+
     public required IReadOnlyDictionary<string, double> BiomeShares { get; init; }
     public required IReadOnlyDictionary<string, int> BiomeComponents { get; init; }
 
@@ -81,7 +92,7 @@ public static class TerrainValidation
 
         var (headwaters, minWidth, maxWidth) = MeasureRivers(model);
         var (lakes, oneOutlet, endorheic, manyOutlets) = MeasureLakes(model);
-        var (shares, maxShare, minShare, maxBiome, minBiome, maxComponents, components) = MeasureBiomes(model);
+        var (shares, maxShare, minShare, maxBiome, minBiome, maxComponents, maxIslands, maxNonIsland, components) = MeasureBiomes(model);
 
         var minDeltaE = TerrainPalette.MinPairwiseDeltaE(out var roleA, out var roleB);
         var (lightestWater, darkestLand) = TerrainPalette.Greyscale(out var lw, out var dl);
@@ -111,6 +122,8 @@ public static class TerrainValidation
             MinBiome = minBiome,
             MaxBiomeComponents = maxComponents,
             SpeckleBudget = (int)Math.Floor(worldKm2 / 40.0),
+            MaxBiomeComponentsExcludingIslands = maxNonIsland,
+            MaxBiomeIslandComponents = maxIslands,
             BiomeShares = shares,
             BiomeComponents = components,
             MinPairwiseDeltaE = minDeltaE,
@@ -239,25 +252,43 @@ public static class TerrainValidation
     }
 
     /// <summary>
-    /// True when the flow graph is a forest: every cell has at most one downstream and
-    /// the parent was always popped earlier by priority-flood, so following downstream
-    /// strictly decreases the pop order and a cycle is impossible.
+    /// True when the flow graph is a forest: every cell has at most one downstream and there is
+    /// no cycle. A cycle is a real infinite loop, so this walks the (functional) graph with the
+    /// standard three-colour marking — an in-progress cell reached again is a cycle — rather
+    /// than relying on the priority-flood pop order, which the single-outlet re-route rewrites.
     /// </summary>
-    private static bool FlowGraphIsForest(TerrainModel model)
+    public static bool FlowGraphIsForest(TerrainModel model)
     {
-        for (var c = 0; c < model.Grid.CellCount; c++)
+        var n = model.Grid.CellCount;
+        var downstream = model.Downstream;
+        var state = new byte[n]; // 0 = unvisited, 1 = on the current path, 2 = proven acyclic
+        var path = new List<int>();
+
+        for (var start = 0; start < n; start++)
         {
-            var down = model.Downstream[c];
-            if (down < 0)
+            if (state[start] != 0)
                 continue;
-            if (down == c || model.PopOrder[down] >= model.PopOrder[c])
-                return false;
+
+            path.Clear();
+            var c = start;
+            while (c >= 0 && state[c] == 0)
+            {
+                state[c] = 1;
+                path.Add(c);
+                c = downstream[c];
+            }
+
+            if (c >= 0 && state[c] == 1)
+                return false; // reached a cell already on this path → cycle
+
+            foreach (var cell in path)
+                state[cell] = 2;
         }
 
         return true;
     }
 
-    private static (IReadOnlyDictionary<string, double> Shares, double Max, double Min, string MaxBiome, string MinBiome, int MaxComponents, IReadOnlyDictionary<string, int> Components)
+    private static (IReadOnlyDictionary<string, double> Shares, double Max, double Min, string MaxBiome, string MinBiome, int MaxComponents, int MaxIslands, int MaxNonIsland, IReadOnlyDictionary<string, int> Components)
         MeasureBiomes(TerrainModel model)
     {
         var grid = model.Grid;
@@ -278,6 +309,8 @@ public static class TerrainValidation
         double max = 0, min = double.MaxValue;
         string maxBiome = "-", minBiome = "-";
         var maxComponents = 0;
+        var maxIslands = 0;
+        var maxNonIsland = 0;
         foreach (var biome in BiomeIds.All)
         {
             if (BiomeIds.IsWater(biome))
@@ -287,21 +320,30 @@ public static class TerrainValidation
             if (share > max) { max = share; maxBiome = biome.ToString(); }
             if (share < min) { min = share; minBiome = biome.ToString(); }
 
-            var count = CountComponents(model, (byte)biome);
+            var (count, islands) = CountComponents(model, (byte)biome);
             components[biome.ToString()] = count;
             maxComponents = Math.Max(maxComponents, count);
+            maxIslands = Math.Max(maxIslands, islands);
+            maxNonIsland = Math.Max(maxNonIsland, count - islands);
         }
 
-        return (shares, max, min == double.MaxValue ? 0 : min, maxBiome, minBiome, maxComponents, components);
+        return (shares, max, min == double.MaxValue ? 0 : min, maxBiome, minBiome, maxComponents, maxIslands, maxNonIsland, components);
     }
 
-    /// <summary>4-connected components of one biome over land cells — the §11 speckle check.</summary>
-    private static int CountComponents(TerrainModel model, byte biome)
+    /// <summary>
+    /// 4-connected components of one biome over land cells — the §11 speckle check. Also counts
+    /// how many of them are water-isolated islands: a component with no 4-connected land
+    /// neighbour of a different biome. An island cannot be merged by reclassification (whatever
+    /// biome it became, it would still be a water-isolated component), so it is reported apart
+    /// from the speckle the S8 cleanup can actually act on.
+    /// </summary>
+    private static (int Components, int Islands) CountComponents(TerrainModel model, byte biome)
     {
         var grid = model.Grid;
         var n = grid.CellCount;
         var seen = new bool[n];
         var components = 0;
+        var islands = 0;
         var stack = new Stack<int>();
 
         for (var start = 0; start < n; start++)
@@ -312,6 +354,7 @@ public static class TerrainValidation
             components++;
             seen[start] = true;
             stack.Push(start);
+            var hasLandNeighbour = false;
 
             while (stack.Count > 0)
             {
@@ -325,15 +368,27 @@ public static class TerrainValidation
                     if (nx < 0 || ny < 0 || nx >= grid.Columns || ny >= grid.Rows)
                         continue;
                     var nb = ny * grid.Columns + nx;
-                    if (!seen[nb] && model.Biome[nb] == biome && model.Water[nb] == WaterClass.Dry)
+                    if (model.Water[nb] != WaterClass.Dry)
+                        continue;
+                    if (model.Biome[nb] == biome)
                     {
-                        seen[nb] = true;
-                        stack.Push(nb);
+                        if (!seen[nb])
+                        {
+                            seen[nb] = true;
+                            stack.Push(nb);
+                        }
+                    }
+                    else
+                    {
+                        hasLandNeighbour = true;
                     }
                 }
             }
+
+            if (!hasLandNeighbour)
+                islands++;
         }
 
-        return components;
+        return (components, islands);
     }
 }

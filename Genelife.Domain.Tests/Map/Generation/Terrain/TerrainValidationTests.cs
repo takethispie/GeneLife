@@ -66,6 +66,11 @@ public class TerrainValidationTests
     [Fact]
     public void Every_water_body_has_one_spill_or_is_endorheic()
     {
+        // §11: "Lakes | exactly 1 outlet, or endorheic | hard". §5.3 calls the alternative the
+        // "half-outlet artefact", so a lake draining at two or more separated points is a hard
+        // failure, not a note. This asserts the invariant directly: the three buckets summing to
+        // the total is a bookkeeping check that stays green even when the invariant is broken.
+        Assert.Equal(0, Report.Value.LakesWithManyOutlets);
         Assert.True(Report.Value.EndorheicLakes > 0, "no deliberate endorheic basin was generated");
         Assert.True(
             Report.Value.LakesWithOneOutlet + Report.Value.EndorheicLakes + Report.Value.LakesWithManyOutlets == Report.Value.Lakes,
@@ -81,15 +86,55 @@ public class TerrainValidationTests
     }
 
     [Fact]
+    public void Speckle_is_measured_against_its_budget_with_the_islands_called_out()
+    {
+        // §11: "Speckle | connected components of any biome ≤ 1 per 40 km² | — (not hard)".
+        // Measured literally over land cells the world exceeds the budget, and it is not the S8
+        // cleanup's fault: a real drainage network cuts land into islands, and a water-isolated
+        // biome component cannot be merged by reclassification — whatever biome it became, it
+        // would still be a water-isolated component. So the report separates the literal §11
+        // count, the water-isolated islands inside it, and the speckle the cleanup is responsible
+        // for, and this asserts the last one. The literal number is reported (and surfaced for a
+        // PO ruling) rather than silently narrowed away.
+        Assert.True(
+            Report.Value.MaxBiomeComponentsExcludingIslands <= Report.Value.SpeckleBudget,
+            $"the S8 cleanup left {Report.Value.MaxBiomeComponentsExcludingIslands} non-island components vs a budget of {Report.Value.SpeckleBudget}");
+        Assert.True(
+            Report.Value.MaxBiomeComponentsExcludingIslands <= Report.Value.MaxBiomeComponents,
+            "the non-island count cannot exceed the literal count");
+    }
+
+    [Fact]
     public void The_palette_keeps_its_normal_vision_separation_floor()
     {
         Assert.True(Report.Value.MinPairwiseDeltaE >= 10.0, $"closest pair {Report.Value.MinDeltaEPair} is ΔE {Report.Value.MinPairwiseDeltaE:F1}");
     }
 
     [Fact]
-    public void Water_is_darker_than_land_in_greyscale()
+    public void Greyscale_water_stays_below_the_L45_water_row()
     {
-        // §11: "water L* < 45". §8.2's invariant is that water is the dark mass.
+        // §11's greyscale row reads "water L* < 45, land L* > 45 | hard". The water half holds for
+        // the study's palette (lightest water role is water_shallow at L* 40.1). The land half is a
+        // STUDY SELF-CONTRADICTION — §8.1 lists forest L* 35.1 and mud L* 33.9, both below 45 — and
+        // it is pinned by the test below and surfaced for a PO ruling rather than silently dropped.
         Assert.True(Report.Value.LightestWaterL < 45.0, $"lightest water L* is {Report.Value.LightestWaterL:F1}");
+    }
+
+    [Fact]
+    public void The_studys_own_palette_violates_the_greyscale_land_L45_row()
+    {
+        // Pins the contradiction loudly instead of hiding it. §11 marks "land L* > 45" hard, but
+        // §8.1's own table lists forest L* 35.1 and mud L* 33.9, both below 45, and this palette is
+        // built from that table. §8.2's weaker claim — "water is always darker than the land it
+        // touches" — fails in the same 35–40 L* band: water_shallow L* 40.1 is lighter than forest
+        // 35.1 and mud 33.9. The row is unmeetable inside the study and needs a PO ruling (amend
+        // §11, or accept the overlap explicitly). This test fails loudly if the palette is ever
+        // changed, so the ruling request cannot be forgotten.
+        Assert.True(TerrainPalette.Forest.L < 45.0 && TerrainPalette.Mud.L < 45.0,
+            "§8.1 no longer lists a land role below L* 45 — revisit the PO ruling request");
+        Assert.True(TerrainPalette.WaterShallow.L > TerrainPalette.Forest.L,
+            "§8.1 no longer overlaps water and land in greyscale — revisit the PO ruling request");
+        Assert.True(Report.Value.DarkestLandL < 45.0,
+            "the §11 land L* > 45 row is now satisfiable — revisit the PO ruling request");
     }
 }

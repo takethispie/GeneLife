@@ -36,6 +36,7 @@ var terrainOptions = TerrainOptions.Default with
     ReliefMaxMetres = EnvInt("MEASURE_RELIEFMAX", TerrainOptions.Default.ReliefMaxMetres),
     EndorheicBasins = EnvInt("MEASURE_ENDORHEIC", TerrainOptions.Default.EndorheicBasins),
     MinBiomeComponentPerMille = EnvInt("MEASURE_MINBIOMECOMP", TerrainOptions.Default.MinBiomeComponentPerMille),
+    MinBiomeSharePerMille = EnvInt("MEASURE_MINBIOMESHARE", TerrainOptions.Default.MinBiomeSharePerMille),
     BiomeMajorityPasses = EnvInt("MEASURE_MAJORITYPASSES", TerrainOptions.Default.BiomeMajorityPasses),
     ClimateSmoothPasses = EnvInt("MEASURE_CLIMATESMOOTH", TerrainOptions.Default.ClimateSmoothPasses),
     CliffSlopePercent = EnvInt("MEASURE_CLIFFSLOPE", TerrainOptions.Default.CliffSlopePercent),
@@ -190,6 +191,8 @@ static void Print(TerrainReport r)
     Line($"lakes               {r.Lakes} total · {r.LakesWithOneOutlet} one-outlet · {r.EndorheicLakes} endorheic · {r.LakesWithManyOutlets} many-outlet");
     Line($"biome share         max {r.MaxBiomeSharePercent:F1} % ({r.MaxBiome}, target ≤ 35 %) · min {r.MinBiomeSharePercent:F2} % ({r.MinBiome}, target ≥ 0.5 %)");
     Line($"biome components    max {r.MaxBiomeComponents} (speckle budget ≤ {r.SpeckleBudget} per 40 km²)");
+    Line($"  of which islands  max {r.MaxBiomeIslandComponents} (water-isolated land — a river/lake cut a piece off; reclassification cannot merge it)");
+    Line($"  speckle proper    max {r.MaxBiomeComponentsExcludingIslands} (the part the S8 cleanup can act on)");
     Line($"palette ΔE₇₆         min {r.MinPairwiseDeltaE:F1} ({r.MinDeltaEPair}, hard ≥ 10)");
     Line($"greyscale           lightest water L* {r.LightestWaterL:F1} (< 45) · darkest land L* {r.DarkestLandL:F1} (> 45)");
     Line("biome shares:");

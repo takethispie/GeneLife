@@ -266,26 +266,59 @@ public static class TerrainModelBuilder
 
         Array.Copy(order, popOrder, n);
 
-        // Flow accumulation: process cells in reverse pop order, so every cell's
-        // upstream total is complete before it is added to its downstream neighbour.
-        var cellsByOrder = new int[n];
-        for (var i = 0; i < n; i++)
-            cellsByOrder[order[i]] = i;
-
-        var accumulation = model.FlowAccumulation;
-        Array.Fill(accumulation, 1);
-        for (var i = n - 1; i >= 0; i--)
-        {
-            var c = cellsByOrder[i];
-            var down = downstream[c];
-            if (down >= 0)
-                accumulation[down] += accumulation[c];
-        }
+        // Hydrology settles before accumulation: endorheic flagging and the single-outlet
+        // resolution both rewrite `downstream`, so the flow graph the accumulation is measured
+        // on is the final one.
+        LabelLakes(model);
+        ComputeAccumulation(model);
 
         ClassifyWater(model);
     }
 
-    private static long Key(int filled, int index) => ((long)filled << 20) | (uint)index;
+    /// <summary>
+    /// Flow accumulation over the final flow graph: <c>acc = 1 + Σ acc(upstream)</c>. The graph
+    /// is a forest (out-degree ≤ 1), so a Kahn topological pass — leaves first — completes every
+    /// cell's upstream total before it is added to its downstream neighbour. This does not rely
+    /// on the priority-flood pop order, which the single-outlet re-route changes.
+    /// </summary>
+    private static void ComputeAccumulation(TerrainModel model)
+    {
+        var n = model.Grid.CellCount;
+        var downstream = model.Downstream;
+        var accumulation = model.FlowAccumulation;
+        Array.Fill(accumulation, 1);
+
+        var remainingUpstream = new int[n];
+        for (var c = 0; c < n; c++)
+        {
+            var down = downstream[c];
+            if (down >= 0)
+                remainingUpstream[down]++;
+        }
+
+        var queue = new Queue<int>();
+        for (var c = 0; c < n; c++)
+            if (remainingUpstream[c] == 0)
+                queue.Enqueue(c);
+
+        while (queue.Count > 0)
+        {
+            var c = queue.Dequeue();
+            var down = downstream[c];
+            if (down < 0)
+                continue;
+
+            accumulation[down] += accumulation[c];
+            if (--remainingUpstream[down] == 0)
+                queue.Enqueue(down);
+        }
+    }
+
+    // Key = (filled << 32) | index is a total order, so .NET's PriorityQueue (which is not
+    // stable) still dequeues deterministically. The index gets the low 32 bits, so the key
+    // stays a true total order for every world the study allows (32 000² = 4.0 M cells < 2³²);
+    // a 20-bit shift would overflow into the filled bits at the 32 000 side.
+    private static long Key(int filled, int index) => ((long)filled << 32) | (uint)index;
 
     private static void ClassifyWater(TerrainModel model)
     {
@@ -313,8 +346,6 @@ public static class TerrainModelBuilder
                 model.RiverWidthTiles[i] = (ushort)Math.Clamp((int)Math.Round(width), 3, 200);
             }
         }
-
-        LabelLakes(model);
     }
 
     private static void LabelLakes(TerrainModel model)
@@ -324,7 +355,7 @@ public static class TerrainModelBuilder
         Array.Fill(model.LakeId, -1);
 
         var componentArea = new List<int>();
-        var componentOutflows = new List<List<int>>();
+        var componentCells = new List<List<int>>();
         var stack = new Stack<int>();
 
         // A water body is the whole filled basin (every cell priority-flood raised),
@@ -336,20 +367,14 @@ public static class TerrainModelBuilder
                 continue;
 
             var id = componentArea.Count;
-            var area = 0;
-            var outflows = new List<int>();
+            var cells = new List<int>();
             stack.Push(seed);
             model.LakeId[seed] = id;
 
             while (stack.Count > 0)
             {
                 var c = stack.Pop();
-                area++;
-
-                // A spill cell is a basin cell that drains out of the component.
-                var down = model.Downstream[c];
-                if (down < 0 || model.FilledDm[down] - model.ElevationDm[down] <= 0)
-                    outflows.Add(c);
+                cells.Add(c);
 
                 var cx = c % grid.Columns;
                 var cy = c / grid.Columns;
@@ -368,13 +393,13 @@ public static class TerrainModelBuilder
                 }
             }
 
-            componentArea.Add(area);
-            componentOutflows.Add(outflows);
+            componentArea.Add(cells.Count);
+            componentCells.Add(cells);
         }
 
-        // Make the largest depressions deliberately endorheic (closed basins): every
-        // spill cell is turned into a terminal, so the basin never reaches the map edge.
-        // This is the second legal case §10.1 gives the "one lake outlet" assertion.
+        // Endorheic basins are the largest depressions, chosen by area (independent of routing).
+        // They are the second legal case §10.1 gives the "one lake outlet" assertion: a closed
+        // basin that never reaches the map edge.
         var byArea = new int[componentArea.Count];
         for (var i = 0; i < byArea.Length; i++)
             byArea[i] = i;
@@ -387,14 +412,215 @@ public static class TerrainModelBuilder
         var endorheicCount = Math.Min(model.Options.EndorheicBasins, byArea.Length);
         var endorheic = new int[endorheicCount];
         for (var i = 0; i < endorheicCount; i++)
+            endorheic[i] = byArea[i];
+
+        ResolveFlatRegions(model);
+
+        // A closed basin is terminal: cut every cell of it that would leave the basin, so it never
+        // reaches the map edge.
+        for (var i = 0; i < endorheicCount; i++)
         {
-            var id = byArea[i];
-            endorheic[i] = id;
-            foreach (var outlet in componentOutflows[id])
-                model.Downstream[outlet] = -1;
+            var id = endorheic[i];
+            foreach (var c in componentCells[id])
+            {
+                var down = model.Downstream[c];
+                if (down < 0 || model.LakeId[down] != id)
+                    model.Downstream[c] = -1;
+            }
         }
 
         model.EndorheicLakes = endorheic;
+    }
+
+    /// <summary>
+    /// Flat-resolution: gives every lake exactly one outlet. Priority-Flood leaves an arbitrary
+    /// spanning tree inside every flat region — a maximal 8-connected set of cells at one filled
+    /// level — and a lake surface and its flat rim are one such region, so the flood can cross the
+    /// boundary at any rim cell and leave one lake draining at several separated points: the
+    /// "half-outlet artefact" §5.3 names and §11 marks hard. This rebuilds each region that
+    /// contains a lake as a single breadth-first tree rooted at one exit, then roots each lake in
+    /// it at the single lake cell nearest that exit. The lake therefore leaves the region at
+    /// exactly one cell, and the graph stays a forest: the region tree is rooted at a cell whose
+    /// downstream is strictly lower, so no chain can climb back up into the flat level.
+    /// </summary>
+    private static void ResolveFlatRegions(TerrainModel model)
+    {
+        var grid = model.Grid;
+        var n = grid.CellCount;
+
+        var regionSeen = new bool[n];
+        var bfsSeen = new bool[n];
+        var lakeSeen = new bool[n];
+        var parent = new int[n];
+        var depth = new int[n];
+        var region = new List<int>();
+        var handledLakes = new HashSet<int>();
+        var bestOutlet = new Dictionary<int, int>();
+        var queue = new Queue<int>();
+
+        for (var seed = 0; seed < n; seed++)
+        {
+            if (regionSeen[seed] || model.FilledDm[seed] - model.ElevationDm[seed] <= 0)
+                continue; // only a region that contains a lake cell can have a lake outlet
+
+            var level = model.FilledDm[seed];
+
+            // The flat region: every cell 8-connected to the seed at the same filled level.
+            region.Clear();
+            regionSeen[seed] = true;
+            region.Add(seed);
+            queue.Clear();
+            queue.Enqueue(seed);
+            while (queue.Count > 0)
+            {
+                var c = queue.Dequeue();
+                var cx = c % grid.Columns;
+                var cy = c / grid.Columns;
+                for (var d = 0; d < Neighbours.Length; d++)
+                {
+                    var nx = cx + Neighbours[d].X;
+                    var ny = cy + Neighbours[d].Y;
+                    if (nx < 0 || ny < 0 || nx >= grid.Columns || ny >= grid.Rows)
+                        continue;
+                    var nb = ny * grid.Columns + nx;
+                    if (!regionSeen[nb] && model.FilledDm[nb] == level)
+                    {
+                        regionSeen[nb] = true;
+                        region.Add(nb);
+                        queue.Enqueue(nb);
+                    }
+                }
+            }
+
+            // The exit: the region cell next to the lowest cell outside the region (ties to the
+            // lower index). A cell whose downstream already leaves the map edge also counts, so an
+            // edge basin still drains.
+            var exit = -1;
+            var exitNeighbour = int.MaxValue;
+            var terminal = -1;
+            foreach (var c in region)
+            {
+                var cx = c % grid.Columns;
+                var cy = c / grid.Columns;
+                for (var d = 0; d < Neighbours.Length; d++)
+                {
+                    var nx = cx + Neighbours[d].X;
+                    var ny = cy + Neighbours[d].Y;
+                    if (nx < 0 || ny < 0 || nx >= grid.Columns || ny >= grid.Rows)
+                        continue;
+                    var nb = ny * grid.Columns + nx;
+                    if (model.FilledDm[nb] >= level)
+                        continue;
+                    if (model.FilledDm[nb] < exitNeighbour || (model.FilledDm[nb] == exitNeighbour && (exit < 0 || c < exit)))
+                    {
+                        exitNeighbour = model.FilledDm[nb];
+                        exit = c;
+                    }
+                }
+
+                if (model.Downstream[c] < 0 && (terminal < 0 || c < terminal))
+                    terminal = c;
+            }
+
+            if (exit < 0)
+                exit = terminal; // no lower neighbour: drain to the map edge if the region touches it
+
+            if (exit < 0)
+                continue; // the region cannot drain at all; leave priority-flood's tree
+
+            // Breadth-first tree of the whole region, rooted at the exit.
+            bfsSeen[exit] = true;
+            depth[exit] = 0;
+            parent[exit] = -1;
+            queue.Clear();
+            queue.Enqueue(exit);
+            while (queue.Count > 0)
+            {
+                var c = queue.Dequeue();
+                var cx = c % grid.Columns;
+                var cy = c / grid.Columns;
+                for (var d = 0; d < Neighbours.Length; d++)
+                {
+                    var nx = cx + Neighbours[d].X;
+                    var ny = cy + Neighbours[d].Y;
+                    if (nx < 0 || ny < 0 || nx >= grid.Columns || ny >= grid.Rows)
+                        continue;
+                    var nb = ny * grid.Columns + nx;
+                    if (bfsSeen[nb] || model.FilledDm[nb] != level)
+                        continue;
+                    bfsSeen[nb] = true;
+                    depth[nb] = depth[c] + 1;
+                    parent[nb] = c;
+                    queue.Enqueue(nb);
+                }
+            }
+
+            // Region cells drain along the tree; the exit keeps the downstream that already leaves
+            // the region (a lower cell, or the map edge).
+            foreach (var c in region)
+                if (c != exit)
+                    model.Downstream[c] = parent[c];
+
+            // Each lake in the region leaves it at exactly one cell — the lake cell nearest the
+            // exit — and every other lake cell is re-rooted onto it along an 8-connected tree, so
+            // the whole lake drains through one outlet.
+            bestOutlet.Clear();
+            foreach (var c in region)
+            {
+                var id = model.LakeId[c];
+                if (id < 0)
+                    continue;
+                if (!bestOutlet.TryGetValue(id, out var current) ||
+                    depth[c] < depth[current] ||
+                    (depth[c] == depth[current] && c < current))
+                    bestOutlet[id] = c;
+            }
+
+            handledLakes.Clear();
+            foreach (var c in region)
+            {
+                var id = model.LakeId[c];
+                if (id < 0 || !handledLakes.Add(id))
+                    continue;
+
+                var outlet = bestOutlet[id];
+
+                // The outlet is the lake cell nearest the exit, so the region tree already sends it
+                // to a cell outside the lake — unless it is the exit itself, which keeps the
+                // downstream that leaves the region.
+                if (outlet != exit)
+                    model.Downstream[outlet] = parent[outlet];
+
+                lakeSeen[outlet] = true;
+                queue.Clear();
+                queue.Enqueue(outlet);
+                while (queue.Count > 0)
+                {
+                    var p = queue.Dequeue();
+                    var px = p % grid.Columns;
+                    var py = p / grid.Columns;
+                    for (var d = 0; d < Neighbours.Length; d++)
+                    {
+                        var nx = px + Neighbours[d].X;
+                        var ny = py + Neighbours[d].Y;
+                        if (nx < 0 || ny < 0 || nx >= grid.Columns || ny >= grid.Rows)
+                            continue;
+                        var nb = ny * grid.Columns + nx;
+                        if (lakeSeen[nb] || model.LakeId[nb] != id)
+                            continue;
+                        lakeSeen[nb] = true;
+                        model.Downstream[nb] = p;
+                        queue.Enqueue(nb);
+                    }
+                }
+            }
+
+            foreach (var c in region)
+            {
+                bfsSeen[c] = false;
+                lakeSeen[c] = false;
+            }
+        }
     }
 
     // ── Pass 4 — climate ────────────────────────────────────────────────────
@@ -588,11 +814,27 @@ public static class TerrainModelBuilder
     }
 
     /// <summary>
-    /// The S8 cleanup for the biome layer (<c>00-architecture.md</c> §3): merge any
-    /// connected component of a land biome below a minimum area into the surrounding
-    /// majority, then smooth with a 3×3 majority filter. This is what turns a
-    /// per-cell classification into regions rather than salt-and-pepper, and it is
-    /// why the speckle check (§11) is measured on the cleaned map.
+    /// The S8 cleanup for the biome layer (<c>00-architecture.md</c> §3): a 3×3 majority filter,
+    /// then merge every connected component of a land biome below a minimum area into the
+    /// surrounding majority. This is what turns a per-cell classification into regions rather than
+    /// salt-and-pepper, and it is why the speckle check (§11) is measured on the cleaned map.
+    ///
+    /// <para>
+    /// The merge runs to a fixed point rather than for a fixed number of iterations. It labels
+    /// every land component each round and merges each one below <c>minArea</c> into its largest
+    /// <b>4-connected</b> neighbour of a different biome, repeating until a round changes nothing.
+    /// Merging into a 4-connected neighbour (rather than an 8-connected one) guarantees the
+    /// merged cells join an existing component, so each merge strictly reduces the component
+    /// count and the loop converges. An earlier 8-connected, fixed-32-iteration version oscillated
+    /// between neighbours and left mergeable fragments behind.
+    /// </para>
+    ///
+    /// <para>
+    /// A component whose only 4-neighbours are water is a river/lake island. Reclassification
+    /// cannot merge it — whatever biome it became, it would still be a water-isolated component —
+    /// so it is left as the legitimate geography it is. The §11 speckle report separates those
+    /// islands from the speckle this pass removes.
+    /// </para>
     /// </summary>
     private static void CleanupBiomes(TerrainModel model)
     {
@@ -605,25 +847,27 @@ public static class TerrainModelBuilder
                 landCells++;
 
         var minArea = Math.Max(1, (int)((long)landCells * model.Options.MinBiomeComponentPerMille / 1000));
+        var minShare = Math.Max(1, (int)((long)landCells * model.Options.MinBiomeSharePerMille / 1000));
 
         // Smooth first: the majority filter erodes thin bands (a 1-cell riparian strip
         // disappears into its neighbours), and running it before the merge means the
-        // merge has the last word, so the finished map has no component below minArea.
+        // merge has the last word, so the finished map has no mergeable component below minArea.
         for (var pass = 0; pass < model.Options.BiomeMajorityPasses; pass++)
             MajorityFilter(model);
 
         var seen = new bool[n];
+        var biomeArea = new int[256];
         var component = new List<int>();
         var stack = new Stack<int>();
-        var pending = new List<(int Index, byte Biome)>();
 
-        // Merge iteratively: one pass leaves chains of small components that only
-        // disappear once their neighbour has itself been merged, so loop to a fixed
-        // point (bounded, so a pathological map cannot spin).
-        for (var iteration = 0; iteration < 32; iteration++)
+        for (var round = 0; round < MaxBiomeMergeRounds; round++)
         {
             Array.Clear(seen);
-            pending.Clear();
+            Array.Clear(biomeArea);
+            for (var i = 0; i < n; i++)
+                if (model.Water[i] == WaterClass.Dry)
+                    biomeArea[model.Biome[i]]++;
+            var merged = false;
 
             for (var start = 0; start < n; start++)
             {
@@ -659,38 +903,52 @@ public static class TerrainModelBuilder
                 if (component.Count >= minArea)
                     continue;
 
+                // Never take a biome below §11's 0.5 % floor: if this component is one of the last
+                // the biome has, leave it rather than erase a real biome in the name of cleanup.
+                if (biomeArea[biome] >= minShare && biomeArea[biome] - component.Count < minShare)
+                    continue;
+
                 var replacement = MajorityNeighbour(model, component, biome);
-                if (replacement is { } value)
-                    foreach (var c in component)
-                        pending.Add((c, value));
+                if (replacement is not { } value)
+                    continue; // water-isolated island: unmergeable, leave it
+
+                foreach (var c in component)
+                    model.Biome[c] = value;
+                biomeArea[biome] -= component.Count;
+                biomeArea[value] += component.Count;
+                merged = true;
             }
 
-            if (pending.Count == 0)
+            if (!merged)
                 break;
-
-            foreach (var (index, biome) in pending)
-                model.Biome[index] = biome;
         }
     }
 
+    /// <summary>Safety cap for the fixed-point merge; the loop breaks as soon as a round changes nothing.</summary>
+    private const int MaxBiomeMergeRounds = 64;
+
+    /// <summary>
+    /// The biome a component should merge into: the land biome sharing the longest 4-connected
+    /// border with it, ignoring its own biome (merging into itself is a no-op). Returns null when
+    /// every 4-neighbour is water — a water-isolated island that cannot be merged.
+    /// </summary>
     private static byte? MajorityNeighbour(TerrainModel model, List<int> component, byte componentBiome)
     {
         var grid = model.Grid;
         var votes = new int[256];
-        var inComponent = new HashSet<int>(component);
 
         foreach (var c in component)
         {
             var cx = c % grid.Columns;
             var cy = c / grid.Columns;
-            for (var d = 0; d < Neighbours.Length; d++)
+            for (var d = 0; d < 4; d++)
             {
-                var nx = cx + Neighbours[d].X;
-                var ny = cy + Neighbours[d].Y;
+                var nx = cx + (d == 0 ? 1 : d == 2 ? -1 : 0);
+                var ny = cy + (d == 1 ? 1 : d == 3 ? -1 : 0);
                 if (nx < 0 || ny < 0 || nx >= grid.Columns || ny >= grid.Rows)
                     continue;
                 var nb = ny * grid.Columns + nx;
-                if (inComponent.Contains(nb) || model.Water[nb] != WaterClass.Dry)
+                if (model.Water[nb] != WaterClass.Dry)
                     continue;
                 // Merging into the same biome is a no-op, so it must not win the vote:
                 // a band split into pieces by a one-cell river would otherwise never

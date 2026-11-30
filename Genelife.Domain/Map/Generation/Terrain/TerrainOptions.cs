@@ -99,6 +99,14 @@ public sealed record TerrainOptions
     /// <summary>Connected components of a land biome smaller than this per-mille of land are merged away (§8.3).</summary>
     public int MinBiomeComponentPerMille { get; init; } = 10;
 
+    /// <summary>
+    /// The land share, in per-mille, a biome must keep before the S8 merge will take its remaining
+    /// components. §11 says no biome may be under 0.5 % of land; without this floor the merge can
+    /// erase a real but fragmented biome (every one of its components below the component minimum),
+    /// which is a worse outcome than leaving a little speckle.
+    /// </summary>
+    public int MinBiomeSharePerMille { get; init; } = 5;
+
     /// <summary>Passes of the 3×3 majority filter that cleans biome speckle (§8.4, S8 cleanup).</summary>
     public int BiomeMajorityPasses { get; init; } = 2;
 
