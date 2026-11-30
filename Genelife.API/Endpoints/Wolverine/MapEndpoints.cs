@@ -23,10 +23,12 @@ public static class MapEndpoints
         HttpContext http)
     {
         const int minimumDimension = 64;
-        // Phase 4: the 64..512 per-side cap is replaced by a TILE BUDGET so a
-        // 32000x32000 request (1.024e9 tiles) is legal but still bounded. Keep the
-        // sides explicit; the product is the world, and 32000 is the ruled extent.
-        const long maximumTiles = 32000L * 32000L;
+        // Phase 4: the 64..512 per-side cap is replaced by a TILE BUDGET so the
+        // product extent (MapOptions.Default) is legal but a larger request is
+        // still bounded. The bound is DERIVED from the config, never restated
+        // (the V3 rule), so a resize moves it automatically.
+        var maximumTiles = (long)Genelife.Map.MapOptions.Default.Width *
+                           Genelife.Map.MapOptions.Default.Height;
         // One population rule for every creation path (t_2f5f2dff): the ceiling and the
         // default both live in WorldPopulation, which POST /api/simulation/start also
         // resolves through.

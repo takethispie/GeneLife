@@ -70,8 +70,8 @@ public class MapGenerationGoldenTests
     public void TwoFiftySix_world_is_unchanged()
     {
         // Pins the historical 256x256 world explicitly: the product default
-        // (MapOptions.Default) is now 32000x32000 (Phase 4), so this test names
-        // the size it means instead of inheriting the default.
+        // (MapOptions.Default) is no longer 256, so this test names the size it
+        // means instead of inheriting the default.
         var map = new MapGenerator().Generate(
             new MapOptions { Width = 256, Height = 256 },
             MapGenerationOptions.Default);
@@ -145,22 +145,22 @@ public class MapGenerationGoldenTests
     }
 
     /// <summary>
-    /// The correctness gate for the 32000×32000 ruling: generation must be a
+    /// The correctness gate for the product world extent: generation must be a
     /// pure function of the coordinate, so a world far larger than any dense
-    /// array could hold is classified on demand. <c>RoadSpacing = 32000</c> keeps
-    /// the lot list tiny on purpose — the point under test is that terrain no
-    /// longer scales with area, not the lot pitch.
+    /// array could hold is classified on demand. <c>RoadSpacing</c> is set to the
+    /// world's own width so the lot list stays tiny on purpose — the point under
+    /// test is that terrain no longer scales with area, not the lot pitch.
     /// </summary>
     [Fact]
-    public void Generation_is_a_pure_function_at_32000x32000()
+    public void Generation_is_a_pure_function_at_the_product_extent()
     {
         var map = new MapGenerator().Generate(
-            new MapOptions { Width = 32000, Height = 32000 },
-            new MapGenerationOptions { RoadSpacing = 32000, WaterFraction = 0f });
+            new MapOptions { Width = MapOptions.Default.Width, Height = MapOptions.Default.Height },
+            new MapGenerationOptions { RoadSpacing = MapOptions.Default.Width, WaterFraction = 0f });
 
-        Assert.Equal(32000 * 32000, map.Tiles.Count);
+        Assert.Equal((long)MapOptions.Default.Width * MapOptions.Default.Height, map.Tiles.Count);
         Assert.Equal(TileFlags.Land | TileFlags.Road, map.FlagsAt(new TileCoord(0, 0)));
         Assert.Equal(TileFlags.Land, map.FlagsAt(new TileCoord(1000, 500)));
-        Assert.Equal(TileFlags.None, map.FlagsAt(new TileCoord(32000, 0)));
+        Assert.Equal(TileFlags.None, map.FlagsAt(new TileCoord(MapOptions.Default.Width, 0)));
     }
 }
