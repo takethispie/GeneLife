@@ -202,9 +202,12 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
     {
         var client = CreateClient(AdminToken());
 
+        // A populated fixture, but a tenth of the product population — below the density
+        // guard's large-population floor (WorldPopulation.Default / 5), so it derives from
+        // the product default instead of pinning a number that fitted an older one.
         var created = await client.PostAsJsonAsync(
             "/api/map/create",
-            new CreateMapRequest(61, 256, 256, 500, 61, null, null, true),
+            new CreateMapRequest(61, 256, 256, WorldPopulation.Default / 10, 61, null, null, true),
             CancellationToken);
         Assert.Equal(HttpStatusCode.OK, created.StatusCode);
 
@@ -219,7 +222,7 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
         Assert.NotNull(world);
         Assert.True(world!.IsRunning);
         Assert.True(
-            world.Genoses.Count >= 500,
+            world.Genoses.Count >= WorldPopulation.Default / 10,
             $"Population shrank to {world.Genoses.Count} after /start");
     }
 }

@@ -15,12 +15,14 @@ public static class WorldPopulation
     public const int Maximum = 5000;
 
     /// <summary>
-    /// The population a world is created with when creation names no count. This is
-    /// the ruled default world population (docs/research/initial-population-distribution.md,
-    /// "the default population of 5,000") and the map-create ceiling, so the two
-    /// creation paths agree by construction rather than by coincidence.
+    /// The population a world is created with when creation names no count — the ruled
+    /// default world population, lowered from 5,000 to 2,500 on the PO's instruction
+    /// (2026-11-30). The placement rule the population lands under is
+    /// docs/research/initial-population-distribution.md. It sits below
+    /// <see cref="Maximum"/>: an explicit <c>POST /api/map/create { population }</c> may
+    /// still ask for a larger world than the default, up to that ceiling.
     /// </summary>
-    public const int Default = 5000;
+    public const int Default = 2500;
 
     /// <summary>The population seed a world is created with when creation names none.</summary>
     public const int DefaultSeed = 1;
