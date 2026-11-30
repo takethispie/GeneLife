@@ -1,3 +1,4 @@
+using Genelife.Api.Commands;
 using Genelife.Api.Services;
 using Genelife.Api.DTOs;
 using Genelife.Api.Models;
@@ -12,26 +13,75 @@ namespace Genelife.Api.Endpoints.Wolverine;
 public static class GenosEndpoints
 {
     [WolverinePost("/api/genoses")]
-    public static async Task<IResult> CreateGenos(CreateGenos command, SimulationManager simulationManager)
+    public static IResult CreateGenos(CreateGenos command, SimulationEngine engine, HttpContext http)
     {
         if (string.IsNullOrWhiteSpace(command.Name))
             return Results.BadRequest(new { message = "Name is required" });
 
-        try
-        {
-            var networkId = simulationManager.AddGenos(command.Name, command.Age);
-            return Results.Accepted("/api/genoses/" + networkId, new { networkId });
-        }
-        catch (InvalidOperationException ex)
-        {
-            return Results.BadRequest(new { message = ex.Message });
-        }
+        return Enqueue(engine, new CreateGenosCommand(
+            Guid.NewGuid(),
+            http.User.Identity?.Name ?? "admin",
+            command.Name,
+            command.Age));
     }
 
     [WolverineGet("/api/genoses")]
     public static Task<List<GenosStatus>> GetAllGenoses(GetAllGenoses _, SimulationManager simulationManager)
     {
         return simulationManager.GetAllGenosesAsync();
+    }
+
+    /// <summary>
+    /// The agents' DRAW positions — its own resource, separate from the map
+    /// protocol. The map is static and cacheable; agents move every tick, so this
+    /// is a small, frequently-polled read that carries only
+    /// <c>{ networkId, x, y }</c> plus the tick it was read at.
+    ///
+    /// <para>
+    /// The <c>minX/minY/maxX/maxY</c> rectangle is an optional filter in world
+    /// TILE coordinates; a client passes the rect it is drawing and gets the
+    /// agents whose tile falls inside it (inclusive). All four bounds must be
+    /// supplied together, or none: with none, every agent is returned (about
+    /// 5000 rows — a few hundred KB — so a renderer should always pass a rect).
+    /// An inverted or partial rectangle is a defined 400.
+    /// </para>
+    ///
+    /// <para>
+    /// The response is stamped with <c>asOfTick</c> so the client can tell a
+    /// current payload from a stale one and render the difference rather than a
+    /// plausible zero (V8 AC-4b).
+    /// </para>
+    /// </summary>
+    [WolverineGet("/api/genoses/positions")]
+    public static IResult GetGenosPositions(
+        int? minX,
+        int? minY,
+        int? maxX,
+        int? maxY,
+        SimulationManager simulationManager)
+    {
+        var supplied = (minX.HasValue ? 1 : 0) + (minY.HasValue ? 1 : 0)
+                     + (maxX.HasValue ? 1 : 0) + (maxY.HasValue ? 1 : 0);
+
+        if (supplied is not (0 or 4))
+        {
+            return Results.BadRequest(new
+            {
+                code = "incomplete-rect",
+                message = "Supply minX, minY, maxX and maxY together, or omit all four to read every agent."
+            });
+        }
+
+        if (supplied == 4 && (minX > maxX || minY > maxY))
+        {
+            return Results.BadRequest(new
+            {
+                code = "invalid-rect",
+                message = "The genos position rectangle is inverted (min must not exceed max)."
+            });
+        }
+
+        return Results.Ok(simulationManager.GetGenosPositions(minX, minY, maxX, maxY));
     }
 
     [WolverineGet("/api/genoses/{networkId}")]
@@ -46,33 +96,31 @@ public static class GenosEndpoints
     }
 
     [WolverinePost("/api/genoses/{networkId}/action")]
-    public static IResult SetGenosAction(ulong networkId, SetGenosAction command, SimulationManager simulationManager)
+    public static IResult SetGenosAction(
+        ulong networkId,
+        SetGenosAction command,
+        SimulationEngine engine,
+        HttpContext http)
     {
-        try
-        {
-            simulationManager.SetGenosAction(networkId, command.ActionType);
-            return Results.Accepted();
-        }
-        catch (InvalidOperationException ex)
-        {
-            return Results.NotFound(new { message = ex.Message });
-        }
+        return Enqueue(engine, new SetGenosActionCommand(
+            Guid.NewGuid(),
+            http.User.Identity?.Name ?? "admin",
+            networkId,
+            command.ActionType));
     }
 
     [WolverineDelete("/api/genoses/{networkId}")]
-    public static IResult DeleteGenos(ulong networkId, SimulationManager simulationManager)
+    public static IResult DeleteGenos(ulong networkId, SimulationEngine engine, HttpContext http)
     {
-        try
-        {
-            var deleted = simulationManager.DeleteGenos(networkId);
-            if (!deleted)
-                return Results.NotFound(new { message = "Genos not found" });
+        return Enqueue(engine, new DeleteGenosCommand(
+            Guid.NewGuid(),
+            http.User.Identity?.Name ?? "admin",
+            networkId));
+    }
 
-            return Results.Accepted();
-        }
-        catch (InvalidOperationException ex)
-        {
-            return Results.BadRequest(new { message = ex.Message });
-        }
+    private static IResult Enqueue(SimulationEngine engine, AdminCommand command)
+    {
+        var commandId = engine.EnqueueAdminCommand(command);
+        return Results.Accepted($"/api/commands/{commandId}", new { commandId });
     }
 }

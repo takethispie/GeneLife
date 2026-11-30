@@ -123,7 +123,7 @@ public class MetricsTests
         var lines = new List<string>();
         var metrics = new Metrics(
             histogramCapacity: 16,
-            logEveryTicks: 2,
+            logEvery: 2,
             logSink: lines.Add,
             timestampProvider: clock.GetTimestamp);
 
@@ -137,16 +137,35 @@ public class MetricsTests
         Assert.Contains("p50=", line);
         Assert.Contains("p95=", line);
         Assert.Contains("p99=", line);
+        Assert.Contains("max=", line);
         Assert.Contains("rate=", line);
         Assert.Contains("gc0=", line);
         Assert.Contains("entities=", line);
+    }
+
+    [Fact]
+    public void Snapshot_TracksWindowMaxTickSeparatelyFromTheMean()
+    {
+        // p50 of 0.24 ms can hide a single enormous tick in the mean; the window
+        // max is what makes that outlier visible next to the average.
+        var clock = new FakeClock();
+        var metrics = CreateMetrics(clock);
+
+        metrics.RecordTick(1, 0, 0);
+        metrics.RecordTick(42.86, 0, 0);
+        metrics.RecordTick(2, 0, 0);
+
+        var snapshot = metrics.Snapshot();
+
+        Assert.Equal(42.86, snapshot.MaxTickMilliseconds, 6);
+        Assert.True(snapshot.MaxTickMilliseconds > snapshot.P50TickMilliseconds);
     }
 
     private static Metrics CreateMetrics(FakeClock clock)
     {
         return new Metrics(
             histogramCapacity: 1024,
-            logEveryTicks: 1000,
+            logEvery: 1000,
             logSink: _ => { },
             timestampProvider: clock.GetTimestamp);
     }

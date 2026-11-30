@@ -89,6 +89,46 @@ public class SystemRegistryTests
         Assert.Equal(10, system.LastTick);
     }
 
+    [Fact]
+    public void SpreadPeriodicCadence_LandsPeriodicPassesOnDifferentTicksAndKeepsOrder()
+    {
+        var registry = new SystemRegistry(spreadPeriodicCadence: true, spreadMinInterval: 100, spreadWindow: 20);
+        registry.Register(new FakeSystem("Rent", order: 511, cadence: new Cadence(100)));
+        registry.Register(new FakeSystem("ConsumerSpending", order: 506, cadence: new Cadence(100)));
+        registry.Register(new FakeSystem("Payroll", order: 500, cadence: new Cadence(300)));
+        registry.Register(new FakeSystem("Attraction", order: 360, cadence: new Cadence(300)));
+        registry.Register(new FakeSystem("RelationshipExposure", order: 355, cadence: new Cadence(100)));
+
+        var schedule = registry.Schedule.ToDictionary(entry => entry.Name, entry => entry.Cadence);
+
+        // Distinct phases: the periodic passes no longer share the boundary tick.
+        Assert.Equal(5, schedule.Values.Select(cadence => cadence.Offset).Distinct().Count());
+
+        // Order preserved across intervals, both chains the sim depends on:
+        // monthly exposure before pay-cycle attraction, and the income-before-spend
+        // ordering the purchase gate needs (Payroll < ConsumerSpending < Rent).
+        Assert.True(schedule["RelationshipExposure"].Offset < schedule["Attraction"].Offset);
+        Assert.True(schedule["Payroll"].Offset < schedule["ConsumerSpending"].Offset);
+        Assert.True(schedule["ConsumerSpending"].Offset < schedule["Rent"].Offset);
+    }
+
+    [Fact]
+    public void SpreadPeriodicCadence_LeavesEveryTickAndSubMinimumPassesOnTheBoundary()
+    {
+        var registry = new SystemRegistry(spreadPeriodicCadence: true, spreadMinInterval: 100, spreadWindow: 20);
+        registry.Register(new FakeSystem("EveryTick", order: 100));
+        registry.Register(new FakeSystem("MonthlyA", order: 200, cadence: new Cadence(100)));
+        registry.Register(new FakeSystem("MonthlyB", order: 210, cadence: new Cadence(100)));
+        registry.Register(new FakeSystem("Grocery", order: 300, cadence: new Cadence(25)));
+
+        var schedule = registry.Schedule.ToDictionary(entry => entry.Name, entry => entry.Cadence);
+
+        Assert.Equal(0, schedule["EveryTick"].Offset);
+        Assert.Equal(0, schedule["Grocery"].Offset); // below spreadMinInterval: not spread
+        Assert.Equal(0, schedule["MonthlyA"].Offset);
+        Assert.True(schedule["MonthlyB"].Offset > 0); // two monthly passes land on different ticks
+    }
+
     private sealed class FakeSystem : ISimulationSystem
     {
         public FakeSystem(string name, int order, Cadence? cadence = null)

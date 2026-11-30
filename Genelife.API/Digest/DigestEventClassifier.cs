@@ -41,6 +41,7 @@ public static class DigestEventClassifier
         typeof(PopulationGenerated),
         typeof(PopulationHealthCheck),
         typeof(ImmigrationPaused),
+        typeof(ImmigrationResumed),
         typeof(ArrivalCancelled),
         typeof(HousingMigrated),
         typeof(BasicIncomeBatchPaid),

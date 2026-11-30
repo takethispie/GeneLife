@@ -19,8 +19,9 @@ namespace Genelife.Application.Systems;
 public class WorkScheduleSystem : ISimulationSystem
 {
     private const float InterruptThreshold = 15f;
-    private const int ShiftLengthTicks = 75;
-    private const int ShiftCooldownTicks = 100;
+
+    private readonly int shiftLength;
+    private readonly int shiftCooldown;
 
     private readonly World world;
     private readonly EconomyContext economy;
@@ -40,6 +41,9 @@ public class WorkScheduleSystem : ISimulationSystem
     {
         this.world = world;
         this.economy = economy;
+        // Shift length/cooldown are real-time (tick-rate) durations, not calendar.
+        shiftLength = (int)economy.Clock.TicksInSeconds(3.75);
+        shiftCooldown = (int)economy.Clock.TicksInSeconds(5);
         this.map = map;
         this.movementIndex = movementIndex;
         this.commute = commute ?? CommuteOptions.Default;
@@ -121,7 +125,7 @@ public class WorkScheduleSystem : ISimulationSystem
                 return;
             }
 
-            if (tick - schedule.LastShiftStartTick < ShiftCooldownTicks)
+            if (tick - schedule.LastShiftStartTick < shiftCooldown)
                 return;
 
             // Never start a shift while a need-fulfilling action is in flight.
@@ -133,7 +137,7 @@ public class WorkScheduleSystem : ISimulationSystem
                 return;
 
             schedule.IsAtWork = true;
-            schedule.ShiftTicksRemaining = ShiftLengthTicks;
+            schedule.ShiftTicksRemaining = shiftLength;
             schedule.LastShiftStartTick = tick;
             action = new CurrentAction(ActionType.Working, 0f);
             record.ShiftsExpected++;

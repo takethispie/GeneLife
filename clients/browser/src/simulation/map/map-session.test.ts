@@ -6,6 +6,7 @@ import type {
   MapManifest,
   MapOverview
 } from "../../contracts/hub";
+import { MAP_OVERVIEW_ENCODING_VERSION } from "../../contracts/hub";
 import { CHUNK_SIZE, type ChunkRect } from "./chunk-protocol";
 import { computeViewport } from "./map-viewport";
 import { MapSession, type MapTransport } from "./map-session";
@@ -30,14 +31,15 @@ function manifest(specHash = "spec-a"): MapManifest {
 function overview(specHash = "spec-a"): MapOverview {
   return {
     specHash,
+    overviewEncodingVersion: MAP_OVERVIEW_ENCODING_VERSION,
     chunkSize: CHUNK_SIZE,
     width: 32000,
     height: 32000,
     columns: 2,
     rows: 2,
-    dominant: [
-      { row: 0, start: 0, length: 2, terrain: "Land" },
-      { row: 1, start: 0, length: 2, terrain: "Land" }
+    cells: [
+      { row: 0, start: 0, length: 2, class: "Settled" },
+      { row: 1, start: 0, length: 2, class: "Settled" }
     ]
   };
 }

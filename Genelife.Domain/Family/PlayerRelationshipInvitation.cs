@@ -46,14 +46,30 @@ public readonly record struct PlayerRelationshipResult(
 
 public sealed class PlayerRelationshipOptions
 {
-    public int InvitationLifetimeTicks { get; set; } = 100;
-    public int DeclineCooldownTicks { get; set; } = 600;
+    // Durations in clock units (see SimulationClock.ParseDuration), resolved
+    // against the clock so a calendar rescale stretches them with it.
+    public string InvitationLifetime { get; set; } = "1 month";
+    public string DeclineCooldown { get; set; } = "6 months";
 
-    public void Validate()
+    public void Validate() { }
+}
+
+/// <summary>The player-relationship durations resolved to ticks against a clock.</summary>
+public readonly record struct PlayerRelationshipDurations(int InvitationLifetime, int DeclineCooldown)
+{
+    public static PlayerRelationshipDurations Resolve(PlayerRelationshipOptions options, SimulationClock clock)
     {
-        if (InvitationLifetimeTicks < 1)
-            throw new InvalidOperationException("InvitationLifetimeTicks must be positive.");
-        if (DeclineCooldownTicks < 0)
-            throw new InvalidOperationException("DeclineCooldownTicks cannot be negative.");
+        options.Validate();
+
+        var durations = new PlayerRelationshipDurations(
+            (int)clock.ParseDuration(options.InvitationLifetime),
+            (int)clock.ParseDuration(options.DeclineCooldown));
+
+        if (durations.InvitationLifetime < 1)
+            throw new InvalidOperationException("InvitationLifetime must be positive.");
+        if (durations.DeclineCooldown < 0)
+            throw new InvalidOperationException("DeclineCooldown cannot be negative.");
+
+        return durations;
     }
 }

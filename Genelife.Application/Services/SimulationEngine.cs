@@ -36,6 +36,7 @@ using Genelife.Player;
 using Genelife.Social;
 using Genelife.Application.Systems;
 using Genelife.Values;
+using Microsoft.Extensions.Logging;
 
 namespace Genelife.Api.Services;
 
@@ -44,6 +45,11 @@ public class SimulationEngine : IDisposable
     private World? world;
     private Metrics metrics = new();
     private EconomyContext? economy;
+    /// <summary>
+    /// A bounded history of the day's finished intervals, for the day ribbon's RECORDED lane
+    /// (GDD ch.08 §8.5(4)). Transient process memory — no new persistence, no schema change.
+    /// </summary>
+    private readonly ScheduleEventLog scheduleLog = new();
     private MapContext? mapContext;
     private MovementIndex? movementIndex;
     private MapMetricsSystem? mapMetrics;
@@ -124,6 +130,13 @@ private readonly NetworkIdRegistry networkIds = new();
     private CancellationTokenSource? snapshotCancellation;
     private AutoResetEvent? snapshotSignal;
     private int snapshotPending;
+    // Serialises the snapshot-consumer start/stop handshake. The tick thread
+    // starts the consumer (SignalSnapshotConsumer) while a stop request tears it
+    // down (StopSnapshotConsumer); unguarded, a stop could observe a
+    // published-but-unstarted thread and Join it (ThreadStateException) or read a
+    // nulled cancellation source (NullReferenceException). See the soak guard
+    // SimulationEngineSnapshotRaceTests.
+    private readonly object snapshotConsumerGate = new();
     private readonly Action<SystemRunResult> recordSystemRun;
     private readonly ConcurrentQueue<EnqueuedCommand> queuedCommands = new();
     private readonly ConcurrentQueue<AdminCommand> adminCommands = new();
@@ -160,6 +173,7 @@ private readonly NetworkIdRegistry networkIds = new();
     private const int MaxAuditRowsPerPlayer = 50;
     private readonly IEventConsumerProbe? eventConsumerProbe;
     private readonly IWorldPersistence? worldPersistence;
+    private readonly ILogger<SimulationEngine>? logger;
     private readonly Genelife.Social.SocialGraphService socialGraph;
     private readonly Genelife.Social.VenueOptions venueOptions;
     private readonly Genelife.Api.Auth.IConnectionRegistry? connections;
@@ -173,10 +187,12 @@ private readonly NetworkIdRegistry networkIds = new();
         Genelife.Social.SocialGraphService? socialGraph = null,
         Genelife.Social.VenueOptions? venueOptions = null,
         Genelife.Api.Auth.IConnectionRegistry? connections = null,
-        Genelife.Social.SocialPrivacyRegistry? socialPrivacy = null)
+        Genelife.Social.SocialPrivacyRegistry? socialPrivacy = null,
+        ILogger<SimulationEngine>? logger = null)
     {
         this.worldPersistence = worldPersistence;
         this.eventConsumerProbe = eventConsumerProbe;
+        this.logger = logger;
         this.commandQueue = commandQueue;
         this.socialGraph = socialGraph ?? new Genelife.Social.SocialGraphService();
         this.venueOptions = venueOptions ?? new Genelife.Social.VenueOptions();
@@ -231,15 +247,33 @@ private readonly NetworkIdRegistry networkIds = new();
     public long LastSnapshotBuildTimeMs { get; private set; }
     public double LastTickMilliseconds { get; private set; }
     public long CurrentTick { get { using (ReadLock()) { return tick; } } }
+
+    /// <summary>
+    /// The effective cadence (declared interval plus the registry's phase spread) of
+    /// every registered system. Exposed so a perf harness can RECORD when each
+    /// periodic pass runs and attribute a spike to a pass's cadence instead of
+    /// discovering it from a trace.
+    /// </summary>
+    public IReadOnlyList<(string Name, Cadence Cadence)> SystemCadence
+    {
+        get
+        {
+            using (ReadLock())
+            {
+                return systems?.Schedule
+                    ?? (IReadOnlyList<(string Name, Cadence Cadence)>)Array.Empty<(string, Cadence)>();
+            }
+        }
+    }
     public bool SnapshotsEnabled { get; set; } = true;
     /// <summary>
-    /// Spreads monthly and pay-cycle systems across a small phase window. Must be
-    /// set before <see cref="Initialize"/>. Off by default: staggering changes the
-    /// order in which coupled family and payroll passes see the world, which
-    /// moves the decade balance bands even though per-interval run counts and
-    /// same-seed determinism are unchanged. Enable it for measurement runs.
+    /// Phase-spreads the periodic systems across their interval so no single tick
+    /// carries a whole month's (or pay cycle's) work. Must be set before
+    /// <see cref="Initialize"/>. ON by default: the boundary pile-up is what produced
+    /// the 50 ms-plus ticks and the dropped frames. Turning it off restores the legacy
+    /// all-on-the-boundary schedule, for a measurement arm only.
     /// </summary>
-    public bool StaggerCadence { get; set; }
+    public bool StaggerCadence { get; set; } = true;
     /// <summary>
     /// When true the tick signals a dedicated consumer instead of building the
     /// snapshot inline. The hosted simulation loop enables this so snapshot
@@ -340,7 +374,6 @@ private readonly NetworkIdRegistry networkIds = new();
         using (WriteLock())
         {
             if (isRunning) return;
-            var stagger = StaggerCadence ? 1 : 0;
             world = World.Create();
             mapContext = MapContext.Generate(world, MapOptions, MapGenerationOptions);
             movementIndex = new MovementIndex();
@@ -474,7 +507,10 @@ private readonly NetworkIdRegistry networkIds = new();
                 venueActivities,
                 mapContext.Map);
 
-            systems = new SystemRegistry(samplingInterval: 5);
+            systems = new SystemRegistry(
+                samplingInterval: 5,
+                spreadPeriodicCadence: StaggerCadence,
+                spreadMinInterval: clock.TicksPerMonth);
             // Presence first: it derives the per-entity Absent marker from the
             // connected-player registry, and NeedsDecay/Decision below read it.
             systems.Register(new PlayerPresenceSystem(world, connectedPlayers));
@@ -493,15 +529,15 @@ private readonly NetworkIdRegistry networkIds = new();
             systems.Register(new WorkScheduleSystem(world, economy, mapContext, movementIndex, CommuteOptions));
             systems.Register(new AttendanceSystem(world, economy));
             systems.Register(new CareerSystem(world, economy));
-            systems.Register(new ConceptionSystem(world, economy, relationshipIndex, pregnancyIndex, pregnancyService, this.reproductionOptions, cadenceOffset: 2 * stagger));
-            systems.Register(new PregnancySystem(world, economy, pregnancyIndex, pregnancyService, this.reproductionOptions, cadenceOffset: 4 * stagger));
-            systems.Register(new BirthSystem(world, economy, pregnancyIndex, pregnancyService, newbornFactory, entity => networkIds.Allocate(entity), this.reproductionOptions, cadenceOffset: 6 * stagger));
-            systems.Register(new FamilyHouseholdSystem(world, economy, relationshipIndex, this.relationshipOptions, this.familyHousingPolicy, cadenceOffset: 8 * stagger));
-            systems.Register(new TrustSystem(economy, trustService, cadenceOffset: 12 * stagger));
-            systems.Register(new StateCareSystem(world, economy, cadenceOffset: 10 * stagger));
-            systems.Register(new RelationshipExposureSystem(world, economy, relationshipIndex, this.relationshipOptions, relationshipCache, mapContext.Options, cadenceOffset: 0));
-            systems.Register(new AttractionSystem(world, economy, relationshipIndex, this.relationshipOptions, relationshipCache, cadenceOffset: 3 * stagger));
-            systems.Register(new PairingSystem(world, economy, relationshipService!, relationshipIndex, this.relationshipOptions, relationshipCache, cadenceOffset: 6 * stagger));
+            systems.Register(new ConceptionSystem(world, economy, relationshipIndex, pregnancyIndex, pregnancyService, this.reproductionOptions));
+            systems.Register(new PregnancySystem(world, economy, pregnancyIndex, pregnancyService, this.reproductionOptions));
+            systems.Register(new BirthSystem(world, economy, pregnancyIndex, pregnancyService, newbornFactory, entity => networkIds.Allocate(entity), this.reproductionOptions));
+            systems.Register(new FamilyHouseholdSystem(world, economy, relationshipIndex, this.relationshipOptions, this.familyHousingPolicy));
+            systems.Register(new TrustSystem(economy, trustService));
+            systems.Register(new StateCareSystem(world, economy));
+            systems.Register(new RelationshipExposureSystem(world, economy, relationshipIndex, this.relationshipOptions, relationshipCache, mapContext.Options));
+            systems.Register(new AttractionSystem(world, economy, relationshipIndex, this.relationshipOptions, relationshipCache));
+            systems.Register(new PairingSystem(world, economy, relationshipService!, relationshipIndex, this.relationshipOptions, relationshipCache));
             systems.Register(new StageProgressionSystem(world, economy));
             systems.Register(new HiringSystem(world, employmentIndex, 25, economy));
             systems.Register(new PensionSystem(world, economy));
@@ -529,7 +565,7 @@ private readonly NetworkIdRegistry networkIds = new();
             systems.Register(new PopulationMetricsSystem(world, economy, relationships: relationshipIndex));
             systems.Register(new CompanyRevenueSystem(world, economy));
             systems.Register(new ConsumerSpendingSystem(world, economy));
-            systems.Register(new PayrollSystem(world, economy, cadenceOffset: 9 * stagger));
+            systems.Register(new PayrollSystem(world, economy));
             systems.Register(new CompanyCostsSystem(world, economy));
             systems.Register(new RentSystem(world, economy));
             systems.Register(new HousingMoveSystem(world, economy));
@@ -555,13 +591,16 @@ private readonly NetworkIdRegistry networkIds = new();
                 world,
                 economy,
                 entity => networkIds.AllocateInfrastructure(entity)));
+            // Pinned to the boundary tick: the player-lifecycle pass must inspect a dead
+            // genos BEFORE the every-tick DeathProcessing destroys it. Moving the pass
+            // off the boundary (the periodic phase spread) loses that race.
             systems.Register(new PlayerLifecycleSystem(
                 world,
                 economy,
                 playerRegistry,
                 relationshipIndex,
                 this.inheritanceOptions,
-                CreateContinuationGenos));
+                CreateContinuationGenos), spread: false);
             systems.Register(new PlayerEmploymentSystem(world, economy));
             systems.Register(new PlayerHouseholdSystem(world, economy));
             systems.Register(new PlayerConsumptionSystem(world, economy));
@@ -616,6 +655,7 @@ private readonly NetworkIdRegistry networkIds = new();
             connectedPlayers.Clear();
             systems = null;
             history.Clear();
+            scheduleLog.Clear();
             networkIds.Clear();
             _latest = null;
             appearanceCache.Clear();
@@ -624,7 +664,18 @@ private readonly NetworkIdRegistry networkIds = new();
 
         if (batchToSave != null && worldPersistence != null)
         {
-            worldPersistence.SaveBatchAsync(batchToSave).GetAwaiter().GetResult();
+            try
+            {
+                worldPersistence.SaveBatchAsync(batchToSave).GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                // Shutdown must never fail because the document store is
+                // unavailable. The world is already torn down; the only loss is the
+                // last few seconds of document state, which the periodic save bounds.
+                // Without this, a down store crash-looped the host at startup.
+                logger?.LogWarning(ex, "World save during shutdown failed; discarding (world already stopped)");
+            }
         }
     }
 
@@ -677,6 +728,9 @@ private readonly NetworkIdRegistry networkIds = new();
                 foreach (var e in economy.DrainEvents())
                 {
                     events.Add(e);
+                    // Tap the same outbound stream the persistence writer drains, for the day
+                    // ribbon's recorded lane. Cheap: only the classified kinds are retained.
+                    scheduleLog.Observe(e, tick);
                     ObservePlayerLifecycleEvent(currentWorld, e, events);
                 }
             }
@@ -753,18 +807,31 @@ private readonly NetworkIdRegistry networkIds = new();
 
     private void EnsureSnapshotConsumer()
     {
-        if (snapshotThread is not null)
-            return;
-
-        snapshotCancellation = new CancellationTokenSource();
-        var signal = new AutoResetEvent(false);
-        snapshotSignal = signal;
-        snapshotThread = new Thread(() => SnapshotConsumerLoop(signal, snapshotCancellation.Token))
+        lock (snapshotConsumerGate)
         {
-            IsBackground = true,
-            Name = "genelife-snapshot-consumer"
-        };
-        snapshotThread.Start();
+            if (snapshotThread is not null)
+                return;
+
+            var cancellation = new CancellationTokenSource();
+            var signal = new AutoResetEvent(false);
+            snapshotCancellation = cancellation;
+            snapshotSignal = signal;
+
+            // Capture the locals in the thread body, never the mutable fields: a
+            // concurrent StopSnapshotConsumer nulls the fields, so reading
+            // snapshotCancellation inside the lambda threw NullReferenceException
+            // on the consumer thread.
+            var thread = new Thread(() => SnapshotConsumerLoop(signal, cancellation.Token))
+            {
+                IsBackground = true,
+                Name = "genelife-snapshot-consumer"
+            };
+            snapshotThread = thread;
+
+            // Start while holding the gate so StopSnapshotConsumer can never
+            // observe a published-but-unstarted thread and Join it.
+            thread.Start();
+        }
     }
 
     /// <summary>
@@ -811,13 +878,23 @@ private readonly NetworkIdRegistry networkIds = new();
 
     private void StopSnapshotConsumer()
     {
-        var cancellation = snapshotCancellation;
-        var signal = snapshotSignal;
-        var thread = snapshotThread;
+        Thread? thread;
+        AutoResetEvent? signal;
+        CancellationTokenSource? cancellation;
 
-        snapshotCancellation = null;
-        snapshotSignal = null;
-        snapshotThread = null;
+        // Detach the consumer under the same gate EnsureSnapshotConsumer uses, so
+        // only one caller ever owns a given consumer and the thread it hands back
+        // is always started.
+        lock (snapshotConsumerGate)
+        {
+            cancellation = snapshotCancellation;
+            signal = snapshotSignal;
+            thread = snapshotThread;
+
+            snapshotCancellation = null;
+            snapshotSignal = null;
+            snapshotThread = null;
+        }
 
         if (cancellation is null || thread is null)
             return;
@@ -1978,6 +2055,7 @@ private readonly NetworkIdRegistry networkIds = new();
         pendingPlayerCommands.Clear();
         playerCommandResults.Clear();
         playerCommandAudit.Clear();
+        scheduleLog.Clear();
     }
 
     private void RebuildMovementRequests()
@@ -3172,7 +3250,7 @@ private readonly NetworkIdRegistry networkIds = new();
             MinY = options.Bounds.MinY,
             MaxX = options.Bounds.MaxX,
             MaxY = options.Bounds.MaxY,
-            Tiles = layout is null
+            Tiles = layout is null || !MapChunkProtocol.WholeMapSnapshotSupported(options.Width, options.Height)
                 ? new List<MapTileRun>()
                 : BuildMapTileRuns(layout, options.Bounds, 0, 0),
             Buildings = buildings
@@ -3185,6 +3263,22 @@ private readonly NetworkIdRegistry networkIds = new();
         }
 
         return snapshot;
+    }
+
+    /// <summary>
+    /// True when the loaded world's whole-map snapshot path may be materialised.
+    /// Above <see cref="MapChunkProtocol.WholeMapSnapshotTileBudget"/> the world is
+    /// served by the chunk protocol only, so the whole-map build/broadcast is
+    /// skipped rather than materialising an <c>O(area)</c> payload
+    /// (docs/research/world-scale-migration-32000.md §4.2).
+    /// </summary>
+    public bool IsWholeMapSnapshotSupported()
+    {
+        using (WriteLock())
+        {
+            return mapContext is null
+                || MapChunkProtocol.WholeMapSnapshotSupported(mapContext.Options.Width, mapContext.Options.Height);
+        }
     }
 
     /// <summary>
@@ -3341,95 +3435,96 @@ private readonly NetworkIdRegistry networkIds = new();
     /// row-major RLE. Derived from the static terrain, so it is stable for a given
     /// spec hash and is computed once per world (the client fetches it once when
     /// the map opens).
+    ///
+    /// <para>
+    /// Each chunk is decided by <see cref="ChunkTerrain.Dominant"/> in O(1) instead
+    /// of by scanning its 4096 tiles, and the raster is built OUTSIDE the world
+    /// write lock: it reads only the immutable generated terrain, so a map-open
+    /// request never holds the tick loop behind it. The whole-world scan it
+    /// replaced took the lock for over a minute at 32000 squared and stalled the
+    /// loop with it, dropping every catch-up tick past the backlog cap.
+    /// </para>
     /// </summary>
     public MapOverview? BuildMapOverview()
     {
-        using (WriteLock())
+        GeneratedMap? layout;
+        MapOptions options;
+        string specHash;
+
+        // Capture the immutable terrain under a short shared lock; the build itself
+        // must NOT hold the world lock, because the tick loop needs it (see Tick).
+        using (ReadLock())
         {
             if (mapContext is null)
                 return null;
 
-            var specHash = mapContext.Generated.CanonicalSignature;
+            specHash = mapContext.Generated.CanonicalSignature;
             if (cachedMapOverview is not null && cachedMapOverviewSpecHash == specHash)
                 return cachedMapOverview;
 
-            var options = mapContext.Options;
-            var bounds = options.Bounds;
-            var layout = mapContext.Map.Layout;
-            var columns = MapChunkProtocol.ChunksPerSide(options.Width);
-            var rows = MapChunkProtocol.ChunksPerSide(options.Height);
+            layout = mapContext.Map.Layout;
+            options = mapContext.Options;
+        }
 
-            var overview = new MapOverview
+        var bounds = options.Bounds;
+        var columns = MapChunkProtocol.ChunksPerSide(options.Width);
+        var rows = MapChunkProtocol.ChunksPerSide(options.Height);
+
+        var overview = new MapOverview
+        {
+            SpecHash = specHash,
+            OverviewEncodingVersion = MapChunkProtocol.OverviewEncodingVersion,
+            ChunkSize = MapChunkProtocol.ChunkSize,
+            Width = options.Width,
+            Height = options.Height,
+            Columns = columns,
+            Rows = rows
+        };
+
+        for (var cy = 0; cy < rows; cy++)
+        {
+            var runStart = 0;
+            var runClass = CellClass(layout, MapChunkProtocol.ChunkTileBounds(0, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
+
+            for (var cx = 1; cx < columns; cx++)
             {
-                SpecHash = specHash,
-                ChunkSize = MapChunkProtocol.ChunkSize,
-                Width = options.Width,
-                Height = options.Height,
-                Columns = columns,
-                Rows = rows
-            };
+                var cellClass = CellClass(layout, MapChunkProtocol.ChunkTileBounds(cx, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
+                if (cellClass == runClass)
+                    continue;
 
-            for (var cy = 0; cy < rows; cy++)
-            {
-                var runStart = 0;
-                var runTerrain = layout is null
-                    ? "Land"
-                    : DominantTerrain(layout, MapChunkProtocol.ChunkTileBounds(0, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
-
-                for (var cx = 1; cx < columns; cx++)
-                {
-                    var terrain = layout is null
-                        ? "Land"
-                        : DominantTerrain(layout, MapChunkProtocol.ChunkTileBounds(cx, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
-                    if (terrain == runTerrain)
-                        continue;
-
-                    overview.Dominant.Add(new MapOverviewRun { Row = cy, Start = runStart, Length = cx - runStart, Terrain = runTerrain });
-                    runStart = cx;
-                    runTerrain = terrain;
-                }
-
-                overview.Dominant.Add(new MapOverviewRun { Row = cy, Start = runStart, Length = columns - runStart, Terrain = runTerrain });
+                overview.Cells.Add(new MapOverviewRun { Row = cy, Start = runStart, Length = cx - runStart, Class = runClass });
+                runStart = cx;
+                runClass = cellClass;
             }
 
-            cachedMapOverview = overview;
-            cachedMapOverviewSpecHash = specHash;
-            return overview;
+            overview.Cells.Add(new MapOverviewRun { Row = cy, Start = runStart, Length = columns - runStart, Class = runClass });
         }
+
+        using (WriteLock())
+        {
+            // Publish only if the world was not regenerated while we built.
+            if (mapContext is not null && mapContext.Generated.CanonicalSignature == specHash)
+            {
+                cachedMapOverview = overview;
+                cachedMapOverviewSpecHash = specHash;
+            }
+        }
+
+        return overview;
     }
 
     /// <summary>
-    /// The terrain category that covers the most tiles of one chunk. Ties are
-    /// broken Water &gt; Road &gt; Land so a water body is never hidden by a road
-    /// that happens to tie it. "None" is only reachable for a chunk entirely
-    /// outside the world.
+    /// One chunk's overview class — the quantised built fraction via
+    /// <see cref="ChunkTerrain.BuiltTiles"/>, O(1) for an in-bounds chunk. A null layout
+    /// means no terrain was generated, which the client renders as empty country.
     /// </summary>
-    private static string DominantTerrain(GeneratedMap layout, (int MinX, int MinY, int MaxX, int MaxY) chunk)
+    private static string CellClass(GeneratedMap? layout, (int MinX, int MinY, int MaxX, int MaxY) chunk)
     {
-        long land = 0, road = 0, water = 0, none = 0;
-        for (var y = chunk.MinY; y <= chunk.MaxY; y++)
-        {
-            for (var x = chunk.MinX; x <= chunk.MaxX; x++)
-            {
-                var flags = layout.FlagsAt(new TileCoord(x, y));
-                if ((flags & TileFlags.Water) != 0)
-                    water++;
-                else if ((flags & TileFlags.Road) != 0)
-                    road++;
-                else if ((flags & TileFlags.Land) != 0)
-                    land++;
-                else
-                    none++;
-            }
-        }
+        if (layout is null)
+            return "Wild";
 
-        if (water >= road && water >= land && water >= none)
-            return "Water";
-        if (road >= land && road >= none)
-            return "Road";
-        if (land >= none)
-            return "Land";
-        return "None";
+        var rect = new MapBounds(chunk.MinX, chunk.MinY, chunk.MaxX, chunk.MaxY);
+        return ChunkTerrain.Classify(ChunkTerrain.BuiltTiles(layout, rect), rect.Area);
     }
 
 
@@ -3679,7 +3774,8 @@ private readonly NetworkIdRegistry networkIds = new();
                     Month = clock.MonthOfYear(currentTick),
                     IsRunning = running,
                     CapturedAt = DateTimeOffset.UtcNow,
-                    Map = BuildMapSummary()
+                    Map = BuildMapSummary(),
+                    Schedule = BuildSchedule()
                 };
             }
 
@@ -3922,8 +4018,166 @@ private readonly NetworkIdRegistry networkIds = new();
         result.Housing = BuildHousingStatus();
         result.Lifecycle = BuildLifecycleSummary();
         result.RecentLedger = BuildRecentLedger(200);
+        result.Schedule = BuildSchedule();
         return result;
     }
+
+    /// <summary>
+    /// Builds the day-ribbon schedule read model (GDD ch.07 §7.4 item 4; ch.08 §8.5(4)): three lanes —
+    /// committed / scheduled / recorded — over the current in-game day. It is a READ over commitments
+    /// the simulation already makes (live actions, the venue/clock cadence, the outbound event
+    /// channel). No parallel persistence and no prediction.
+    /// </summary>
+    public ScheduleStatus BuildSchedule()
+    {
+        using (ReadLock())
+        {
+            var ticksPerDay = Math.Max(1, clock.TicksPerDay);
+            var from = FloorToDayStart(tick, ticksPerDay);
+            var schedule = new ScheduleStatus
+            {
+                AsOfTick = tick,
+                FromTick = from,
+                ToTick = from + ticksPerDay,
+                TicksPerDay = ticksPerDay,
+            };
+
+            if (!isRunning || world is null)
+                return schedule;
+
+            BuildScheduledLane(world, from, schedule);
+            BuildCommittedLane(world, tick, schedule);
+            BuildRecordedLane(tick, from, schedule);
+            return schedule;
+        }
+    }
+
+    /// <summary>
+    /// Scheduled lane: the recurring windows the systems will actually read this day — venue/office/
+    /// school/civic open ticks (GDD ch.08 §8.5(4)), plus a payday or rent-due boundary when one falls
+    /// inside the window. One block per venue KIND present, so a world with no venues produces an EMPTY
+    /// lane and the client's no-source state stays reachable. This is the schedule grid the simulation
+    /// executes, not a prediction of an outcome.
+    /// </summary>
+    private void BuildScheduledLane(World currentWorld, long from, ScheduleStatus schedule)
+    {
+        var ticksPerDay = schedule.TicksPerDay;
+
+        // Open windows are stated as a tick-of-day, so the earliest open for each kind is the window.
+        var openFrom = new Dictionary<SocialVenueKind, long>();
+        var venueQuery = new QueryDescription().WithAll<SocialVenue>();
+        currentWorld.Query(in venueQuery, (ref SocialVenue venue) =>
+        {
+            if (venue.Closed)
+                return;
+            var open = PositiveModulo(venue.OpenFromTick, ticksPerDay);
+            if (!openFrom.TryGetValue(venue.Kind, out var current) || open < current)
+                openFrom[venue.Kind] = open;
+        });
+
+        foreach (var pair in openFrom.OrderBy(entry => (int)entry.Key))
+        {
+            schedule.Scheduled.Add(new ScheduleBlockStatus
+            {
+                State = ScheduleStates.Scheduled,
+                Code = "venue:" + VenueCode(pair.Key),
+                Fact = pair.Value,
+                SinceTick = from + pair.Value,
+            });
+        }
+
+        var payday = clock.NextPayCycleBoundary(schedule.AsOfTick);
+        if (payday > schedule.AsOfTick && payday < schedule.ToTick)
+            schedule.Scheduled.Add(new ScheduleBlockStatus
+            {
+                State = ScheduleStates.Scheduled,
+                Code = "payday",
+                Fact = payday,
+                SinceTick = payday,
+            });
+
+        var rentDue = clock.NextMonthBoundary(schedule.AsOfTick);
+        if (rentDue > schedule.AsOfTick && rentDue < schedule.ToTick)
+            schedule.Scheduled.Add(new ScheduleBlockStatus
+            {
+                State = ScheduleStates.Scheduled,
+                Code = "rent_due",
+                Fact = rentDue,
+                SinceTick = rentDue,
+            });
+    }
+
+    /// <summary>
+    /// Committed lane: the genoses' current action (GDD ch.08 §8.5(4)) — what is under way NOW and will
+    /// run to completion. Aggregated per action kind (the town-level read the ribbon binds); <c>Fact</c>
+    /// is the number of genoses in that action. Idle is not a commitment, so it is excluded and an
+    /// all-idle world produces an EMPTY lane.
+    /// </summary>
+    private void BuildCommittedLane(World currentWorld, long tick, ScheduleStatus schedule)
+    {
+        var counts = new SortedDictionary<string, long>(StringComparer.Ordinal);
+        var actionQuery = new QueryDescription().WithAll<CurrentAction>().WithNone<Dead>();
+        currentWorld.Query(in actionQuery, (ref CurrentAction action) =>
+        {
+            if (action.Type == ActionType.Idle)
+                return;
+            var code = "action:" + action.Type.ToString().ToLowerInvariant();
+            counts[code] = counts.GetValueOrDefault(code) + 1;
+        });
+
+        foreach (var pair in counts)
+            schedule.Committed.Add(new ScheduleBlockStatus
+            {
+                State = ScheduleStates.Committed,
+                Code = pair.Key,
+                Fact = pair.Value,
+                SinceTick = tick,
+            });
+    }
+
+    /// <summary>
+    /// Recorded lane: a bounded history of intervals already finished this day (GDD ch.08 §8.5(4)),
+    /// grouped by the structured event code. An empty history produces an EMPTY lane.
+    /// </summary>
+    private void BuildRecordedLane(long tick, long from, ScheduleStatus schedule)
+    {
+        var entries = scheduleLog.Between(from, tick);
+        var groups = new SortedDictionary<string, (long Count, long First)>(StringComparer.Ordinal);
+        foreach (var entry in entries)
+        {
+            groups[entry.Code] = groups.TryGetValue(entry.Code, out var current)
+                ? (current.Count + 1, current.First)
+                : (1, entry.Tick);
+        }
+
+        foreach (var pair in groups)
+            schedule.Recorded.Add(new ScheduleBlockStatus
+            {
+                State = ScheduleStates.Recorded,
+                Code = pair.Key,
+                Fact = pair.Value.Count,
+                SinceTick = pair.Value.First,
+            });
+    }
+
+    private static long FloorToDayStart(long tick, int ticksPerDay) =>
+        tick - PositiveModulo(tick, ticksPerDay);
+
+    private static long PositiveModulo(long value, int modulus)
+    {
+        var result = value % modulus;
+        return result < 0 ? result + modulus : result;
+    }
+
+    private static string VenueCode(SocialVenueKind kind) => kind switch
+    {
+        SocialVenueKind.Cafe => "cafe",
+        SocialVenueKind.Park => "park",
+        SocialVenueKind.Civic => "civic",
+        SocialVenueKind.OfficeLobby => "office",
+        SocialVenueKind.SchoolYard => "school",
+        _ => kind.ToString().ToLowerInvariant(),
+    };
 
     public EconomyStatus BuildEconomyStatus()
     {
@@ -6875,6 +7129,97 @@ private readonly NetworkIdRegistry networkIds = new();
     }
 
     /// <summary>
+    /// The agents' draw positions for one tile rectangle (or the whole world when
+    /// no rectangle is given), stamped with the simulation tick they were read at.
+    ///
+    /// <para>
+    /// This is its OWN resource, not part of the map protocol. Agents move every
+    /// tick, so their positions cannot ride the static, cacheable chunk batch:
+    /// that would either force a batch rebuild per tick or serve stale tiles. The
+    /// read is a single <c>O(genoses)</c> scan under the world lock and allocates
+    /// only the returned DTOs — it runs on the HTTP thread, never inside the tick,
+    /// so it adds nothing to the simulation's per-tick allocation.
+    /// </para>
+    ///
+    /// <para>
+    /// Filtering is by the agent's <see cref="TilePosition"/> with an inclusive
+    /// <c>[min, max]</c> rectangle, so a client that passes the tile rect it is
+    /// drawing gets exactly the agents whose tile is inside it. When
+    /// <paramref name="minX"/>..<paramref name="maxY"/> are all null the whole
+    /// population is returned (about 5000 rows — the caller decides whether it
+    /// wants that cost, see the endpoint). A partially-specified rect is rejected
+    /// by the endpoint, not here.
+    /// </para>
+    /// </summary>
+    public GenosPositionBatch BuildGenosPositions(int? minX, int? minY, int? maxX, int? maxY)
+    {
+        using (WriteLock())
+        {
+            var batch = new GenosPositionBatch { AsOfTick = tick };
+            if (world is null)
+                return batch;
+
+            var filter = minX.HasValue && minY.HasValue && maxX.HasValue && maxY.HasValue;
+            if (filter && (minX!.Value > maxX!.Value || minY!.Value > maxY!.Value))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(minX),
+                    $"The genos position rectangle ({minX},{minY})..({maxX},{maxY}) is inverted.");
+            }
+
+            var currentWorld = world;
+            var query = new QueryDescription().WithAll<GenName, Needs, CurrentAction, NetworkId>();
+            currentWorld.Query(in query, (Entity entity, ref GenName name, ref Needs needs, ref CurrentAction action, ref NetworkId id) =>
+            {
+                if (filter)
+                {
+                    if (!currentWorld.TryGet<TilePosition>(entity, out var tilePosition))
+                        return;
+                    var tile = tilePosition.Tile;
+                    if (tile.X < minX!.Value || tile.X > maxX!.Value ||
+                        tile.Y < minY!.Value || tile.Y > maxY!.Value)
+                        return;
+                }
+
+                // Never fabricate a draw position. Every genos-creation path (initial
+                // population, immigration, admin add, restore) adds a Location, so a
+                // missing component means the world's positions were lost — a
+                // persistence/placement fault, not a valid (0,0). Serving the default
+                // would make a broken world look like real data (t_9ee2f1ba).
+                if (!currentWorld.TryGet<Location>(entity, out var location))
+                {
+                    throw new InvalidOperationException(
+                        $"Genos {id.Value} has no Location; refusing to serve a fabricated (0,0) draw position. "
+                        + "Agent positions are not loadable — this is a persistence fault, not valid data.");
+                }
+
+                batch.Genoses.Add(new GenosPosition
+                {
+                    NetworkId = id.Value,
+                    X = location.Position.X,
+                    Y = location.Position.Y
+                });
+            });
+
+            // The whole-population read is the diagnostic shape: a world where every
+            // agent shares one position is degenerate (positions were never assigned),
+            // which is exactly how a failed write/placement presents. Refuse it loudly
+            // rather than hand a client a plausible array of (0,0)s. A rect read is not
+            // checked here — two agents can legitimately share a tile inside a viewport.
+            if (!filter && batch.Genoses.Count > 1
+                && batch.Genoses.Select(p => (p.X, p.Y)).Distinct().Count() == 1)
+            {
+                throw new InvalidOperationException(
+                    $"All {batch.Genoses.Count} agents report the same draw position "
+                    + $"({batch.Genoses[0].X},{batch.Genoses[0].Y}); the agent layer's positions are degenerate. "
+                    + "Refusing to serve a plausible zero — this is a failed placement/persistence, not valid data.");
+            }
+
+            return batch;
+        }
+    }
+
+    /// <summary>
     /// Network id of a placed building entity, or null when the entity is missing,
     /// dead, destroyed, unplaced or absent from the network-id registry. Callers
     /// project this into a nullable client field where null means "unknown".
@@ -7453,7 +7798,8 @@ private readonly NetworkIdRegistry networkIds = new();
                     Position = app.Position,
                     Status = app.Status.ToString(),
                     MatchScore = app.MatchScore,
-                    ApplicationDate = app.ApplicationDate
+                    ApplicationDate = app.ApplicationDate,
+                    CreatedTick = app.CreatedTick
                 });
             });
 
@@ -8814,7 +9160,7 @@ private readonly NetworkIdRegistry networkIds = new();
                     continue;
                 companyEntities.TryGetValue(application.CompanyNetworkId, out var company);
 
-                var component = new JobApplication(applicant, posting, application.Position, company, application.MatchScore)
+                var component = new JobApplication(applicant, posting, application.Position, company, application.MatchScore, application.CreatedTick)
                 {
                     ApplicationDate = application.ApplicationDate,
                     Status = Enum.TryParse<ApplicationStatus>(application.Status, out var status)

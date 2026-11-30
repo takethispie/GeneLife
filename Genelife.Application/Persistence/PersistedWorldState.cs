@@ -2,7 +2,7 @@ namespace Genelife.Api.Persistence;
 
 public sealed class PersistedWorldState
 {
-    public const int CurrentSchemaVersion = 17;
+    public const int CurrentSchemaVersion = 18;
 
     public int SchemaVersion { get; set; }
     public long Tick { get; set; }
@@ -426,6 +426,7 @@ public sealed class PersistedApplication
     public string Status { get; set; } = "Pending";
     public float MatchScore { get; set; }
     public DateTime ApplicationDate { get; set; }
+    public long CreatedTick { get; set; }
 }
 
 public sealed class PersistedLoan

@@ -63,6 +63,21 @@ export interface MapDelta {
 export const MAP_CHUNK_SIZE = 64;
 /** RLE tile encoding version - mirrors `MapChunkProtocol.TileEncodingVersion`. */
 export const MAP_TILE_ENCODING_VERSION = 1;
+/** Overview raster encoding version - mirrors `MapChunkProtocol.OverviewEncodingVersion`. */
+export const MAP_OVERVIEW_ENCODING_VERSION = 2;
+
+/**
+ * The zoom-tier thresholds the world manifest publishes (mirrors
+ * `Genelife.Api.DTOs.MapZoomTiers`): rendered pixels per tile at which each detail tier
+ * takes over, coarse-to-fine (cartogram -> block -> tile). Optional — an older server omits
+ * it, so a client must fall back to the contract defaults (`simulation/map/zoom-tiers.ts`).
+ */
+export interface MapZoomTiers {
+  /** Pixels per tile at or above which the 1:1 tile tier is drawn. */
+  tilesToBlocksPixelsPerTile: number;
+  /** Pixels per tile below which the block tier gives way to the cartogram. */
+  blocksToCartogramPixelsPerTile: number;
+}
 
 /** Fetched once per session; a `specHash` change is a full cache purge. */
 export interface MapManifest {
@@ -78,6 +93,8 @@ export interface MapManifest {
   maxY: number;
   chunksPerSideX: number;
   chunksPerSideY: number;
+  /** Zoom-tier thresholds; absent (older server) -> the client uses its contract defaults. */
+  zoomTiers?: MapZoomTiers | null;
 }
 
 /** One chunk of tiles; `tiles` are runs in CHUNK-LOCAL coordinates (0..chunkSize-1). */
@@ -100,25 +117,33 @@ export interface MapChunkBatch {
   buildings: MapBuilding[];
 }
 
-export type OverviewTerrain = "Land" | "Road" | "Water" | "None";
+/**
+ * The built-density class of one overview cell (Tier A, encoding v2), from the fraction
+ * of the cell that is road infrastructure (the road lattice plus the stored segments).
+ * The single majority terrain it replaced was degenerate at the generator's densities:
+ * roads are ~3.5% of tiles and water ~2%, so neither can ever dominate a 4096-tile cell.
+ */
+export type OverviewClass = "Wild" | "Sparse" | "Settled" | "Dense" | "None";
 
-/** A horizontal run of equal dominant terrain on the chunk grid. */
+/** A horizontal run of equal built-density class on the chunk grid. */
 export interface MapOverviewRun {
   row: number;
   start: number;
   length: number;
-  terrain: OverviewTerrain;
+  class: OverviewClass;
 }
 
-/** Coarse world overview (Tier A): one dominant terrain per chunk, RLE per row. */
+/** Coarse world overview (Tier A): one built-density class per chunk, RLE per row. */
 export interface MapOverview {
   specHash: string;
+  /** Per-cell encoding version - `MAP_OVERVIEW_ENCODING_VERSION`; a mismatch is refused. */
+  overviewEncodingVersion: number;
   chunkSize: number;
   width: number;
   height: number;
   columns: number;
   rows: number;
-  dominant: MapOverviewRun[];
+  cells: MapOverviewRun[];
 }
 
 /**

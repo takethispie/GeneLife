@@ -1,3 +1,4 @@
+using Genelife.Api.Commands;
 using Genelife.Api.Services;
 using Genelife.Api.DTOs;
 using Genelife.Messages.Commands;
@@ -10,20 +11,15 @@ namespace Genelife.Api.Endpoints.Wolverine;
 public static class CompanyEndpoints
 {
     [WolverinePost("/api/companies")]
-    public static IResult CreateCompany(CreateCompany command, SimulationManager simulationManager)
+    public static IResult CreateCompany(CreateCompany command, SimulationEngine engine, HttpContext http)
     {
         if (string.IsNullOrWhiteSpace(command.Name))
             return Results.BadRequest(new { message = "Name is required" });
 
-        try
-        {
-            var networkId = simulationManager.AddCompany(command.Name);
-            return Results.Accepted("/api/companies/" + networkId, new { networkId, message = $"Company '{command.Name}' created successfully" });
-        }
-        catch (InvalidOperationException ex)
-        {
-            return Results.BadRequest(new { message = ex.Message });
-        }
+        return Enqueue(engine, new CreateCompanyCommand(
+            Guid.NewGuid(),
+            http.User.Identity?.Name ?? "admin",
+            command.Name));
     }
 
     [WolverineGet("/api/companies")]
@@ -57,5 +53,11 @@ public static class CompanyEndpoints
         {
             return Results.BadRequest(new { message = ex.Message });
         }
+    }
+
+    private static IResult Enqueue(SimulationEngine engine, AdminCommand command)
+    {
+        var commandId = engine.EnqueueAdminCommand(command);
+        return Results.Accepted($"/api/commands/{commandId}", new { commandId });
     }
 }

@@ -17,7 +17,7 @@ namespace Genelife.Application.Systems;
 /// </summary>
 public class NeedsDeathSystem : ISimulationSystem
 {
-    private const int TicksToDie = 200;
+    private readonly int ticksToDie;
     private const float CriticalNeedValue = 0f;
 
     private readonly World world;
@@ -30,6 +30,8 @@ public class NeedsDeathSystem : ISimulationSystem
     {
         this.world = world;
         this.economy = economy;
+        // A real-time grace window (tick-rate based), not calendar.
+        ticksToDie = (int)economy.Clock.TicksInSeconds(10);
         query = new QueryDescription().WithAll<Alive, Needs>().WithNone<Dead, Absent>();
     }
 
@@ -80,7 +82,7 @@ public class NeedsDeathSystem : ISimulationSystem
                 continue;
             }
 
-            if (tick - since < TicksToDie || !world.IsAlive(entity) || world.Has<Dead>(entity))
+            if (tick - since < ticksToDie || !world.IsAlive(entity) || world.Has<Dead>(entity))
                 continue;
 
             world.Add(entity, new Dead(tick, DeathCause.Starvation));

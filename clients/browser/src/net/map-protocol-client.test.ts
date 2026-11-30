@@ -80,12 +80,13 @@ describe("MapProtocolClient", () => {
   it("fetches the overview on its own endpoint", async () => {
     const overview = {
       specHash: "spec-1",
+      overviewEncodingVersion: 2,
       chunkSize: 64,
       width: 32000,
       height: 32000,
       columns: 500,
       rows: 500,
-      dominant: [{ row: 0, start: 0, length: 500, terrain: "Land" }]
+      cells: [{ row: 0, start: 0, length: 500, class: "Settled" }]
     };
     const fetchImpl = vi.fn(async (_input: string, _init?: RequestInit) => stubResponse(overview));
 

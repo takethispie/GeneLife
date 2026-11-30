@@ -1,4 +1,5 @@
 using Genelife.Api.Auth;
+using Genelife.Api.Commands;
 using Genelife.Api.DTOs;
 using Genelife.Api.Services;
 using Genelife.Api.Snapshots;
@@ -43,6 +44,10 @@ public static class SimulationEndpoints
         return Results.Ok(new
         {
             isRunning = simulationManager.IsRunning,
+            // Non-null while persistence is failing (e.g. a full disk): the on-disk
+            // world is behind the live world. Surfaced so a broken write is visible
+            // rather than mistaken for a healthy world (t_9ee2f1ba).
+            persistenceError = simulationManager.LastPersistenceError,
             genoses = await simulationManager.GetAllGenosesAsync()
         });
     }
@@ -80,20 +85,17 @@ public static class SimulationEndpoints
 
     [WolverinePost("/api/simulation/genoses")]
     [Authorize(Policy = AuthPolicies.Admin)]
-    public static IResult AddGenos(AddGenosRequest request, SimulationManager simulationManager)
+    public static IResult AddGenos(AddGenosRequest request, SimulationEngine engine, HttpContext http)
     {
         if (string.IsNullOrWhiteSpace(request.Name))
             return Results.BadRequest(new { message = "Name is required" });
 
-        try
-        {
-            simulationManager.AddGenos(request.Name, request.Age);
-            return Results.Ok(new { message = $"Genos '{request.Name}' added successfully" });
-        }
-        catch (InvalidOperationException ex)
-        {
-            return Results.BadRequest(new { message = ex.Message });
-        }
+        var commandId = engine.EnqueueAdminCommand(new CreateGenosCommand(
+            Guid.NewGuid(),
+            http.User.Identity?.Name ?? "admin",
+            request.Name,
+            request.Age));
+        return Results.Accepted($"/api/commands/{commandId}", new { commandId });
     }
 
     [WolverineGet("/api/simulation/genoses")]

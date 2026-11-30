@@ -39,6 +39,16 @@ public class SimulationManager : IHostedService, IDisposable
     public DateTime? LastSaveTime { get; private set; }
     public DateTime? LastLoadTime { get; private set; }
 
+    /// <summary>
+    /// The last periodic persistence failure, if the world is currently failing to
+    /// save (e.g. the disk is full). A non-null value means the on-disk world is
+    /// behind the live world and the failure is being surfaced, not swallowed:
+    /// silently continuing is how a failed write is mistaken for a successful one
+    /// (t_9ee2f1ba). It is exposed on <c>GET /api/simulation/status</c> and cleared
+    /// on the next successful save.
+    /// </summary>
+    public string? LastPersistenceError { get; private set; }
+
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         await store.InitializeAsync(cancellationToken);
@@ -334,6 +344,15 @@ public class SimulationManager : IHostedService, IDisposable
         });
     }
 
+    /// <summary>
+    /// The agents' draw positions for a tile rect (or all agents when the rect is
+    /// omitted), stamped with the tick they were read at. Its own resource,
+    /// separate from the map protocol — see
+    /// <see cref="SimulationEngine.BuildGenosPositions"/>.
+    /// </summary>
+    public GenosPositionBatch GetGenosPositions(int? minX, int? minY, int? maxX, int? maxY) =>
+        engine.BuildGenosPositions(minX, minY, maxX, maxY);
+
     public ulong AddCompany(string name)
     {
         var result = ExecuteAdminSync(
@@ -498,13 +517,22 @@ public class SimulationManager : IHostedService, IDisposable
             try
             {
                 SaveSnapshot();
+                await SaveWorldDocumentsAsync();
+                LastPersistenceError = null;
             }
             catch (Exception ex)
             {
-                logger?.LogError(ex, "Periodic snapshot save failed");
+                // A periodic save failure used to be logged and forgotten. That made a
+                // full disk (or any IO fault) invisible: the process kept serving a live
+                // world whose on-disk copy was stale or truncated. Record it so the
+                // failure is surfaced rather than swallowed (t_9ee2f1ba).
+                LastPersistenceError = $"{ex.GetType().Name}: {ex.Message}";
+                logger?.LogCritical(
+                    ex,
+                    "Periodic persistence failed; the saved world is now BEHIND the live world until the " +
+                    "next successful save. LastPersistenceError={Error}",
+                    LastPersistenceError);
             }
-
-            await SaveWorldDocumentsAsync();
         }
     }
 
@@ -521,7 +549,11 @@ public class SimulationManager : IHostedService, IDisposable
         }
         catch (Exception ex)
         {
-            logger?.LogError(ex, "Periodic world save to Marten failed");
+            // Propagate: the caller surfaces the failure (periodic save records it on
+            // LastPersistenceError; CreateMap fails the create). Swallowing it here made
+            // a broken write indistinguishable from a successful one (t_9ee2f1ba).
+            throw new InvalidOperationException(
+                $"World save to the document store failed: {ex.Message}", ex);
         }
     }
 

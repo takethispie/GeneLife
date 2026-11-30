@@ -19,4 +19,12 @@ public sealed class WorldDataStatus
     public LifecycleStatus Lifecycle { get; set; } = new();
     public MapSummaryStatus? Map { get; set; }
     public List<LedgerEntryStatus> RecentLedger { get; set; } = new();
+
+    /// <summary>
+    /// The day-ribbon schedule read model (GDD ch.07 §7.4 item 4; ch.08 §8.5(4)) — the three lanes
+    /// committed / scheduled / recorded over the current in-game day. Published on the same read the
+    /// ribbon already binds for the clock, so the client keeps exactly one read and one staleness
+    /// scheme: <c>schedule.asOfTick</c> IS this payload's <c>tick</c>.
+    /// </summary>
+    public ScheduleStatus? Schedule { get; set; }
 }

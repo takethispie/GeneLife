@@ -241,4 +241,88 @@ public class HiringSystemTests
             (ref JobApplication app) => applicants.Add(app.Applicant));
         Assert.Equal(away, Assert.Single(applicants));
     }
+
+    [Fact]
+    public void Update_CapsRetainedResolvedApplications()
+    {
+        var world = World.Create();
+        var index = new EmploymentIndex();
+
+        // More resolved history than the cap allows — the leak shape: one entity
+        // per seeker per cadence, all resolved, none destroyed.
+        var over = HiringSystem.MaxResolvedApplications + 50;
+        for (var i = 0; i < over; i++)
+        {
+            world.Create(new JobApplication(Entity.Null, Entity.Null, 0f, i)
+            {
+                Status = ApplicationStatus.Rejected
+            });
+        }
+
+        var system = new HiringSystem(world, index, 0);
+        system.Update();
+
+        var count = 0;
+        world.Query(in new QueryDescription().WithAll<JobApplication>(), (ref JobApplication app) => count++);
+        Assert.Equal(HiringSystem.MaxResolvedApplications, count);
+    }
+
+    [Fact]
+    public void Update_KeepsNewestResolvedApplications()
+    {
+        var world = World.Create();
+        var index = new EmploymentIndex();
+
+        var over = HiringSystem.MaxResolvedApplications + 50;
+        for (var i = 0; i < over; i++)
+        {
+            world.Create(new JobApplication(Entity.Null, Entity.Null, 0f, i)
+            {
+                // Oldest get the smallest tick and must be the ones dropped.
+                CreatedTick = i,
+                Status = ApplicationStatus.Accepted
+            });
+        }
+
+        var system = new HiringSystem(world, index, 0);
+        system.Update();
+
+        var minRetainedTick = long.MaxValue;
+        world.Query(in new QueryDescription().WithAll<JobApplication>(),
+            (ref JobApplication app) => minRetainedTick = Math.Min(minRetainedTick, app.CreatedTick));
+
+        Assert.Equal(50, minRetainedTick);
+    }
+
+    [Fact]
+    public void Update_NeverSweepsPendingApplications()
+    {
+        var world = World.Create();
+        var index = new EmploymentIndex();
+
+        var over = HiringSystem.MaxResolvedApplications + 50;
+        for (var i = 0; i < over; i++)
+        {
+            world.Create(new JobApplication(Entity.Null, Entity.Null, 0f, i)
+            {
+                Status = ApplicationStatus.Rejected
+            });
+        }
+        for (var i = 0; i < 10; i++)
+            world.Create(new JobApplication(Entity.Null, Entity.Null, 0f, over + i));
+
+        var system = new HiringSystem(world, index, 0);
+        system.Update();
+
+        var pending = 0;
+        var total = 0;
+        world.Query(in new QueryDescription().WithAll<JobApplication>(), (ref JobApplication app) =>
+        {
+            total++;
+            if (app.Status == ApplicationStatus.Pending) pending++;
+        });
+
+        Assert.Equal(10, pending);
+        Assert.Equal(HiringSystem.MaxResolvedApplications + 10, total);
+    }
 }

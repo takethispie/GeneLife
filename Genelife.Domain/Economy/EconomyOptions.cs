@@ -58,7 +58,8 @@ public sealed class EconomyOptions
     public int LossCarryForwardYears { get; set; } = 3;
 
     public Money UniversalBasicIncome { get; set; } = Money.FromUnits(50m);
-    public int BasicIncomeIntervalTicks { get; set; } = 100;
+    // One in-game month, in clock units (resolved via SimulationClock.ParseDuration).
+    public string BasicIncomeInterval { get; set; } = "1 month";
 
     public Money MonthlyConsumptionBudget { get; set; } = Money.FromUnits(230m);
 
@@ -94,7 +95,7 @@ public sealed class EconomyOptions
 
     public decimal RecruitmentRate { get; set; } = 0.25m;
     public int SeveranceCycles { get; set; } = 2;
-    public int RepostDelayTicks { get; set; } = 300;
+    public string RepostDelay { get; set; } = "3 months";
 
     /// <summary>
     /// Recurring per-office overhead charged every pay cycle. Sized so a

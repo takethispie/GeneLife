@@ -47,7 +47,10 @@ public sealed class PlayerRelationshipTests : IDisposable
             relationships,
             relationshipService,
             social,
-            RelationshipOptions.Default);
+            RelationshipOptions.Default,
+            // Explicit short cooldown/lifetime so the few-tick literals below (invite at
+            // tick 611, expiry at 712) stay meaningful; the shipping defaults are month scale.
+            new PlayerRelationshipOptions { InvitationLifetime = "5s", DeclineCooldown = "30s" });
     }
 
     [Fact]

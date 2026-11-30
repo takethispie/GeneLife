@@ -117,10 +117,13 @@ public sealed class WorldHub : Hub
             await Groups.AddToGroupAsync(Context.ConnectionId, $"company:{life.Employment.CompanyId}");
         await Clients.Caller.SendAsync("Welcome", welcome);
 
-        var map = engine.BuildMapSnapshot();
         var snapshot = engine.GetLatestSnapshot();
         var genosNetworkId = welcome.GenosNetworkId;
-        await Clients.Caller.SendAsync("SendMapSnapshot", map);
+        // The whole-map snapshot is O(area) (~11 GB of runs at 32000²) and is
+        // disabled above the tile budget; a large world is delivered over the
+        // chunk protocol (/api/map/manifest + /api/map/chunks) instead.
+        if (engine.IsWholeMapSnapshotSupported())
+            await Clients.Caller.SendAsync("SendMapSnapshot", engine.BuildMapSnapshot());
         if (snapshot is not null)
         {
             if (viewports.TryGet(Context.ConnectionId, out var initialViewport))
@@ -284,6 +287,17 @@ public sealed class WorldHub : Hub
         if (!CheckRateLimit(SnapshotRateLimits, Context.ConnectionId, SnapshotRequestsPerSecond, out var error))
         {
             await Clients.Caller.SendAsync("SnapshotRejected", error);
+            return;
+        }
+
+        // Above the tile budget the whole-map path is not served (O(area)); tell
+        // the client to use the chunk protocol rather than send a tiles-less map.
+        if (!engine.IsWholeMapSnapshotSupported())
+        {
+            await Clients.Caller.SendAsync(
+                "SnapshotRejected",
+                $"The whole-map snapshot is not served for worlds above " +
+                $"{MapChunkProtocol.WholeMapSnapshotTileBudget} tiles; use the map chunk protocol.");
             return;
         }
 

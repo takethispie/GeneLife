@@ -71,10 +71,11 @@ public class LoadHarness
     {
         using var engine = new SimulationEngine();
 
-        // StaggerCadence is a per-engine opt-in that must be set before Initialize and is not
-        // wired to configuration anywhere in the app, so the re-measurement drives it from the
-        // environment. One env var, no rebuild between arms, and the mode is recorded in the
-        // report so an off/on pair cannot be confused after the fact.
+        // StaggerCadence selects the periodic phase spread (on by default) and must be
+        // set before Initialize. It is not wired to app configuration, so a
+        // re-measurement drives it from the environment: one env var, no rebuild
+        // between arms, and the mode is recorded in the report so an off/on pair
+        // cannot be confused after the fact.
         engine.StaggerCadence = StaggerRequested();
         engine.Initialize();
 
@@ -93,7 +94,7 @@ public class LoadHarness
         for (var i = 0; i < WarmupTicks; i++)
             engine.Tick(DeltaTime);
 
-        var metrics = new Metrics(histogramCapacity: 256, logEveryTicks: int.MaxValue);
+        var metrics = new Metrics(histogramCapacity: 256, logEvery: int.MaxValue);
 
         for (int i = 0; i < TicksToRun; i++)
         {
@@ -143,15 +144,19 @@ public class LoadHarness
 
     private static bool StaggerRequested()
     {
+        // Production default is the phase spread ON; GENELIFE_STAGGER_CADENCE=0 selects
+        // the legacy all-on-the-boundary schedule for a comparison arm.
         var value = Environment.GetEnvironmentVariable("GENELIFE_STAGGER_CADENCE");
-        return string.Equals(value, "1", StringComparison.Ordinal)
-            || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+        if (value is null)
+            return true;
+        return !(string.Equals(value, "0", StringComparison.Ordinal)
+            || string.Equals(value, "false", StringComparison.OrdinalIgnoreCase));
     }
 
     private static void WriteReport(string name, HarnessReport report)
     {
-        if (report.Config.StaggerCadence)
-            name += "_stagger";
+        if (!report.Config.StaggerCadence)
+            name += "_legacy";
 
         var json = JsonSerializer.Serialize(report, new JsonSerializerOptions
         {

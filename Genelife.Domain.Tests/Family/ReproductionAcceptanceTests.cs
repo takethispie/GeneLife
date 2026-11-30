@@ -13,6 +13,7 @@ public class ReproductionAcceptanceTests
     public void SeededWorldProducesBirthsWithCompleteChildrenAndNoInvariantFailures()
     {
         using var engine = new SimulationEngine();
+        engine.ClockOptions = TestClock.Fast();
         engine.Initialize(
             relationshipOptions: new RelationshipOptions { SeedPartnershipShare = 0.7m },
             reproductionOptions: new ReproductionOptions
@@ -54,6 +55,7 @@ public class ReproductionAcceptanceTests
     public void ChildCostsAndBirthsKeepMoneySupplyStable()
     {
         using var engine = new SimulationEngine();
+        engine.ClockOptions = TestClock.Fast();
         engine.Initialize(
             reproductionOptions: new ReproductionOptions
             {

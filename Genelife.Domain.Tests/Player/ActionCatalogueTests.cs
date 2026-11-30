@@ -376,7 +376,7 @@ public sealed class ActionCatalogueTests
         public readonly PlayerRegistry Players = new();
         public readonly RelationshipIndex Relationships = new();
         public readonly SocialGraphService SocialGraph = new();
-        public readonly VenueOptions VenueOptions = new() { ActivityCooldownTicks = 5, RecentActivityTicks = 100 };
+        public readonly VenueOptions VenueOptions = new() { ActivityCooldown = "250ms", RecentActivity = "5s" };
         public readonly RelationshipService RelationshipService;
         public readonly PregnancyIndex Pregnancies = new();
         public readonly PregnancyService PregnancyService;

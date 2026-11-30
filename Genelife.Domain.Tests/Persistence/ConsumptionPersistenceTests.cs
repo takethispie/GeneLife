@@ -12,6 +12,7 @@ public class ConsumptionPersistenceTests
     public void NetworksLinksMetersAndStockRoundTripExactly()
     {
         using var engine = new SimulationEngine();
+        engine.ClockOptions = TestClock.Fast();
         engine.Initialize(new EconomyOptions(), new HousingOptions());
         engine.ExecuteWithWorld(world =>
         {
@@ -31,7 +32,7 @@ public class ConsumptionPersistenceTests
             engine.Tick(1f / 20f);
 
         var first = engine.CaptureState(engine.NetworkIds);
-        Assert.Equal(17, first.SchemaVersion);
+        Assert.Equal(18, first.SchemaVersion);
         Assert.Equal(2, first.UtilityNetworks.Count);
         Assert.NotEmpty(first.ServiceLinks);
         Assert.NotEmpty(first.HouseholdMeters);

@@ -133,8 +133,10 @@ reproducible and auditable.
   from the world seed (`seed * 397 ^ StableHash(streamName)`, FNV-1a). `Random.Shared` is banned.
   Entity-keyed seeds are derived from stable hashes so genetics does not depend on iteration order.
 - **Time** — `SimulationClock` is the single source of month/pay-cycle/year boundaries
-  (`TicksPerMonth = 100`, `TicksPerPayCycle = 300`, `TicksPerYear = 1200`). Systems read the clock from
-  `SimulationContext`; wall-clock time is never a simulation input.
+  (`TicksPerMonth = 288,000`, `TicksPerPayCycle = 864,000`, `TicksPerYear = 3,456,000`; bound from the
+  `Simulation:Clock` config section). At the loop's fixed 20 ticks/s one in-game day is 8 real minutes,
+  so a month is 4 h and a year 48 h. Systems read the clock from `SimulationContext`; wall-clock time is
+  never a simulation input.
 - **Ordering** — stable iteration order (by `NetworkId`), never dictionary order.
 - **Mutation discipline** — *collect → decide → apply*: no entity mutation inside a query callback;
   indices are rebuilt on restore rather than serialised.
@@ -272,7 +274,7 @@ The sim has no "plan" entity and must not grow a predictive one. The ribbon draw
 
 - **Committed** — the genos' current action, `TimeRemaining`, and target; all already in `GenosStatus`.
 - **Scheduled** — the recurring windows the systems will actually read (venue/office/school/civic open
-  ticks; `VenueOptions.TicksPerDay = 24`; `TicksPerPayCycle = 300`), exposed as a read model so the
+  ticks; `SimulationClock.TicksPerDay = 9,600`; `TicksPerPayCycle = 864,000`), exposed as a read model so the
   client draws the same grid the simulation executes.
 - **Recorded** — a bounded history of action intervals for the current day.
 

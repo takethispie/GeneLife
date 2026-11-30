@@ -72,25 +72,53 @@ public sealed record ModerationQueue(
 
 public sealed class ModerationOptions
 {
-    public long DefaultMuteTicks { get; set; } = 300;
-    public long DefaultSuspendChatTicks { get; set; } = 300;
-    public long ReportRetentionTicks { get; set; } = 1200;
-    public long ActionRetentionTicks { get; set; } = 2400;
-    public long ReportWindowTicks { get; set; } = 1200;
+    // Durations in clock units (see SimulationClock.ParseDuration); resolved
+    // against the clock by ModerationDurations.Resolve.
+    public string DefaultMute { get; set; } = "3 months";
+    public string DefaultSuspendChat { get; set; } = "3 months";
+    public string ReportRetention { get; set; } = "1 year";
+    public string ActionRetention { get; set; } = "2 years";
+    public string ReportWindow { get; set; } = "1 year";
     public int RepeatOffenderThreshold { get; set; } = 3;
     public int QueueTake { get; set; } = 100;
     public int RetentionSweepMinutes { get; set; } = 60;
 
     public void Validate()
     {
-        if (DefaultMuteTicks < 1 || DefaultSuspendChatTicks < 1)
-            throw new InvalidOperationException("Moderation default durations must be positive.");
-        if (ReportRetentionTicks < 1 || ActionRetentionTicks < ReportRetentionTicks)
-            throw new InvalidOperationException("Moderation action retention must cover report retention.");
-        if (ReportWindowTicks < 1 || RepeatOffenderThreshold < 2)
-            throw new InvalidOperationException("Moderation report window and threshold are invalid.");
+        if (RepeatOffenderThreshold < 2)
+            throw new InvalidOperationException("Moderation report threshold is invalid.");
         if (QueueTake < 1 || RetentionSweepMinutes < 1)
             throw new InvalidOperationException("Moderation queue and retention settings are invalid.");
+    }
+}
+
+/// <summary>The moderation durations resolved to ticks against a clock.</summary>
+public readonly record struct ModerationDurations(
+    long DefaultMute,
+    long DefaultSuspendChat,
+    long ReportRetention,
+    long ActionRetention,
+    long ReportWindow)
+{
+    public static ModerationDurations Resolve(ModerationOptions options, SimulationClock clock)
+    {
+        options.Validate();
+
+        var durations = new ModerationDurations(
+            clock.ParseDuration(options.DefaultMute),
+            clock.ParseDuration(options.DefaultSuspendChat),
+            clock.ParseDuration(options.ReportRetention),
+            clock.ParseDuration(options.ActionRetention),
+            clock.ParseDuration(options.ReportWindow));
+
+        if (durations.DefaultMute < 1 || durations.DefaultSuspendChat < 1)
+            throw new InvalidOperationException("Moderation default durations must be positive.");
+        if (durations.ReportRetention < 1 || durations.ActionRetention < durations.ReportRetention)
+            throw new InvalidOperationException("Moderation action retention must cover report retention.");
+        if (durations.ReportWindow < 1)
+            throw new InvalidOperationException("Moderation report window is invalid.");
+
+        return durations;
     }
 }
 

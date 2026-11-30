@@ -15,7 +15,7 @@ public sealed class Metrics
 
     private readonly object sync = new();
     private readonly int histogramCapacity;
-    private readonly int logEveryTicks;
+    private readonly int logEvery;
     private readonly Action<string> logSink;
     private readonly Func<long> timestampProvider;
     private readonly double[] tickDurationsMs;
@@ -33,6 +33,7 @@ public sealed class Metrics
 
     private long windowTickCount;
     private long windowAllocatedBytes;
+    private double windowMaxTickMs;
     private long windowStartTimestamp;
     private bool windowStarted;
     private int windowGen0Start;
@@ -44,17 +45,17 @@ public sealed class Metrics
 
     public Metrics(
         int histogramCapacity = 1024,
-        int logEveryTicks = 250,
+        int logEvery = 250,
         Action<string>? logSink = null,
         Func<long>? timestampProvider = null)
     {
         if (histogramCapacity <= 0)
             throw new ArgumentOutOfRangeException(nameof(histogramCapacity));
-        if (logEveryTicks <= 0)
-            throw new ArgumentOutOfRangeException(nameof(logEveryTicks));
+        if (logEvery <= 0)
+            throw new ArgumentOutOfRangeException(nameof(logEvery));
 
         this.histogramCapacity = histogramCapacity;
-        this.logEveryTicks = logEveryTicks;
+        this.logEvery = logEvery;
         this.logSink = logSink ?? Console.WriteLine;
         this.timestampProvider = timestampProvider ?? Stopwatch.GetTimestamp;
         tickDurationsMs = new double[histogramCapacity];
@@ -104,6 +105,8 @@ public sealed class Metrics
             totalTickMs += durationMilliseconds;
             lastTickMs = durationMilliseconds;
             AddTickDuration(durationMilliseconds);
+            if (durationMilliseconds > windowMaxTickMs)
+                windowMaxTickMs = durationMilliseconds;
 
             totalAllocatedBytes += allocatedBytes;
             lastAllocatedBytes = allocatedBytes;
@@ -130,7 +133,7 @@ public sealed class Metrics
 
             entityCount = entities;
 
-            if (windowTickCount >= logEveryTicks)
+            if (windowTickCount >= logEvery)
             {
                 lineToLog = FormatLine(SnapshotLocked());
                 ResetWindow(now);
@@ -205,6 +208,7 @@ public sealed class Metrics
             P50TickMilliseconds: PercentileLocked(0.50),
             P95TickMilliseconds: PercentileLocked(0.95),
             P99TickMilliseconds: PercentileLocked(0.99),
+            MaxTickMilliseconds: windowMaxTickMs,
             TotalAllocatedBytes: totalAllocatedBytes,
             WindowAllocatedBytes: windowAllocatedBytes,
             LastTickAllocatedBytes: lastAllocatedBytes,
@@ -247,6 +251,7 @@ public sealed class Metrics
     {
         windowTickCount = 0;
         windowAllocatedBytes = 0;
+        windowMaxTickMs = 0;
         windowEntitiesCreated = 0;
         windowEntitiesDestroyed = 0;
         windowStartTimestamp = now;
@@ -268,6 +273,7 @@ public sealed class Metrics
             $"rate={snapshot.TickRatePerSecond:F1}/s " +
             $"tick_ms p50={snapshot.P50TickMilliseconds:F2} p95={snapshot.P95TickMilliseconds:F2} " +
             $"p99={snapshot.P99TickMilliseconds:F2} avg={snapshot.AverageTickMilliseconds:F2} " +
+            $"max={snapshot.MaxTickMilliseconds:F2} " +
             $"alloc_per_tick={snapshot.AllocatedBytesPerTick:F0}B " +
             $"gc0={snapshot.Gen0Collections} gc1={snapshot.Gen1Collections} gc2={snapshot.Gen2Collections} " +
             $"gc_per_min={snapshot.Gen0CollectionsPerMinute:F0}/{snapshot.Gen1CollectionsPerMinute:F0}/{snapshot.Gen2CollectionsPerMinute:F0} " +
@@ -325,6 +331,7 @@ public sealed record MetricsSnapshot(
     double P50TickMilliseconds,
     double P95TickMilliseconds,
     double P99TickMilliseconds,
+    double MaxTickMilliseconds,
     long TotalAllocatedBytes,
     long WindowAllocatedBytes,
     long LastTickAllocatedBytes,

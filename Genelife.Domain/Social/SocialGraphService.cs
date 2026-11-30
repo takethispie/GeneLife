@@ -8,7 +8,7 @@ namespace Genelife.Social;
 public sealed class SocialGraphService : IChatSocialPolicy
 {
     private readonly object gate = new();
-    private readonly SocialGraphOptions options;
+    private readonly SocialGraphDurations durations;
     private readonly ISocialAuditStore? auditStore;
     private readonly List<SocialEdge> edges = new();
     private readonly Dictionary<Guid, SocialRequest> requests = new();
@@ -19,10 +19,10 @@ public sealed class SocialGraphService : IChatSocialPolicy
 
     public SocialGraphService(
         SocialGraphOptions? options = null,
-        ISocialAuditStore? auditStore = null)
+        ISocialAuditStore? auditStore = null,
+        SimulationClock? clock = null)
     {
-        this.options = options ?? new SocialGraphOptions();
-        this.options.Validate();
+        durations = SocialGraphDurations.Resolve(options ?? new SocialGraphOptions(), clock ?? SimulationClock.Default);
         this.auditStore = auditStore;
     }
 
@@ -165,7 +165,7 @@ public sealed class SocialGraphService : IChatSocialPolicy
                 Kind = SocialRequestKind.Friend,
                 Status = SocialRequestStatus.Pending,
                 CreatedTick = tick,
-                ExpiresTick = tick + options.FriendRequestLifetimeTicks
+                ExpiresTick = tick + durations.FriendRequestLifetime
             };
             requests[created.Id] = created;
             return new SocialRequestResult(true, null, created);
@@ -193,7 +193,7 @@ public sealed class SocialGraphService : IChatSocialPolicy
                 var declined = request with { Status = SocialRequestStatus.Declined };
                 requests[requestId] = declined;
                 declineCooldowns[(request.FromPlayerId, request.ToPlayerId)] =
-                    tick + options.FriendDeclineCooldownTicks;
+                    tick + durations.FriendDeclineCooldown;
                 return new SocialRequestResult(true, null, declined);
             }
 
@@ -258,7 +258,7 @@ public sealed class SocialGraphService : IChatSocialPolicy
                 && Same(report.TargetPlayerId, targetPlayerId)
                 && report.Reason == reason
                 && report.MessageId == messageId
-                && tick - report.CreatedTick <= options.ReportDedupeWindowTicks);
+                && tick - report.CreatedTick <= durations.ReportDedupeWindow);
             if (existing is not null)
                 return new SocialReportResult(true, null, null, existing);
 

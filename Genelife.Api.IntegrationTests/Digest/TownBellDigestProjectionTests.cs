@@ -11,8 +11,8 @@ namespace Genelife.UnitTests.Digest;
 [Trait("Category", "Unit")]
 public sealed class TownBellDigestProjectionTests
 {
-    private static TownBellDigestService NewService(int windowTicks = 100, int capacity = 100_000) =>
-        new(new DigestOptions { WindowTicks = windowTicks, BufferCapacity = capacity });
+    private static TownBellDigestService NewService(string window = "5s", int capacity = 100_000) =>
+        new(new DigestOptions { Window = window, BufferCapacity = capacity });
 
     private static PlayerDigestScope Scope(params string[] refs) =>
         new("player-1", 1, refs);
@@ -63,7 +63,7 @@ public sealed class TownBellDigestProjectionTests
     [Fact]
     public void Digest_groups_by_event_kind_and_subject_within_the_window()
     {
-        var service = NewService(windowTicks: 100);
+        var service = NewService(window: "5s");
 
         service.Record(new DigestEvent("GenosActionCompleted", "genos", 1, 150));
         service.Record(new DigestEvent("GenosActionCompleted", "genos", 1, 170));
@@ -95,7 +95,7 @@ public sealed class TownBellDigestProjectionTests
     [Fact]
     public void Digest_excludes_events_for_entities_outside_the_players_scope()
     {
-        var service = NewService(windowTicks: 100);
+        var service = NewService(window: "5s");
         service.Record(new DigestEvent("GenosActionCompleted", "genos", 1, 150));
         service.Record(new DigestEvent("GenosActionCompleted", "genos", 77, 150)); // not connected
 
@@ -108,7 +108,7 @@ public sealed class TownBellDigestProjectionTests
     [Fact]
     public void Digest_buffer_is_bounded_and_drops_the_oldest_events_first()
     {
-        var service = NewService(windowTicks: 1000, capacity: 3);
+        var service = NewService(window: "50s", capacity: 3);
         service.Record(new DigestEvent("A", "genos", 1, 10));
         service.Record(new DigestEvent("B", "genos", 1, 11));
         service.Record(new DigestEvent("C", "genos", 1, 12));

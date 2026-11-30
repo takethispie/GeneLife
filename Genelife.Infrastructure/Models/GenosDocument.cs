@@ -34,6 +34,14 @@ public class GenosDocument
     public long HousingUnitNetworkId { get; set; }
     public string Tenure { get; set; } = string.Empty;
     public string HousingTier { get; set; } = string.Empty;
+    public long HousingBuildingNetworkId { get; set; }
+    public long WorkplaceBuildingNetworkId { get; set; }
+    public string? JobPosition { get; set; }
+    public string? HousingUnitNumber { get; set; }
+    public float X { get; set; }
+    public float Y { get; set; }
+    public int TileX { get; set; }
+    public int TileY { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 
@@ -51,8 +59,16 @@ public class GenosDocument
             Bladder = MathF.Round(Bladder, 1),
             CurrentAction = CurrentAction,
             TimeRemaining = MathF.Round(ActionTimeRemaining, 2),
+            X = X,
+            Y = Y,
+            TileX = TileX,
+            TileY = TileY,
             HouseholdNetworkId = HouseholdNetworkId == 0 ? null : (ulong)HouseholdNetworkId,
             HousingUnitNetworkId = HousingUnitNetworkId == 0 ? null : (ulong)HousingUnitNetworkId,
+            HousingBuildingNetworkId = HousingBuildingNetworkId == 0 ? null : (ulong)HousingBuildingNetworkId,
+            WorkplaceBuildingNetworkId = WorkplaceBuildingNetworkId == 0 ? null : (ulong)WorkplaceBuildingNetworkId,
+            JobPosition = JobPosition,
+            HousingUnitNumber = HousingUnitNumber,
             Tenure = Tenure,
             HousingTier = HousingTier,
             Homeless = HousingUnitNetworkId == 0,

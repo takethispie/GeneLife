@@ -52,6 +52,23 @@ public sealed class AuthorizationTests : IClassFixture<TestApplicationFactory>
             $"Could not start simulation: {(int)response.StatusCode}");
     }
 
+    private static async Task<JsonElement> WaitForCommandResultAsync(HttpClient client, Guid commandId)
+    {
+        for (var attempt = 0; attempt < 200; attempt++)
+        {
+            var response = await client.GetAsync($"/api/commands/{commandId}", CancellationToken);
+            if (response.StatusCode == HttpStatusCode.OK)
+            {
+                using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(CancellationToken));
+                return document.RootElement.Clone();
+            }
+
+            await Task.Delay(25, CancellationToken);
+        }
+
+        throw new TimeoutException($"Command {commandId} was not applied in time.");
+    }
+
     [Theory]
     [InlineData("/api/companies")]
     [InlineData("/api/companies/1")]
@@ -156,7 +173,7 @@ public sealed class AuthorizationTests : IClassFixture<TestApplicationFactory>
             new { name = "Alice", age = 30 },
             CancellationToken);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
     }
 
     [Fact]
@@ -166,10 +183,12 @@ public sealed class AuthorizationTests : IClassFixture<TestApplicationFactory>
         await EnsureSimulationRunning(client);
 
         var create = await client.PostAsJsonAsync("/api/companies", new { name = "Acme" }, CancellationToken);
-        Assert.True(create.IsSuccessStatusCode, $"Create returned {(int)create.StatusCode}");
+        Assert.Equal(HttpStatusCode.Accepted, create.StatusCode);
 
         using var document = JsonDocument.Parse(await create.Content.ReadAsStringAsync(CancellationToken));
-        var networkId = document.RootElement.GetProperty("networkId").GetUInt64();
+        var commandId = document.RootElement.GetProperty("commandId").GetGuid();
+        var result = await WaitForCommandResultAsync(client, commandId);
+        var networkId = result.GetProperty("payload").GetUInt64();
 
         var delete = await client.DeleteAsync($"/api/companies/{networkId}", CancellationToken);
         Assert.True(delete.IsSuccessStatusCode, $"Delete returned {(int)delete.StatusCode}");

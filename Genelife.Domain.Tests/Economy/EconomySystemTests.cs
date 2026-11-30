@@ -282,7 +282,7 @@ public class EconomySystemTests
             registry.Update(new SimulationContext(tick, 1f / 20f, economy.Clock));
 
         var expectedUbi = economy.Options.UniversalBasicIncome
-            * (10 * (int)(ticks / economy.Options.BasicIncomeIntervalTicks));
+            * (10 * (int)(ticks / (int)economy.Clock.ParseDuration(economy.Options.BasicIncomeInterval)));
         Assert.Equal(before + expectedUbi, economy.TotalMoneySupply());
     }
 }

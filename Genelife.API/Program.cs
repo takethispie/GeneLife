@@ -45,7 +45,34 @@ builder.Services.AddCors(options =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-builder.Services.AddSingleton<SimulationEngine>();
+builder.Services.Configure<Genelife.SimulationClockOptions>(
+    builder.Configuration.GetSection("Simulation:Clock"));
+builder.Services.AddSingleton(provider =>
+    new Genelife.SimulationClock(
+        provider.GetRequiredService<IOptions<Genelife.SimulationClockOptions>>().Value));
+
+// Legacy guard: durations are expressed in clock units now ("1 month", "250ms",
+// "07:00"). An old "...Ticks" key would be silently ignored by the binder and the
+// default would apply, so fail loudly instead. The Simulation:Clock section is the
+// clock definition and keeps its TicksPer* keys.
+foreach (var sectionName in new[] { "SocialGraph", "Venue", "Moderation", "Digest" })
+{
+    var legacyKeys = builder.Configuration.GetSection(sectionName).GetChildren()
+        .Where(child => child.Key.EndsWith("Ticks", StringComparison.Ordinal))
+        .Select(child => $"{sectionName}:{child.Key}")
+        .ToArray();
+
+    if (legacyKeys.Length > 0)
+        throw new InvalidOperationException(
+            $"Legacy tick-denominated config key(s): {string.Join(", ", legacyKeys)}. " +
+            "Durations are expressed in clock units now (e.g. \"1 month\", \"250ms\", \"07:00\"); rename the key(s).");
+}
+builder.Services.AddSingleton<SimulationEngine>(provider =>
+{
+    var engine = ActivatorUtilities.CreateInstance<SimulationEngine>(provider);
+    engine.ClockOptions = provider.GetRequiredService<IOptions<Genelife.SimulationClockOptions>>().Value;
+    return engine;
+});
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<RequestRateLimiter>();
 builder.Services.Configure<SnapshotStoreOptions>(builder.Configuration.GetSection(SnapshotStoreOptions.SectionName));
@@ -98,6 +125,9 @@ builder.Services.AddSingleton<Genelife.Api.Snapshots.ViewportRegistry>();
 builder.Services.AddSingleton<WorldRestoreService>();
 builder.Services.AddSingleton<WorldSaveService>();
 builder.Services.AddSingleton<IWorldPersistence>(provider => provider.GetRequiredService<WorldSaveService>());
+// Serialises the whole-map save and the simulation event writer so their
+// concurrent upserts of mt_doc_genosdocument cannot deadlock (40P01).
+builder.Services.AddSingleton<Genelife.Api.Persistence.IDocumentWriteCoordinator, Genelife.Api.Persistence.DocumentWriteCoordinator>();
 builder.Services.AddSingleton<IReadModelStore, MartenReadModelStore>();
 builder.Services.AddSingleton<IEventConsumerProbe, MartenEventConsumerProbe>();
 builder.Services.AddSingleton<Genelife.Api.Handlers.Push.GenosStatePushHandler>();
@@ -297,6 +327,28 @@ app.MapWolverineEndpoints();
 app.MapHub<WorldHub>("/hubs/world");
 
 app.MapDefaultEndpoints();
+
+// Apply the Marten schema (documents, event store, inline projections) eagerly,
+// off the tick path. Left lazy, the first write from the simulation writer takes
+// Weasel's schema-migration lock (Weasel.Core.Migrations.TimedLock, 5s timeout)
+// on a writer thread; applying here means every runtime storage check finds the
+// schema already in place. Best-effort: if the store is unreachable the app still
+// starts and the loop keeps ticking, dropping writes with a warning.
+{
+    var martenStore = (Marten.IDocumentStore?)app.Services.GetService(typeof(Marten.IDocumentStore));
+    if (martenStore is not null)
+    {
+        try
+        {
+            await martenStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+            app.Logger.LogInformation("Marten schema applied eagerly at startup");
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogWarning(ex, "Eager Marten schema application failed; a runtime write may trigger a lazy schema check");
+        }
+    }
+}
 
 app.Run();
 

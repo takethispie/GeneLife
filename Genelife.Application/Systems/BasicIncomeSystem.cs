@@ -24,7 +24,7 @@ public class BasicIncomeSystem : ISimulationSystem
     {
         this.world = world;
         this.economy = economy;
-        this.interval = interval ?? economy.Options.BasicIncomeIntervalTicks;
+        this.interval = interval ?? (int)economy.Clock.ParseDuration(economy.Options.BasicIncomeInterval);
         genosQuery = new QueryDescription().WithAll<GenName>().WithNone<Components.Gen.Dead>();
     }
 

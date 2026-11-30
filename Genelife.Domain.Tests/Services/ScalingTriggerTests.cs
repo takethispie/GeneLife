@@ -18,6 +18,7 @@ public class ScalingTriggerTests
             P50TickMilliseconds: p95,
             P95TickMilliseconds: p95,
             P99TickMilliseconds: p95,
+            MaxTickMilliseconds: p95,
             TotalAllocatedBytes: 0,
             WindowAllocatedBytes: 0,
             LastTickAllocatedBytes: 0,

@@ -43,6 +43,87 @@ public static class MapChunkProtocol
     /// </summary>
     public const int TileEncodingVersion = 1;
 
+    /// <summary>
+    /// Version of the coarse overview raster carried by <c>GET /api/map/overview</c>.
+    /// Bump it when the per-cell MEANING changes — v2 publishes a quantised built
+    /// (road-or-water) density class per cell instead of the single majority terrain
+    /// of a 64×64-tile chunk, which is degenerate at the generator's densities (roads
+    /// are ~3.5% of tiles and water ~2%, so neither can ever be a chunk's majority).
+    /// A client that does not recognise the value refuses the raster cleanly instead
+    /// of mis-colouring it. Independent of <see cref="TileEncodingVersion"/>: the chunk
+    /// payload is unchanged by this, so a client's chunk cache is not purged.
+    /// </summary>
+    public const int OverviewEncodingVersion = 2;
+
+    /// <summary>
+    /// Rendered size of one tile, in <b>pixels per tile</b>, at or above which a client
+    /// draws the 1:1 <b>tile</b> tier; below it the tile tier gives way to the next-coarser
+    /// tier (the <b>block</b> tier when a client implements one, otherwise the whole-world
+    /// <b>cartogram</b> — see <see cref="BlocksToCartogramPixelsPerTile"/>).
+    ///
+    /// <para>
+    /// This is the shared zoom-tier RULE that both clients (browser and Godot) read from
+    /// the world manifest, so what a user sees at a given zoom has exactly one home and the
+    /// two clients cannot drift. The rule rides the manifest because the manifest is already
+    /// fetched at boot; the <b>asset</b> (the cartogram) stays client-side and deterministic
+    /// — CityGen is deterministic and client-side, so nothing is streamed
+    /// (docs/api/map-protocol.md).
+    /// </para>
+    /// <para>
+    /// <b>Unit:</b> rendered pixels per world tile at the current camera zoom — the browser's
+    /// <c>pixelsPerTile</c> (camera zoom × tile size) and the Godot client's
+    /// <c>TilePx × zoom</c>. <b>Default 6</b> is the value the browser client already used
+    /// (a tile below 6 px is sub-legible). A client MUST treat a manifest value as
+    /// authoritative and fall back to this default only when the server omits it.
+    /// </para>
+    /// </summary>
+    public const double TilesToBlocksPixelsPerTile = 6;
+
+    /// <summary>
+    /// Rendered size of one tile, in <b>pixels per tile</b>, below which the <b>block</b>
+    /// tier gives way to the whole-world <b>cartogram</b> (the coarse overview tier).
+    ///
+    /// <para>
+    /// Reserved for the block tier (the coarse-tileset pyramid): neither client implements
+    /// a block tier today, so this currently carries the same effective value as
+    /// <see cref="TilesToBlocksPixelsPerTile"/> — a client with no block tier transitions
+    /// tiles → cartogram at one boundary, which is exactly the browser's behaviour today.
+    /// When a block tier lands only this value moves; the tiers above and below are
+    /// unchanged. Unit and fallback semantics are as for
+    /// <see cref="TilesToBlocksPixelsPerTile"/>.
+    /// </para>
+    /// </summary>
+    public const double BlocksToCartogramPixelsPerTile = 6;
+
+    /// <summary>
+    /// Tile count above which the whole-map snapshot path (<c>MapSnapshot</c>,
+    /// <c>GET /api/map/snapshot</c>, the <c>SendMapSnapshot</c> broadcast) is
+    /// disabled.
+    ///
+    /// <para>
+    /// The whole-map path is <c>O(area)</c>: it run-length encodes every row of
+    /// the entire world into one payload. At 32000×32000 (1.024e9 tiles) that is
+    /// ~11 GB of runs — a single cold build measured <b>128,975 ms and 4.69 GB</b>
+    /// on the dev server, and the cached snapshot is what put the API heap in the
+    /// tens of GB. It is retained only for the scale it was built for: the former
+    /// 512-per-side world cap (<c>512² = 262,144</c> tiles), which covers the 256
+    /// default, the fixtures and the legacy client. Above the budget the world is
+    /// served exclusively by the chunk protocol
+    /// (<c>/api/map/manifest</c> + <c>/api/map/chunks</c> + <c>/api/map/overview</c>),
+    /// which the client already uses (docs/research/world-scale-migration-32000.md §4.2).
+    /// </para>
+    /// </summary>
+    public const long WholeMapSnapshotTileBudget = 512L * 512L;
+
+    /// <summary>
+    /// True when the whole-map snapshot path may be materialised for a
+    /// <paramref name="width"/> × <paramref name="height"/> world. An empty world
+    /// (either side non-positive) has no tiles to materialise, so it is trivially
+    /// supported.
+    /// </summary>
+    public static bool WholeMapSnapshotSupported(int width, int height) =>
+        width <= 0 || height <= 0 || (long)width * height <= WholeMapSnapshotTileBudget;
+
     /// <summary>Chunks needed to cover a world <paramref name="extent"/> tiles wide.</summary>
     public static int ChunksPerSide(int extent) =>
         extent <= 0 ? 0 : (extent + ChunkSize - 1) / ChunkSize;

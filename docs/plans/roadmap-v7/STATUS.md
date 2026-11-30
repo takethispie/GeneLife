@@ -15,7 +15,8 @@ Track 1 is **not** "build the gate". The bands are already asserted:
 - `AssertBalanceBands` — rent burden (<= 0.40), Gini (<= 0.70) and wage share of firm revenue (<= 1.00), at **every** scale.
 - `AssertTargetBands` — unemployment, homelessness, pension funding and vacancy, at the reference scale of 200.
 - `BalanceScenarioTests` also asserts conservation: sink delta 0, conservation gap 0, money supply growth <= 0.10, at every scale.
-- Gabrielo's band guardrails were recently moved from `[Skip]` to a hard assert (board update), so the fast and performance tiers now fail rather than skip.
+- Gabrielo's band guardrails were recently moved from `[Skip]` to a hard assert (board update), so the fast and performance tiers now fail rather than skip. **Note the performance tier is not
+invoked by CI** — a hard assert there still cannot gate a merge; only the four required checks do.
 
 What is actually open is narrower, and it is where track 1's work is:
 
@@ -25,7 +26,17 @@ What is actually open is narrower, and it is where track 1's work is:
 
 ## Performance gate policy (decided)
 
-Tick **p95 is the accepted performance gate**. **p99 is harness diagnostic and deliberately unbudgeted**: the measured tail sits an order of magnitude above p95 and varies far more between runs than p95 does, so a p99 threshold would fail spuriously rather than report a regression. A tail is a spike to investigate, not a threshold to track. The reason is recorded in `PerformanceThresholds` itself so it travels with the definition rather than living in a decision thread.
+Tick **p95 is the accepted performance gate**. **p99 is harness diagnostic and deliberately unbudgeted**: the measured tail sits an order of magnitude above p95 and varies far more between runs than p95 does, so a p99 threshold would fail spuriously rather than report a regression.
+
+> **AMENDMENT (2026-11-29, tech-leader).** "A tail is a spike to investigate, not a threshold to
+> track" needs one exception, and the 32000 extent supplied it. The dropped-tick events there were
+> caused by **single enormous ticks** — a **79,047 ms** tick while the overview raster was built, and
+> 395 ms overruns — which **both p95 and p99 hid**: p95 because they were rare, p99 because the
+> population was tiny. What caught them was the **maximum tick** and the **dropped-tick counter**.
+> So: p95 remains the pass/fail gate, but **report the maximum tick and the dropped-tick count beside
+> it**, and treat a drop as a first-class signal rather than a spike to dismiss. PR #145 added the
+> windowed `max=` to the metrics output for exactly this reason. The allocation point below is
+> unchanged and was borne out — allocation, not p95, was the binding constraint at scale. The reason is recorded in `PerformanceThresholds` itself so it travels with the definition rather than living in a decision thread.
 
 This matters to V7 because the harness numbers people quote are p95 and allocation, and the binding constraint is **allocation, not p95**: at every tier per-tick allocation sits near its budget while p95 sits far under its own, and the top allocators are the economy systems this roadmap will be touching (`BasicIncome`, `ConsumerSpending`, `UtilityConsumption`). "V7 is not perf" is true about p95 and dropped ticks, and should not be read as "there is room".
 

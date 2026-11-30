@@ -102,6 +102,13 @@ public sealed record ImmigrantArrived(ulong GenosNetworkId, int Age, long Starti
 
 public sealed record ImmigrationPaused(string Reason, long Tick);
 
+/// <summary>
+/// Emitted when the continuity backstop lifts an unemployment pause — the town
+/// fell below its continuity floor, so arrivals resume even though the labour
+/// market is still tight. Observable so the override is never silent.
+/// </summary>
+public sealed record ImmigrationResumed(string Reason, int Population, int Floor, long Tick);
+
 public sealed record ArrivalCancelled(string Name, int Age, long Tick);
 
 public sealed record PopulationGenerated(int Total, int Education, int Work, int Retirement, int Elderly, int Schools, long Tick);

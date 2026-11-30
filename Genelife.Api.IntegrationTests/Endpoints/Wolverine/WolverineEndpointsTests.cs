@@ -53,8 +53,28 @@ public sealed class WolverineEndpointsTests : IClassFixture<TestApplicationFacto
             $"Could not start simulation: {(int)response.StatusCode}");
     }
 
+    private static Guid ReadCommandId(JsonDocument document) =>
+        document.RootElement.GetProperty("commandId").GetGuid();
+
+    private static async Task<JsonElement> WaitForCommandResultAsync(HttpClient client, Guid commandId)
+    {
+        for (var attempt = 0; attempt < 200; attempt++)
+        {
+            var response = await client.GetAsync($"/api/commands/{commandId}", CancellationToken);
+            if (response.StatusCode == HttpStatusCode.OK)
+            {
+                using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(CancellationToken));
+                return document.RootElement.Clone();
+            }
+
+            await Task.Delay(25, CancellationToken);
+        }
+
+        throw new TimeoutException($"Command {commandId} was not applied in time.");
+    }
+
     [Fact]
-    public async Task Wolverine_post_genoses_returns_202_with_networkId()
+    public async Task Wolverine_post_genoses_returns_202_with_command_id()
     {
         var client = CreateClient(AdminToken());
         await EnsureSimulationRunning(client);
@@ -65,7 +85,12 @@ public sealed class WolverineEndpointsTests : IClassFixture<TestApplicationFacto
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
 
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(CancellationToken));
-        var networkId = document.RootElement.GetProperty("networkId").GetUInt64();
+        var commandId = ReadCommandId(document);
+        Assert.Equal($"/api/commands/{commandId}", response.Headers.Location?.ToString());
+
+        var result = await WaitForCommandResultAsync(client, commandId);
+        Assert.True(result.GetProperty("accepted").GetBoolean());
+        var networkId = result.GetProperty("payload").GetUInt64();
         Assert.NotEqual(0UL, networkId);
     }
 
@@ -115,7 +140,7 @@ public sealed class WolverineEndpointsTests : IClassFixture<TestApplicationFacto
     }
 
     [Fact]
-    public async Task Wolverine_post_companies_returns_202()
+    public async Task Wolverine_post_companies_returns_202_with_command_id()
     {
         var client = CreateClient(AdminToken());
         await EnsureSimulationRunning(client);
@@ -126,7 +151,70 @@ public sealed class WolverineEndpointsTests : IClassFixture<TestApplicationFacto
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
 
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(CancellationToken));
-        Assert.True(document.RootElement.TryGetProperty("networkId", out _));
+        var commandId = ReadCommandId(document);
+        Assert.Equal($"/api/commands/{commandId}", response.Headers.Location?.ToString());
+
+        var result = await WaitForCommandResultAsync(client, commandId);
+        Assert.True(result.GetProperty("accepted").GetBoolean());
+        Assert.NotEqual(0UL, result.GetProperty("payload").GetUInt64());
+    }
+
+    [Fact]
+    public async Task Wolverine_simulation_genoses_returns_202_with_command_id()
+    {
+        var client = CreateClient(AdminToken());
+        await EnsureSimulationRunning(client);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/simulation/genoses",
+            new { name = "SimulationShapeGenos", age = 27 },
+            CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(CancellationToken));
+        var commandId = ReadCommandId(document);
+        Assert.Equal($"/api/commands/{commandId}", response.Headers.Location?.ToString());
+
+        var result = await WaitForCommandResultAsync(client, commandId);
+        Assert.True(result.GetProperty("accepted").GetBoolean());
+        Assert.NotEqual(0UL, result.GetProperty("payload").GetUInt64());
+    }
+
+    [Fact]
+    public async Task Migrated_genos_action_and_delete_return_202_with_command_id()
+    {
+        var client = CreateClient(AdminToken());
+        await EnsureSimulationRunning(client);
+
+        // Create a genos so there is a network id to act on.
+        var create = await client.PostAsJsonAsync("/api/genoses", new CreateGenos("MigrationTarget", 40), CancellationToken);
+        Assert.Equal(HttpStatusCode.Accepted, create.StatusCode);
+        using var createDoc = JsonDocument.Parse(await create.Content.ReadAsStringAsync(CancellationToken));
+        var createResult = await WaitForCommandResultAsync(client, ReadCommandId(createDoc));
+        var networkId = createResult.GetProperty("payload").GetUInt64();
+
+        // POST /api/genoses/{networkId}/action
+        var action = await client.PostAsJsonAsync(
+            $"/api/genoses/{networkId}/action",
+            new { networkId, actionType = "Idle" },
+            CancellationToken);
+        Assert.Equal(HttpStatusCode.Accepted, action.StatusCode);
+        using var actionDoc = JsonDocument.Parse(await action.Content.ReadAsStringAsync(CancellationToken));
+        var actionCommandId = ReadCommandId(actionDoc);
+        Assert.Equal($"/api/commands/{actionCommandId}", action.Headers.Location?.ToString());
+        var actionResult = await WaitForCommandResultAsync(client, actionCommandId);
+        Assert.True(actionResult.GetProperty("accepted").GetBoolean());
+
+        // DELETE /api/genoses/{networkId}
+        var delete = await client.DeleteAsync($"/api/genoses/{networkId}", CancellationToken);
+        Assert.Equal(HttpStatusCode.Accepted, delete.StatusCode);
+        using var deleteDoc = JsonDocument.Parse(await delete.Content.ReadAsStringAsync(CancellationToken));
+        var deleteCommandId = ReadCommandId(deleteDoc);
+        Assert.Equal($"/api/commands/{deleteCommandId}", delete.Headers.Location?.ToString());
+        var deleteResult = await WaitForCommandResultAsync(client, deleteCommandId);
+        Assert.True(deleteResult.GetProperty("accepted").GetBoolean());
+        Assert.True(deleteResult.GetProperty("payload").GetBoolean());
     }
 
     [Fact]
@@ -140,7 +228,9 @@ public sealed class WolverineEndpointsTests : IClassFixture<TestApplicationFacto
         Assert.Equal(HttpStatusCode.Accepted, createResponse.StatusCode);
 
         using var createDoc = JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync(CancellationToken));
-        var networkId = createDoc.RootElement.GetProperty("networkId").GetUInt64();
+        var commandId = ReadCommandId(createDoc);
+        var result = await WaitForCommandResultAsync(client, commandId);
+        var networkId = result.GetProperty("payload").GetUInt64();
 
         var response = await client.GetAsync($"/api/causes/{networkId}", CancellationToken);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -194,7 +284,9 @@ public sealed class WolverineEndpointsTests : IClassFixture<TestApplicationFacto
         Assert.Equal(HttpStatusCode.Accepted, createResponse.StatusCode);
 
         using var createDoc = JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync(CancellationToken));
-        var networkId = createDoc.RootElement.GetProperty("networkId").GetUInt64();
+        var commandId = ReadCommandId(createDoc);
+        var result = await WaitForCommandResultAsync(client, commandId);
+        var networkId = result.GetProperty("payload").GetUInt64();
 
         var getResponse = await client.GetAsync($"/api/companies/{networkId}", CancellationToken);
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);

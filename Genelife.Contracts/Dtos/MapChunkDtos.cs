@@ -40,6 +40,39 @@ public sealed class MapManifest
     /// <summary>Chunk-grid dimensions; a chunk address is valid while <c>0 &lt;= cx &lt; ChunksPerSideX</c>.</summary>
     public int ChunksPerSideX { get; set; }
     public int ChunksPerSideY { get; set; }
+
+    /// <summary>
+    /// The zoom-tier thresholds — the rendered tile size (pixels per tile) at which each
+    /// detail tier takes over. Both clients read this ONE source, so the browser and Godot
+    /// clients cannot drift on what a user sees at a given zoom (see
+    /// <see cref="MapZoomTiers"/> and docs/api/map-protocol.md). Additive and optional: a
+    /// client that predates it ignores it, and a newer client falls back to the contract
+    /// defaults (<see cref="MapChunkProtocol"/>) when an older server omits it.
+    /// </summary>
+    public MapZoomTiers ZoomTiers { get; set; } = new();
+}
+
+/// <summary>
+/// The zoom-tier thresholds the world manifest publishes: the rendered size of one tile
+/// (<b>pixels per tile</b>, the unit both clients already compute) at which each detail
+/// tier takes over. Tiers run coarse-to-fine — <b>cartogram</b> (whole-world overview),
+/// <b>block</b> (coarse tileset), <b>tile</b> (1:1) — and a client draws the finest tier
+/// whose boundary the current rendered tile size meets or exceeds.
+///
+/// <para>
+/// The values default to the contract constants in <see cref="MapChunkProtocol"/>; a server
+/// may override them, and a client MUST accept their absence (an older server) by falling
+/// back to those same defaults. This is a contract field only — it changes no map geometry,
+/// no tile content and no cartogram generation.
+/// </para>
+/// </summary>
+public sealed class MapZoomTiers
+{
+    /// <summary>Pixels per tile at or above which the 1:1 tile tier is drawn.</summary>
+    public double TilesToBlocksPixelsPerTile { get; set; } = MapChunkProtocol.TilesToBlocksPixelsPerTile;
+
+    /// <summary>Pixels per tile below which the block tier gives way to the cartogram.</summary>
+    public double BlocksToCartogramPixelsPerTile { get; set; } = MapChunkProtocol.BlocksToCartogramPixelsPerTile;
 }
 
 /// <summary>
@@ -85,15 +118,26 @@ public sealed class MapChunkBatch
 }
 
 /// <summary>
-/// The coarse world overview (Tier A): one dominant-terrain code per chunk,
+/// The coarse world overview (Tier A): one quantised built-density class per chunk,
 /// delivered by its own endpoint and fetched once when the map opens.
 ///
 /// A client cannot derive a cartogram from 1.02e9 tiles, so this is a protocol
-/// requirement, not a nicety. <see cref="Dominant"/> is the chunk-grid raster in
-/// row-major RLE — one <see cref="MapOverviewRun"/> covers a horizontal span of
-/// chunks on one <see cref="MapOverviewRun.Row"/>. Uncompressed it is
-/// <c>ChunksPerSideX × ChunksPerSideY</c> bytes (about 250 KB at 32000×32000,
-/// 0.02% of the map).
+/// requirement, not a nicety. <see cref="Cells"/> is the chunk-grid raster in
+/// row-major RLE - one <see cref="MapOverviewRun"/> covers a horizontal span of
+/// chunks on one <see cref="MapOverviewRun.Row"/>.
+///
+/// <para>
+/// <b>v2 (see <see cref="MapChunkProtocol.OverviewEncodingVersion"/>).</b> A cell used
+/// to be the DOMINANT terrain of its 64x64-tile chunk, which is degenerate: roads are
+/// ~3.5% of tiles and water ~2%, so neither can ever be the majority of 4,096 tiles and
+/// every cell collapsed to "Land". The cell now carries the quantised fraction of tiles
+/// that are NOT plain land (the road lattice plus the stored segments; water rides the
+/// lattice), so a chunk that contains any significant road is distinguishable from empty
+/// country. The class is data; the palette is the client's.
+/// </para>
+///
+/// Uncompressed it is <c>ChunksPerSideX x ChunksPerSideY</c> bytes (about 250 KB at
+/// 32000x32000, 0.02% of the map).
 ///
 /// It is stable for a given <see cref="SpecHash"/>: it is derived from the static
 /// terrain, not from building occupancy.
@@ -101,15 +145,21 @@ public sealed class MapChunkBatch
 public sealed class MapOverview
 {
     public string SpecHash { get; set; } = string.Empty;
+
+    /// <summary>Version of the per-cell encoding - <see cref="MapChunkProtocol.OverviewEncodingVersion"/>.</summary>
+    public int OverviewEncodingVersion { get; set; } = MapChunkProtocol.OverviewEncodingVersion;
+
     public int ChunkSize { get; set; } = MapChunkProtocol.ChunkSize;
     public int Width { get; set; }
     public int Height { get; set; }
     public int Columns { get; set; }
     public int Rows { get; set; }
-    public List<MapOverviewRun> Dominant { get; set; } = new();
+
+    /// <summary>The chunk-grid raster in row-major RLE - one run per horizontal span of equal class.</summary>
+    public List<MapOverviewRun> Cells { get; set; } = new();
 }
 
-/// <summary>One horizontal run of equal dominant terrain on the chunk grid.</summary>
+/// <summary>One horizontal run of equal built-density class on the chunk grid.</summary>
 public sealed class MapOverviewRun
 {
     /// <summary>Chunk row (<c>cy</c>).</summary>
@@ -121,6 +171,11 @@ public sealed class MapOverviewRun
     /// <summary>Number of chunks covered.</summary>
     public int Length { get; set; }
 
-    /// <summary>Dominant terrain: <c>Land</c>, <c>Road</c> or <c>Water</c>.</summary>
-    public string Terrain { get; set; } = string.Empty;
+    /// <summary>
+    /// Built-density class of the span, from the fraction of the cell that is not plain
+    /// land: <c>None</c> (outside the world), <c>Wild</c> (no roads), <c>Sparse</c>
+    /// (&lt;=3%), <c>Settled</c> (&lt;=6%) or <c>Dense</c> (&gt;6%). The palette for these
+    /// is the client's, not the protocol's.
+    /// </summary>
+    public string Class { get; set; } = string.Empty;
 }
