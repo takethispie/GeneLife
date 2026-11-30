@@ -1,5 +1,11 @@
 # 01 — The problem and the current state
 
+> **SUPERSEDED 2026-11-30 — the world extent has been halved.** This dossier was written when the
+> product world extent was ruled at **32000×32000**; the PO has since halved it to **16000×16000**
+> (sim #188 / client #53), so the authority for the extent is now **`MapOptions.Default`**
+> (`Genelife.Domain/Map/MapOptions.cs`). Read every "32000×32000" below as the extent in force at the
+> time of writing, not as today's; the sentences themselves are kept intact.
+
 **Verified against:** `master` @ `dc5f2ce`.
 
 ## 1. What "interior" means here

@@ -105,8 +105,8 @@ full snapshot.
 
 For data that is large, static-ish, and only relevant while the player is *looking at one thing*: the
 client requests it on entry, caches it until exit, and it never rides the delta stream. Today this is
-the map; **§8.5(3) makes interiors the second instance**, and the 32000 world makes it the chunk
-protocol.
+the map; **§8.5(3) makes interiors the second instance**, and the product world extent
+(`MapOptions.Default`) makes it the chunk protocol.
 
 ### The intent channel (client → server)
 
@@ -143,8 +143,8 @@ reproducible and auditable.
 - **Map generation is a pure function of the coordinate** (landed as #111): terrain, roads, water and
   zoning are `Classify(tx, ty)` from `(seed, options)`, and the canonical signature is a hash of the
   **spec**, not of the tile array. `MapGenerationGoldenTests` pins today's 256×256 output bit-for-bit.
-  This is the correctness gate that makes a 32000×32000 world possible at all (a dense 1.024e9-tile
-  array and a 2 GB signature string are the alternative).
+  This is the correctness gate that makes a world of the product extent (`MapOptions.Default`) possible
+  at all (a dense whole-map tile array and a multi-gigabyte signature string are the alternative).
 
 **What a new system must do to stay deterministic** — the checklist a reviewer applies:
 
@@ -174,8 +174,8 @@ golden map tests.
 - **Rule:** a feature that changes persisted state ships its migration + fixture + projection coverage
   in the same change; a feature that changes a replicated DTO ships the equality update + its
   reflective test in the same change.
-- **At 32000** the world persists as a **spec** (seed + options + placements + reservations) and tiles
-  regenerate on demand — schema `16 → 17` (world-scale dossier §4.2).
+- **At the product extent** (`MapOptions.Default`) the world persists as a **spec** (seed + options +
+  placements + reservations) and tiles regenerate on demand — schema `16 → 17` (world-scale dossier §4.2).
 
 ---
 
@@ -257,12 +257,14 @@ Two things that are *not* the same decision, and must not be conflated:
   (`InteriorLocation`: building id, room id, local tile) and it **must** be added to `GenosesEqual`
   or it will never replicate (§8.2).
 
-This is the same discipline the 32000 world forces on the map, and it is already ruled: chunk = **64×64
-tiles** (32000/64 = a clean 500×500 grid), a small **world manifest** (`specHash`, extent, chunk size,
-tile-encoding version) fetched once, per-row RLE chunk payloads carrying `specHash` on every response,
-and a **server-produced coarse cartogram** (one dominant-terrain flag per chunk → 500×500, ≈250 KB)
-because a client cannot derive a world view from 1.02e9 tiles. Interior payloads should be the **same
-message family** as the chunk protocol, not a parallel design.
+This is the same discipline the product world extent (`MapOptions.Default` — **amended 2026-11-30**,
+halved from 32000; ch.10 §10.3) forces on the map, and it is already ruled: chunk = **64×64 tiles** (the
+default extent divides cleanly into a whole number of chunks), a small **world manifest** (`specHash`,
+extent, chunk size, tile-encoding version) fetched once, per-row RLE chunk payloads carrying `specHash`
+on every response, and a **server-produced coarse cartogram** (one dominant-terrain flag per chunk → one
+cell per chunk; ~250 KB at the former 32000² extent) because a client cannot derive a world view from a
+dense whole-map tile array. Interior payloads should be the **same message family** as the chunk
+protocol, not a parallel design.
 
 PO rulings in force: interiors are **player-only first, private first**; the web client renders
 **generic templates per building kind**, the Godot client renders **procedurally from tilesets** —
@@ -343,8 +345,8 @@ This chapter opens a backlog of neither.
 - **The binding constraint is allocation, not p95** — per-tick allocation sits near its budget while
   p95 sits far under its own, and the top allocators are the economy systems. A feature that adds
   per-genos per-tick allocation is spending the real budget even when the tick time looks fine.
-- The 32000 streaming/chunking work is **feasibility and correctness, not optimisation**: without it
-  the world cannot be generated at all; with it the per-tick dynamic cost stays viewport-bounded.
+- The world-scale streaming/chunking work is **feasibility and correctness, not optimisation**: without
+  it the world cannot be generated at all; with it the per-tick dynamic cost stays viewport-bounded.
 
 ---
 

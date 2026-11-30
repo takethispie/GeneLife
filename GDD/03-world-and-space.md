@@ -38,10 +38,12 @@ interiors:
   footprint big enough to hold a real interior room, which multiplies footprint area by
   roughly **3.5×–22×** depending on kind.
 
-Direction of travel (research landed, decision pending):
-- Grow the world toward a **much larger** target; research and tooling exist for a
-  **32,000×32,000** world (migration surface + streaming discipline), with a **pure-function
-  map generation** refactor already landed so that terrain is a function of coordinate rather
+Direction of travel (research landed; the extent is decided):
+- Grow the world toward a **much larger** target than 256². The migration research and tooling
+  (`docs/research/world-scale-migration-32000.md` — migration surface + streaming discipline)
+  set the product world extent, now **`MapOptions.Default`** = **16000×16000** — **amended
+  2026-11-30**: the PO halved the originally-ruled 32,000×32,000 (ch.10 §10.3). A **pure-function
+  map generation** refactor is already landed so that terrain is a function of coordinate rather
   than of a mutable stream.
 - Resize footprints to the **interior minimum viable** size first (a readable 2×2-tile room,
   with circulation and common areas), deferring "comfortable" footprints to a later version.
