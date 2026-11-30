@@ -4560,7 +4560,13 @@ private readonly NetworkIdRegistry networkIds = new();
             status.StudentsEnrolled = index.EnrolledStudents;
             status.UnenrolledStudents = index.UnenrolledStudents;
 
-            if (latest is not null)
+            // The age/ratio fields below are read from the LAST YEARLY SNAPSHOT, while TotalGenoses is the
+            // LIVE lifecycle index. They describe two different moments. When the live index reports no
+            // living genoses, that snapshot describes a population that no longer exists; serving its ages
+            // next to totalGenoses=0 makes the summary self-contradictory (a collapsed world read as
+            // "0 genoses but averageAge 49.89"). Only apply the snapshot fields when there are living
+            // genoses for them to describe (t_b2bcf696).
+            if (latest is not null && status.TotalGenoses > 0)
             {
                 status.AverageAge = latest.AverageAge;
                 status.MedianAge = latest.MedianAge;
