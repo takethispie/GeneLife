@@ -72,11 +72,11 @@ public sealed record ModerationQueue(
 
 public sealed class ModerationOptions
 {
-    public long DefaultMuteTicks { get; set; } = 300;
-    public long DefaultSuspendChatTicks { get; set; } = 300;
-    public long ReportRetentionTicks { get; set; } = 1200;
-    public long ActionRetentionTicks { get; set; } = 2400;
-    public long ReportWindowTicks { get; set; } = 1200;
+    public long DefaultMuteTicks { get; set; } = 864_000;
+    public long DefaultSuspendChatTicks { get; set; } = 864_000;
+    public long ReportRetentionTicks { get; set; } = 3_456_000;
+    public long ActionRetentionTicks { get; set; } = 6_912_000;
+    public long ReportWindowTicks { get; set; } = 3_456_000;
     public int RepeatOffenderThreshold { get; set; } = 3;
     public int QueueTake { get; set; } = 100;
     public int RetentionSweepMinutes { get; set; } = 60;

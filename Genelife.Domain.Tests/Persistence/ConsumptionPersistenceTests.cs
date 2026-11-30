@@ -12,6 +12,7 @@ public class ConsumptionPersistenceTests
     public void NetworksLinksMetersAndStockRoundTripExactly()
     {
         using var engine = new SimulationEngine();
+        engine.ClockOptions = TestClock.Fast();
         engine.Initialize(new EconomyOptions(), new HousingOptions());
         engine.ExecuteWithWorld(world =>
         {

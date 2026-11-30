@@ -46,8 +46,8 @@ public readonly record struct PlayerRelationshipResult(
 
 public sealed class PlayerRelationshipOptions
 {
-    public int InvitationLifetimeTicks { get; set; } = 100;
-    public int DeclineCooldownTicks { get; set; } = 600;
+    public int InvitationLifetimeTicks { get; set; } = 288_000;
+    public int DeclineCooldownTicks { get; set; } = 1_728_000;
 
     public void Validate()
     {

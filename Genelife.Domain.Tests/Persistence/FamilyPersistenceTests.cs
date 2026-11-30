@@ -17,6 +17,7 @@ public class FamilyPersistenceTests
     public void CapturedFamilyEdgesAlwaysPointAtCapturedGenoses()
     {
         using var engine = new SimulationEngine();
+        engine.ClockOptions = TestClock.Fast();
         engine.Initialize();
         engine.ExecuteWithWorld(world =>
         {
