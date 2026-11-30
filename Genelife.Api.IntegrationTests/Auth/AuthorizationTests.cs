@@ -125,6 +125,12 @@ public sealed class AuthorizationTests : IClassFixture<TestApplicationFactory>
     [InlineData("GET", "/api/social/admin/moderation/queue")]
     public async Task Player_cannot_call_admin_endpoints(string method, string path)
     {
+        // Start the simulation first, like every sibling test here. Without it a request that
+        // reaches an admin handler is answered 400 ("the simulation is not running") instead of
+        // being refused by the role check, so this test silently depended on some EARLIER test
+        // having started the simulation - i.e. on the order the classes happen to run in.
+        await EnsureSimulationRunning(CreateClient(AdminToken()));
+
         using var request = new HttpRequestMessage(new HttpMethod(method), path);
         if (method == "POST")
             request.Content = JsonContent.Create(new { name = "Test", age = 20 });

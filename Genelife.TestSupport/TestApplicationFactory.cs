@@ -20,10 +20,73 @@ public sealed class TestApplicationFactory : WebApplicationFactory<Program>
         Path.GetTempPath(),
         $"genelife-tests-{Guid.NewGuid():N}.db");
 
-    private static string ConnectionString =>
+    /// <summary>
+    /// The base connection string the suite was configured with. This is the DATABASE the
+    /// running simulation uses, and the suite must not write into it (see <see cref="ConnectionString"/>).
+    /// </summary>
+    private static string BaseConnectionString =>
         Environment.GetEnvironmentVariable("ConnectionStrings__Postgres")
-        ?? Environment.GetEnvironmentVariable("GENELIFE_TEST_POSTGRES")
         ?? "Host=localhost;Port=5432;Database=genelife_dev;Username=genelife;Password=genelife";
+
+    /// <summary>
+    /// The database the integration suite actually runs against. It is deliberately NEVER the base
+    /// (dev) database: the suite creates worlds, which appends to <c>mt_events</c>, so a suite
+    /// sharing the simulation's database both inflates the store being measured and reads a store
+    /// another process is concurrently mutating - neither measurable nor reproducible (t_e2564c46).
+    /// It lands on <c>&lt;base&gt;_test</c>, created on first use, or on <c>GENELIFE_TEST_POSTGRES</c>
+    /// verbatim when that is set. Marten schemas inside the test database are still
+    /// per-factory-instance and dropped on dispose, so a run leaves nothing behind.
+    /// </summary>
+    private static string ConnectionString => ResolvedTestConnectionString.Value;
+
+    /// <summary>
+    /// The resolved connection string of the dedicated test database, for tests that build their
+    /// own Marten store on it instead of going through the hosted API.
+    /// </summary>
+    public static string TestConnectionString => ConnectionString;
+
+    private static readonly Lazy<string> ResolvedTestConnectionString = new(ResolveTestConnectionString);
+
+    private static string ResolveTestConnectionString()
+    {
+        var explicitTest = Environment.GetEnvironmentVariable("GENELIFE_TEST_POSTGRES");
+        if (!string.IsNullOrWhiteSpace(explicitTest))
+            return explicitTest!;
+
+        var builder = new NpgsqlConnectionStringBuilder(BaseConnectionString);
+        builder.Database = $"{builder.Database}_test";
+        EnsureDatabaseExists(builder);
+        return builder.ConnectionString;
+    }
+
+    /// <summary>
+    /// Creates the dedicated test database if it is missing, connecting through the <c>postgres</c>
+    /// maintenance database. Best effort: a role without CREATEDB, or an unreachable server, is
+    /// left for the real connection to report with its own message.
+    /// </summary>
+    private static void EnsureDatabaseExists(NpgsqlConnectionStringBuilder target)
+    {
+        try
+        {
+            var admin = new NpgsqlConnectionStringBuilder(target.ConnectionString) { Database = "postgres" };
+            using var connection = new NpgsqlConnection(admin.ConnectionString);
+            connection.Open();
+
+            using var exists = connection.CreateCommand();
+            exists.CommandText = "SELECT 1 FROM pg_database WHERE datname = @name";
+            exists.Parameters.AddWithValue("name", target.Database!);
+            if (exists.ExecuteScalar() is not null)
+                return;
+
+            using var create = connection.CreateCommand();
+            create.CommandText = $"CREATE DATABASE \"{target.Database}\"";
+            create.ExecuteNonQuery();
+        }
+        catch
+        {
+            // Best effort - see the summary.
+        }
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
