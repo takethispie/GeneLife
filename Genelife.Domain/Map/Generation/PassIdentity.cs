@@ -60,6 +60,13 @@ public static class PassIds
     /// historical classifier unchanged — see <see cref="TerrainClassifyPass"/>.
     /// </summary>
     public static readonly PassId Finish = new(8);
+
+    /// <summary>
+    /// P9 "rasterise + dress": the per-tile pass that stamps the smoothed river
+    /// banks and dresses the tile grid (biome, elevation, moisture, land use,
+    /// slope, material and variant). It is the study's final pass.
+    /// </summary>
+    public static readonly PassId Raster = new(9);
 }
 
 /// <summary>The layer ids this codebase assigns.</summary>
@@ -76,4 +83,7 @@ public static class LayerIds
 
     /// <summary>The per-tile land-use class (world-generation pass 7 output) — the shipped zone map.</summary>
     public static readonly LayerId Zone = new(4);
+
+    /// <summary>The composite tile layer produced by the rasteriser and dressing pass (world-generation pass 9).</summary>
+    public static readonly LayerId RasterTiles = new(5);
 }
