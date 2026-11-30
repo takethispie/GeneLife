@@ -52,8 +52,7 @@ public sealed class PersistenceTests : IClassFixture<TestApplicationFactory>
         });
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        var start = await client.PostAsync("/api/simulation/start", null, CancellationToken);
-        Assert.True(start.IsSuccessStatusCode || start.StatusCode == System.Net.HttpStatusCode.BadRequest);
+        await TestSupport.SimulationTestHelpers.EnsureSimulationRunningAsync(client, CancellationToken);
 
         var name = $"PersistedGenos_{Guid.NewGuid():N}";
         var add = await client.PostAsJsonAsync(

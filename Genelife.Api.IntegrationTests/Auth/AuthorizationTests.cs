@@ -44,13 +44,8 @@ public sealed class AuthorizationTests : IClassFixture<TestApplicationFactory>
     private string AdminToken(string playerId = "admin-1") =>
         tokenService.CreateToken(playerId, isAdmin: true).Token;
 
-    private static async Task EnsureSimulationRunning(HttpClient client)
-    {
-        var response = await client.PostAsync("/api/simulation/start", null, CancellationToken);
-        Assert.True(
-            response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.BadRequest,
-            $"Could not start simulation: {(int)response.StatusCode}");
-    }
+    private static Task EnsureSimulationRunning(HttpClient client) =>
+        TestSupport.SimulationTestHelpers.EnsureSimulationRunningAsync(client, CancellationToken);
 
     private static async Task<JsonElement> WaitForCommandResultAsync(HttpClient client, Guid commandId)
     {

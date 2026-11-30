@@ -22,6 +22,21 @@ public static class SimulationEndpoints
         if (simulationManager.IsRunning)
             return Results.BadRequest(new { message = "Simulation is already running" });
 
+        // StartSimulation() -> engine.Initialize() builds the MAP only, never a
+        // population. Starting an empty world therefore used to leave isRunning=true
+        // with zero genoses — a state indistinguishable from a broken load serving
+        // defaults. Refuse loudly and name the remedy instead of standing up a world
+        // with nobody in it (t_7a75bd2a, decided on t_2b5e32dd). The guard runs
+        // BEFORE StartSimulation, so the engine is never left marked running.
+        if (!simulationManager.HasLivingPopulation())
+            return Results.Conflict(new
+            {
+                code = "no_population",
+                message = "The world has no population to simulate. Create a populated world " +
+                          "with POST /api/map/create { population > 0 }, or add people with " +
+                          "POST /api/population/generate { totalGenoses > 0 }."
+            });
+
         simulationManager.StartSimulation();
         return Results.Ok(new { message = "Simulation started" });
     }

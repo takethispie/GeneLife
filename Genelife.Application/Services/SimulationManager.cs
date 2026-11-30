@@ -36,6 +36,22 @@ public class SimulationManager : IHostedService, IDisposable
 
     public bool IsRunning => engine.IsRunning;
     public bool HasMap => engine.MapContext is not null;
+
+    /// <summary>
+    /// Whether the world has a population to simulate. While running, the live
+    /// population index is authoritative. While stopped the in-memory world has
+    /// been torn down by <see cref="SimulationEngine.Shutdown"/>, so the latest
+    /// persisted snapshot stands in — a stopped world with saved genoses still has
+    /// a population to resume. Used by <c>POST /api/simulation/start</c> to refuse
+    /// standing up a map-only world with nobody in it (t_7a75bd2a).
+    /// </summary>
+    public bool HasLivingPopulation()
+    {
+        if (engine.IsRunning)
+            return engine.Economy?.Life.Index.TotalLiving > 0;
+
+        return store.LoadLatest() is { Genoses.Count: > 0 };
+    }
     public DateTime? LastSaveTime { get; private set; }
     public DateTime? LastLoadTime { get; private set; }
 

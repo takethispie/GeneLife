@@ -45,13 +45,8 @@ public sealed class WolverineEndpointsTests : IClassFixture<TestApplicationFacto
     private string PlayerToken(string playerId = "player-1") =>
         tokenService.CreateToken(playerId, isAdmin: false).Token;
 
-    private static async Task EnsureSimulationRunning(HttpClient client)
-    {
-        var response = await client.PostAsync("/api/simulation/start", null, CancellationToken);
-        Assert.True(
-            response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.BadRequest,
-            $"Could not start simulation: {(int)response.StatusCode}");
-    }
+    private static Task EnsureSimulationRunning(HttpClient client) =>
+        TestSupport.SimulationTestHelpers.EnsureSimulationRunningAsync(client, CancellationToken);
 
     private static Guid ReadCommandId(JsonDocument document) =>
         document.RootElement.GetProperty("commandId").GetGuid();

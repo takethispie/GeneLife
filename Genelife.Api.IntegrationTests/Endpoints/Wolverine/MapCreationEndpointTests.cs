@@ -43,13 +43,8 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
     private static CreateMapRequest Request(bool confirm, int seed = 12, int population = 0) =>
         new(seed, 128, 128, population, seed, null, null, confirm);
 
-    private static async Task EnsureSimulationRunning(HttpClient client)
-    {
-        var response = await client.PostAsync("/api/simulation/start", null, CancellationToken);
-        Assert.True(
-            response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.BadRequest,
-            $"Could not start simulation: {(int)response.StatusCode}");
-    }
+    private static Task EnsureSimulationRunning(HttpClient client) =>
+        SimulationTestHelpers.EnsureSimulationRunningAsync(client, CancellationToken);
 
     private static async Task EnsureSimulationStopped(HttpClient client)
     {
@@ -199,5 +194,30 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
         var response = await player.GetAsync("/api/map/snapshot", CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Start_after_a_populated_world_does_not_empty_it()
+    {
+        var client = CreateClient(AdminToken());
+
+        var created = await client.PostAsJsonAsync(
+            "/api/map/create",
+            new CreateMapRequest(61, 256, 256, 5000, 61, null, null, true),
+            CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+
+        // The engine is running with a real population, so /start is the
+        // already-running 400 (NOT the empty-world 409) and must not wipe people
+        // (t_7a75bd2a).
+        var start = await client.PostAsync("/api/simulation/start", null, CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, start.StatusCode);
+
+        var world = await client.GetFromJsonAsync<WorldDataStatus>("/api/data", CancellationToken);
+        Assert.NotNull(world);
+        Assert.True(world!.IsRunning);
+        Assert.True(
+            world.Genoses.Count >= 5000,
+            $"Population shrank to {world.Genoses.Count} after /start");
     }
 }

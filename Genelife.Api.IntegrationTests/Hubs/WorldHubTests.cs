@@ -61,7 +61,7 @@ public sealed class WorldHubTests : IClassFixture<TestApplicationFactory>, IAsyn
         client.DefaultRequestHeaders.Authorization =
             new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", AdminToken());
 
-        await client.PostAsync("/api/simulation/start", null, CancellationToken);
+        await TestSupport.SimulationTestHelpers.EnsureSimulationRunningAsync(client, CancellationToken);
         return (client, AdminToken());
     }
 
