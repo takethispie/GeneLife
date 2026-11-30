@@ -1,5 +1,6 @@
 using Genelife.Map.Generation.Terrain;
 
+using Genelife.Map.Generation.Roads;
 using Genelife.Map.Generation.Settlement;
 using Genelife.Map.Generation.Zoning;
 
@@ -152,6 +153,13 @@ public sealed class PassContext
     public LandUseModel? LandUse { get; init; }
 
     /// <summary>
+    /// The road-network model (world-generation pass 8, <c>03-roads-rectilinear</c>) — the road graph
+    /// and its band projection, grown over the land-use density field. Null unless this context is a
+    /// road world (see <see cref="ForRoadWorld"/>).
+    /// </summary>
+    public RoadNetworkModel? Roads { get; init; }
+
+    /// <summary>
     /// Positional draw for this world: <c>Hash(seed, pass, purpose, x, y)</c>.
     /// Use it for every per-tile decision; never advance a stream inside a pass.
     /// </summary>
@@ -247,6 +255,39 @@ public sealed class PassContext
             Terrain = terrain,
             Settlements = settlements,
             LandUse = landUse
+        };
+    }
+
+    /// <summary>
+    /// Builds the context for a <b>road</b> world: the zoned world (passes 1–7) plus the road network
+    /// (pass 8) grown over the land-use density field and the settlements. This is the world the
+    /// <c>03-roads-rectilinear</c> stream is judged on: cardinal-only, even widths, the 2-tile floor,
+    /// two-carriageway boulevards and the five junction invariants.
+    /// </summary>
+    public static PassContext ForRoadWorld(
+        MapOptions options,
+        MapGenerationOptions? generationOptions = null,
+        TerrainOptions? terrainOptions = null,
+        SettlementOptions? settlementOptions = null,
+        ZoneOptions? zoneOptions = null,
+        RoadOptions? roadOptions = null)
+    {
+        var context = ForZonedWorld(options, generationOptions, terrainOptions, settlementOptions, zoneOptions);
+        var landUse = context.LandUse!;
+        var roads = RoadNetworkBuilder.Build(landUse, context.Seed, roadOptions);
+
+        return new PassContext
+        {
+            Options = context.Options,
+            Generation = context.Generation,
+            Bounds = context.Bounds,
+            Seed = context.Seed,
+            Water = context.Water,
+            Network = null,
+            Terrain = context.Terrain,
+            Settlements = context.Settlements,
+            LandUse = landUse,
+            Roads = roads
         };
     }
 }
