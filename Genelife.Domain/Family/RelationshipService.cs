@@ -128,13 +128,24 @@ public sealed class RelationshipService
 
     public int RemoveEdgesForGenos(Entity genos)
     {
-        var edges = new List<Entity>();
-        world.Query(in new QueryDescription().WithAll<Relationship>(),
-            (Entity entity, ref Relationship relationship) =>
-            {
-                if (relationship.From == genos || relationship.To == genos)
-                    edges.Add(entity);
-            });
+        // The index already knows which edges touch this genos (both directions),
+        // so a settlement no longer scans every Relationship entity in the world.
+        // A month's deaths used to cost deaths x relationships here; now it is
+        // deaths x that genos's own edges.
+        var indexed = index.EdgesOf(genos);
+        if (indexed.Count == 0)
+            return 0;
+
+        var edges = new List<Entity>(indexed.Count);
+        foreach (var edge in indexed)
+        {
+            if (!world.IsAlive(edge) || !world.Has<Relationship>(edge))
+                continue;
+
+            var relationship = world.Get<Relationship>(edge);
+            if (relationship.From == genos || relationship.To == genos)
+                edges.Add(edge);
+        }
 
         var removed = 0;
         var seen = new HashSet<Entity>();

@@ -11,6 +11,7 @@ namespace Genelife.Family;
 public sealed class RelationshipIndex
 {
     private readonly Dictionary<(Entity From, Entity To, RelationshipKind Kind), Entity> edgeByKey = new();
+    private readonly Dictionary<Entity, List<Entity>> edgesByParticipant = new();
     private readonly HashSet<Entity> edgeEntities = new();
 
     public RelationshipIndex()
@@ -41,6 +42,7 @@ public sealed class RelationshipIndex
         WardsByGenos.Clear();
         ExPartnersByGenos.Clear();
         edgeByKey.Clear();
+        edgesByParticipant.Clear();
         edgeEntities.Clear();
     }
 
@@ -77,6 +79,8 @@ public sealed class RelationshipIndex
 
         edgeEntities.Add(edge);
         edgeByKey[(relationship.From, relationship.To, relationship.Kind)] = edge;
+        AddEdgeTo(relationship.From, edge);
+        AddEdgeTo(relationship.To, edge);
 
         switch (relationship.Kind)
         {
@@ -109,6 +113,8 @@ public sealed class RelationshipIndex
     {
         edgeEntities.Remove(edge);
         edgeByKey.Remove((relationship.From, relationship.To, relationship.Kind));
+        RemoveEdgeFrom(relationship.From, edge);
+        RemoveEdgeFrom(relationship.To, edge);
 
         switch (relationship.Kind)
         {
@@ -146,6 +152,13 @@ public sealed class RelationshipIndex
     public IReadOnlyList<Entity> GuardiansOf(Entity genos) => Get(GuardiansByGenos, genos);
     public IReadOnlyList<Entity> WardsOf(Entity genos) => Get(WardsByGenos, genos);
     public IReadOnlyList<Entity> ExPartnersOf(Entity genos) => Get(ExPartnersByGenos, genos);
+
+    /// <summary>
+    /// Every relationship edge the genos participates in, in either direction.
+    /// Kept in step with <see cref="OnCreated"/> / <see cref="OnRemoved"/> so a
+    /// settlement can drop a deceased genos's edges without scanning the world.
+    /// </summary>
+    public IReadOnlyList<Entity> EdgesOf(Entity genos) => Get(edgesByParticipant, genos);
 
     public bool HasPartner(Entity genos) => PartnersOf(genos).Count > 0;
 
@@ -264,6 +277,28 @@ public sealed class RelationshipIndex
             list.Add(to);
         else
             list.Insert(index, to);
+    }
+
+    private void AddEdgeTo(Entity genos, Entity edge)
+    {
+        if (!edgesByParticipant.TryGetValue(genos, out var list))
+        {
+            list = new List<Entity>(2);
+            edgesByParticipant[genos] = list;
+        }
+
+        if (!list.Contains(edge))
+            list.Add(edge);
+    }
+
+    private void RemoveEdgeFrom(Entity genos, Entity edge)
+    {
+        if (!edgesByParticipant.TryGetValue(genos, out var list))
+            return;
+
+        list.Remove(edge);
+        if (list.Count == 0)
+            edgesByParticipant.Remove(genos);
     }
 
     private static void Remove(Dictionary<Entity, List<Entity>> map, Entity from, Entity to)
