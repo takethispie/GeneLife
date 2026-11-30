@@ -1,5 +1,13 @@
 # Pathing at 32000×32000 — hierarchical chunk pathing vs the local-movement rule
 
+> **SUPERSEDED 2026-11-30 — the extent ruling this dossier rests on has been replaced.** The
+> "Ruling in force" below (PO, 2026-11-28: the world extent is 32000×32000) was superseded when the PO
+> halved the product world extent to **16000×16000** (sim #188 / client #53); the authority for the
+> extent is now **`MapOptions.Default`** (`Genelife.Domain/Map/MapOptions.cs`). This dossier is kept
+> verbatim as the record of the phase-6 pathing decision — read every "32000" below as the extent in
+> force when it was written, not as today's — and its section references still resolve against
+> `docs/research/world-scale-migration-32000.md`.
+
 > **MIGRATION PHASE 6 (the last phase).** This is the decision the phase table calls *"Hierarchical/chunk pathing
 > **or** the local-movement rule"* (`docs/research/world-scale-migration-32000.md:285`), raised as open item **D-A**
 > at `:341-343`. It answers §3.3's last row (`:148`): what happens to `TilePathfinder`'s 4096-tile budget when the

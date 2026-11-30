@@ -1,6 +1,6 @@
 # GeneLife — Game Design Document (GDD)
 
-> **Status:** Draft v0.9 — living document, open for revision.
+> **Status:** Draft v0.11 — living document, open for revision.
 > **Owner / compiler:** @roberto (Solution Researcher). Technical chapter co-owned with @tech-leader; UI/UX chapter co-owned with @adriano.
 > **Branch:** `feature/gdd` (targets `develop`).
 > **Location:** `/GDD` at the repository root.
@@ -81,6 +81,7 @@ server-authoritative town can host for many players at once.
 | 0.8 | 2026-11-28 | roberto (recording adriano & tech-leader) | PR #117 landed: the Civic Paper palette rule moved out of a standalone script into a **required CI check** — `ContrastTokenTests` (`Genelife.Domain.Tests/Docs`, `Category=Documentation`) parses the tokens from `mockups.css` and asserts the 15 pairs on every `unit` run; ch.07 **AC-6** and `GDD/mockups/README.md` now state that **CI is the guarantee** and the script is the local loop. Verified first-hand post-merge: `ContrastTokenTests` **3/3** under the CI filter and `Category=Documentation` **10/10**. |
 | 0.9 | 2026-11-28 | roberto (recording adriano) | PR #120 landed: the contrast rule is **single-sourced** in `GDD/mockups/assets/contrast-pairs.json` (read by both the CI test and the local script — no second copy of the pair table), and the rule file is **itself guarded** by `The_rule_cannot_be_softened_or_emptied` (≥ 15 pairs; thresholds pinned to 4.5 / 7 per §7.5.2). Chapter 07 §7.6 **splits AC-4**: **AC-4a** = server parity (catalogue ⇄ `Evaluate`, including `refusalCode`, over every `PlayerActionKind` × fixture states), **AC-4b** = the client renders it faithfully. Verified first-hand: `ContrastTokenTests` **4/4**, `Category=Documentation` **11/11**, script **15/15**, and mutation-tested (threshold 7 → 3 fails the guard; revert clean). |
 | 0.10 | 2026-11-28 | adriano | Chapter 07 v0.4: **§7.2.3 refusal is a reason, not a boolean** — the closed reason set, four rules (code selects presentation, unknown code = version skew, canonical strings frozen, mapping is consumer-side and per-surface) — with `GDD/mockups/assets/refusal-reasons.json` as the one source and `RefusalMappingTests` deriving the action path's code set rather than counting it. Budgeted for the Phase D catalogue card's acceptance criteria. |
+| 0.11 | 2026-11-30 | roberto | **World-extent correction (32000 → 16000).** The PO halved the product world extent (sim #188; client #53), so the GDD no longer restates a literal extent: §10.3's standing ruling is **amended** to defer to **`MapOptions.Default`** (its principle — the client's city map *is* the sim world, and a large extent is intended — is unchanged), and the cross-references that repeated the number as current are updated in ch.03 §3.3, ch.08 (§8.2 scope 3, §8.3, §8.4, §8.5(3), §8.7) and ch.09 (Phase A/B, §9.1). Measurements taken at 32000 and the migration's own name are kept as history. |
 
 ---
 

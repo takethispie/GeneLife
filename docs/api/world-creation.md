@@ -22,7 +22,8 @@ should include creating its content not just the map."*
   - an **absent** count (start has no body) resolves to `WorldPopulation.Default`
     (5,000 — the ruled default world population).
 - **The world a start creates is the engine's configured spec.** The API host
-  configures `MapOptions.Default` (32,000×32,000, the ruled extent) rather than the
+  configures `MapOptions.Default` (now **16,000×16,000** — **amended 2026-11-30**, halved from the
+  ruled 32,000×32,000; `Genelife.Domain/Map/MapOptions.cs`) rather than the
   engine's 256×256 pre-creation scaffold: the scaffold cannot house the default
   population — ~411 buildings against ~400 lots (GDD 3.3) — and measured, company
   headquarters placement **fails** at 2,000 genoses on the scaffold and **succeeds** on
@@ -30,6 +31,8 @@ should include creating its content not just the map."*
   of the world it creates (stop → start rebuilds *that* world).
 
 ## Measured cost of creating the content (Release, this machine)
+
+*(Measured at the then-default 32,000² extent; the product default is now 16,000×16,000 — see the note above.)*
 
 | | scaffold 256² | default 32,000² |
 |---|---:|---:|
