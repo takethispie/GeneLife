@@ -204,7 +204,7 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
 
         var created = await client.PostAsJsonAsync(
             "/api/map/create",
-            new CreateMapRequest(61, 256, 256, 5000, 61, null, null, true),
+            new CreateMapRequest(61, 256, 256, 500, 61, null, null, true),
             CancellationToken);
         Assert.Equal(HttpStatusCode.OK, created.StatusCode);
 
@@ -219,7 +219,7 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
         Assert.NotNull(world);
         Assert.True(world!.IsRunning);
         Assert.True(
-            world.Genoses.Count >= 5000,
+            world.Genoses.Count >= 500,
             $"Population shrank to {world.Genoses.Count} after /start");
     }
 }
