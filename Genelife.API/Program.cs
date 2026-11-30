@@ -47,6 +47,26 @@ builder.Services.AddSwaggerGen();
 
 builder.Services.Configure<Genelife.SimulationClockOptions>(
     builder.Configuration.GetSection("Simulation:Clock"));
+builder.Services.AddSingleton(provider =>
+    new Genelife.SimulationClock(
+        provider.GetRequiredService<IOptions<Genelife.SimulationClockOptions>>().Value));
+
+// Legacy guard: durations are expressed in clock units now ("1 month", "250ms",
+// "07:00"). An old "...Ticks" key would be silently ignored by the binder and the
+// default would apply, so fail loudly instead. The Simulation:Clock section is the
+// clock definition and keeps its TicksPer* keys.
+foreach (var sectionName in new[] { "SocialGraph", "Venue", "Moderation", "Digest" })
+{
+    var legacyKeys = builder.Configuration.GetSection(sectionName).GetChildren()
+        .Where(child => child.Key.EndsWith("Ticks", StringComparison.Ordinal))
+        .Select(child => $"{sectionName}:{child.Key}")
+        .ToArray();
+
+    if (legacyKeys.Length > 0)
+        throw new InvalidOperationException(
+            $"Legacy tick-denominated config key(s): {string.Join(", ", legacyKeys)}. " +
+            "Durations are expressed in clock units now (e.g. \"1 month\", \"250ms\", \"07:00\"); rename the key(s).");
+}
 builder.Services.AddSingleton<SimulationEngine>(provider =>
 {
     var engine = ActivatorUtilities.CreateInstance<SimulationEngine>(provider);

@@ -56,9 +56,9 @@ public readonly record struct PlayerActionResult(
 /// </summary>
 public sealed partial class PlayerActionService
 {
-    private const int OfferLifetimeTicks = 288_000;
-    private const int InvitationLifetimeTicks = 288_000;
-    private const int ConsentCooldownTicks = 1_728_000;
+    private readonly int offerLifetime;
+    private readonly int invitationLifetime;
+    private readonly int consentCooldown;
 
     private readonly World world;
     private readonly EconomyContext economy;
@@ -98,6 +98,9 @@ public sealed partial class PlayerActionService
     {
         this.world = world;
         this.economy = economy;
+        offerLifetime = economy.Clock.TicksInMonths(1);
+        invitationLifetime = economy.Clock.TicksInMonths(1);
+        consentCooldown = economy.Clock.TicksInMonths(6);
         this.networkIds = networkIds;
         this.players = players;
         this.relationships = relationships;
@@ -400,7 +403,7 @@ public sealed partial class PlayerActionService
             to,
             kind,
             tick,
-            tick + InvitationLifetimeTicks));
+            tick + invitationLifetime));
         var networkId = networkIds.Allocate(entity);
         world.Add(entity, networkId);
         return entity;
@@ -447,7 +450,7 @@ public sealed partial class PlayerActionService
     {
         if (!world.IsAlive(target) || world.Has<Dead>(target))
             return;
-        var cooldown = new FamilyConsentCooldown { From = from, UntilTick = tick + ConsentCooldownTicks };
+        var cooldown = new FamilyConsentCooldown { From = from, UntilTick = tick + consentCooldown };
         if (world.Has<FamilyConsentCooldown>(target))
             world.Get<FamilyConsentCooldown>(target) = cooldown;
         else

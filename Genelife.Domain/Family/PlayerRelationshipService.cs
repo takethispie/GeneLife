@@ -23,7 +23,7 @@ public sealed class PlayerRelationshipService
     private readonly RelationshipService relationshipService;
     private readonly SocialGraphService social;
     private readonly RelationshipOptions relationshipOptions;
-    private readonly PlayerRelationshipOptions options;
+    private readonly PlayerRelationshipDurations durations;
     private readonly HouseholdMergeService households;
     private readonly Dictionary<Guid, PlayerRelationshipInvitation> invitations = new();
     private readonly Dictionary<(string From, string To), long> declineCooldowns = new();
@@ -45,8 +45,7 @@ public sealed class PlayerRelationshipService
         this.relationshipService = relationshipService;
         this.social = social;
         this.relationshipOptions = relationshipOptions;
-        this.options = options ?? new PlayerRelationshipOptions();
-        this.options.Validate();
+        this.durations = PlayerRelationshipDurations.Resolve(options ?? new PlayerRelationshipOptions(), economy.Clock);
         households = new HouseholdMergeService(world, economy);
     }
 
@@ -225,7 +224,7 @@ public sealed class PlayerRelationshipService
             {
                 SetStatusLocked(invitation, FamilyInvitationStatus.Declined);
                 declineCooldowns[(invitation.FromPlayerId, invitation.ToPlayerId)] =
-                    tick + options.DeclineCooldownTicks;
+                    tick + durations.DeclineCooldown;
                 EmitResponded(invitation, accepted: false, code: "declined", tick);
                 return PlayerRelationshipResult.Success("Invitation declined.", invitation);
             }
@@ -383,7 +382,7 @@ public sealed class PlayerRelationshipService
             Kind = kind,
             Status = FamilyInvitationStatus.Pending,
             CreatedTick = tick,
-            ExpiresTick = tick + options.InvitationLifetimeTicks
+            ExpiresTick = tick + durations.InvitationLifetime
         };
         invitations[invitation.Id] = invitation;
         economy.Emit(new PlayerInvited(

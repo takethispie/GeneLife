@@ -78,7 +78,7 @@ public class ConsumptionDomainTests
         {
             Assert.True(GroceryCatalog.IndexOf(item.Id) >= 0);
             Assert.True(item.BasePrice.IsPositive);
-            Assert.True(item.ShelfLifeTicks > 0);
+            Assert.True(item.ShelfLifeSeconds > 0);
             Assert.True(item.Nutrition >= 0);
         });
         Assert.True(System.Runtime.InteropServices.Marshal.SizeOf<UtilityNetwork>() <= 32);

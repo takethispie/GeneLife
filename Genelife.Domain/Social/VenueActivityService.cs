@@ -42,7 +42,7 @@ public sealed class VenueActivityService
     private readonly PlayerRegistry players;
     private readonly VenueService venues;
     private readonly SocialGraphService social;
-    private readonly VenueOptions options;
+    private readonly VenueTuning tuning;
     private readonly Dictionary<string, long> lastActivity = new(StringComparer.Ordinal);
     private readonly Dictionary<Entity, List<VenueActivityNotice>> recent = new();
 
@@ -59,7 +59,7 @@ public sealed class VenueActivityService
         this.players = players;
         this.venues = venues;
         this.social = social;
-        this.options = options ?? venues.Options;
+        this.tuning = options is null ? venues.Tuning : VenueTuning.Resolve(options, economy.Clock);
     }
 
     /// <summary>
@@ -93,7 +93,7 @@ public sealed class VenueActivityService
         lock (gate)
         {
             if (lastActivity.TryGetValue(playerId, out var last)
-                && tick - last < options.ActivityCooldownTicks)
+                && tick - last < tuning.ActivityCooldown)
                 return VenueActivityResult.Reject("activity_cooldown", "Wait a moment before another activity.");
         }
 
@@ -128,9 +128,9 @@ public sealed class VenueActivityService
             if (!recent.TryGetValue(venue, out var list))
                 recent[venue] = list = new List<VenueActivityNotice>();
             list.Add(notice);
-            list.RemoveAll(item => tick - item.Tick > options.RecentActivityTicks);
-            if (list.Count > options.RecentActivityLimit)
-                list.RemoveRange(0, list.Count - options.RecentActivityLimit);
+            list.RemoveAll(item => tick - item.Tick > tuning.RecentActivity);
+            if (list.Count > tuning.RecentActivityLimit)
+                list.RemoveRange(0, list.Count - tuning.RecentActivityLimit);
         }
 
         economy.Emit(new VenueActivityPerformed(
@@ -153,7 +153,7 @@ public sealed class VenueActivityService
                 return Array.Empty<VenueActivityNotice>();
 
             return list
-                .Where(item => tick - item.Tick <= options.RecentActivityTicks)
+                .Where(item => tick - item.Tick <= tuning.RecentActivity)
                 .Where(item => !social.IsBlocked(viewerPlayerId, item.PlayerId))
                 .Where(item => !social.IsMuted(viewerPlayerId, item.PlayerId))
                 .ToArray();

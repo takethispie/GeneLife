@@ -23,7 +23,7 @@ public sealed class VenueService
     private readonly World world;
     private readonly PlayerRegistry players;
     private readonly EconomyContext economy;
-    private readonly VenueOptions options;
+    private readonly VenueTuning tuning;
     private readonly Func<string, bool>? isOnline;
     private readonly Dictionary<Entity, HashSet<string>> occupants = new();
     private readonly Dictionary<string, Entity> venueByPlayer = new(StringComparer.Ordinal);
@@ -41,12 +41,11 @@ public sealed class VenueService
         this.world = world;
         this.players = players;
         this.economy = economy;
-        this.options = options ?? new VenueOptions();
+        this.tuning = VenueTuning.Resolve(options ?? new VenueOptions(), economy.Clock);
         this.isOnline = isOnline;
-        this.options.Validate();
     }
 
-    public VenueOptions Options => options;
+    public VenueTuning Tuning => tuning;
 
     public void EnsureConfiguredVenues()
     {
@@ -76,7 +75,7 @@ public sealed class VenueService
                 kind = SocialVenueKind.Park;
 
             if (kind is { } venueKind)
-                world.Add(entity, options.DefaultsFor(venueKind));
+                world.Add(entity, tuning.DefaultsFor(venueKind));
         }
     }
 
@@ -149,9 +148,9 @@ public sealed class VenueService
         if (data.Closed)
             return false;
 
-        var day = PositiveModulo(tick, options.TicksPerDay);
-        var from = PositiveModulo(data.OpenFromTick, options.TicksPerDay);
-        var to = PositiveModulo(data.OpenToTick, options.TicksPerDay);
+        var day = PositiveModulo(tick, economy.Clock.TicksPerDay);
+        var from = PositiveModulo(data.OpenFromTick, economy.Clock.TicksPerDay);
+        var to = PositiveModulo(data.OpenToTick, economy.Clock.TicksPerDay);
         return from <= to
             ? day >= from && day < to
             : day >= from || day < to;
@@ -241,7 +240,7 @@ public sealed class VenueService
 
     public void RefreshPresence(long tick)
     {
-        if (lastConfiguredTick < 0 || tick - lastConfiguredTick >= options.ConfigureRefreshTicks)
+        if (lastConfiguredTick < 0 || tick - lastConfiguredTick >= tuning.ConfigureRefresh)
         {
             EnsureConfiguredVenues();
             lastConfiguredTick = tick;
@@ -362,7 +361,7 @@ public sealed class VenueService
         lock (gate)
         {
             if (lastRejection.TryGetValue(key, out var last)
-                && tick - last < options.RejectionNoticeCooldownTicks)
+                && tick - last < tuning.RejectionNoticeCooldown)
                 return;
             lastRejection[key] = tick;
         }

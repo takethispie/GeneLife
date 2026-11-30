@@ -24,8 +24,8 @@ public sealed class VenueTests : IDisposable
     private readonly SocialGraphService social = new();
     private readonly VenueOptions options = new()
     {
-        ActivityCooldownTicks = 5,
-        RecentActivityTicks = 100
+        ActivityCooldown = "250ms",
+        RecentActivity = "5s"
     };
     private readonly VenueService venues;
     private readonly VenueActivityService activities;

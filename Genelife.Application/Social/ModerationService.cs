@@ -15,6 +15,7 @@ public sealed class ModerationService
     private readonly ChatService chat;
     private readonly SocialGraphService social;
     private readonly ModerationOptions options;
+    private readonly ModerationDurations durations;
     private readonly ISocialAuditStore? auditStore;
     private readonly List<ModerationAction> actions = new();
     private bool auditLoaded;
@@ -24,13 +25,14 @@ public sealed class ModerationService
         ChatService chat,
         SocialGraphService social,
         ModerationOptions? options = null,
-        ISocialAuditStore? auditStore = null)
+        ISocialAuditStore? auditStore = null,
+        SimulationClock? clock = null)
     {
         this.engine = engine;
         this.chat = chat;
         this.social = social;
         this.options = options ?? new ModerationOptions();
-        this.options.Validate();
+        this.durations = ModerationDurations.Resolve(this.options, clock ?? SimulationClock.Default);
         this.auditStore = auditStore;
     }
 
@@ -64,8 +66,8 @@ public sealed class ModerationService
             ? request.DurationTicks
             : request.Kind switch
             {
-                ModerationActionKind.Mute => options.DefaultMuteTicks,
-                ModerationActionKind.SuspendChat => options.DefaultSuspendChatTicks,
+                ModerationActionKind.Mute => durations.DefaultMute,
+                ModerationActionKind.SuspendChat => durations.DefaultSuspendChat,
                 _ => 0
             };
         string? counterparty = null;
@@ -280,7 +282,7 @@ public sealed class ModerationService
         var reports = social.Reports()
             .Where(report => report.Status is ReportStatus.Open or ReportStatus.InReview)
             .ToArray();
-        var windowStart = tick - options.ReportWindowTicks;
+        var windowStart = tick - durations.ReportWindow;
         var recent = social.Reports()
             .Where(report => report.CreatedTick >= windowStart)
             .ToArray();
@@ -308,7 +310,7 @@ public sealed class ModerationService
 
     public IReadOnlyList<RepeatOffender> RepeatOffenders(long tick)
     {
-        var windowStart = tick - options.ReportWindowTicks;
+        var windowStart = tick - durations.ReportWindow;
         return social.Reports()
             .Where(report => report.CreatedTick >= windowStart)
             .GroupBy(report => report.TargetPlayerId, StringComparer.Ordinal)
@@ -325,13 +327,13 @@ public sealed class ModerationService
 
     public int PurgeExpired(long tick)
     {
-        var removed = social.TrimReportsBefore(tick - options.ReportRetentionTicks);
+        var removed = social.TrimReportsBefore(tick - durations.ReportRetention);
         lock (gate)
         {
             EnsureAuditLoadedLocked();
-            removed += actions.RemoveAll(action => tick - action.CreatedTick > options.ActionRetentionTicks);
+            removed += actions.RemoveAll(action => tick - action.CreatedTick > durations.ActionRetention);
         }
-        auditStore?.TrimActionsBefore(tick - options.ActionRetentionTicks);
+        auditStore?.TrimActionsBefore(tick - durations.ActionRetention);
         return removed;
     }
 

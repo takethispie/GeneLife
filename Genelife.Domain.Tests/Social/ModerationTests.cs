@@ -32,7 +32,7 @@ public sealed class ModerationTests : IDisposable
         // meaningful; the shipping defaults are now month/year scale (a pay cycle etc.).
         moderation = new ModerationService(
             engine, chat, social,
-            new ModerationOptions { ReportRetentionTicks = 1_200, ActionRetentionTicks = 2_400 });
+            new ModerationOptions { ReportRetention = "1 min", ActionRetention = "2 min" });
 
         Entity created = default;
         engine.ExecuteWithWorld(world =>

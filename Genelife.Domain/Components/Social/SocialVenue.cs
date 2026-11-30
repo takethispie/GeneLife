@@ -17,7 +17,7 @@ public enum VenueActivityMask : byte
 
 /// <summary>
 /// Marks an existing building as a social venue. Opening ticks are interpreted
-/// as a tick-of-day within <c>VenueOptions.TicksPerDay</c>.
+/// as a tick-of-day within <c>SimulationClock.TicksPerDay</c>.
 /// </summary>
 public record struct SocialVenue
 {

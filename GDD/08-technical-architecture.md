@@ -274,7 +274,7 @@ The sim has no "plan" entity and must not grow a predictive one. The ribbon draw
 
 - **Committed** — the genos' current action, `TimeRemaining`, and target; all already in `GenosStatus`.
 - **Scheduled** — the recurring windows the systems will actually read (venue/office/school/civic open
-  ticks; `VenueOptions.TicksPerDay = 9,600`; `TicksPerPayCycle = 864,000`), exposed as a read model so the
+  ticks; `SimulationClock.TicksPerDay = 9,600`; `TicksPerPayCycle = 864,000`), exposed as a read model so the
   client draws the same grid the simulation executes.
 - **Recorded** — a bounded history of action intervals for the current day.
 

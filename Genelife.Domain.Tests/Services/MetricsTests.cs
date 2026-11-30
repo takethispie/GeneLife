@@ -123,7 +123,7 @@ public class MetricsTests
         var lines = new List<string>();
         var metrics = new Metrics(
             histogramCapacity: 16,
-            logEveryTicks: 2,
+            logEvery: 2,
             logSink: lines.Add,
             timestampProvider: clock.GetTimestamp);
 
@@ -165,7 +165,7 @@ public class MetricsTests
     {
         return new Metrics(
             histogramCapacity: 1024,
-            logEveryTicks: 1000,
+            logEvery: 1000,
             logSink: _ => { },
             timestampProvider: clock.GetTimestamp);
     }

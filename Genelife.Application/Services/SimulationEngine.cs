@@ -4032,7 +4032,7 @@ private readonly NetworkIdRegistry networkIds = new();
     {
         using (ReadLock())
         {
-            var ticksPerDay = Math.Max(1, venueOptions.TicksPerDay);
+            var ticksPerDay = Math.Max(1, clock.TicksPerDay);
             var from = FloorToDayStart(tick, ticksPerDay);
             var schedule = new ScheduleStatus
             {
