@@ -1,5 +1,8 @@
 using Genelife.Map.Generation.Terrain;
 
+using Genelife.Map.Generation.Settlement;
+using Genelife.Map.Generation.Zoning;
+
 namespace Genelife.Map.Generation;
 
 /// <summary>
@@ -137,6 +140,18 @@ public sealed class PassContext
     public TerrainModel? Terrain { get; init; }
 
     /// <summary>
+    /// The settlement layer (world-generation pass 6), when this context is a zoned world. Null for the
+    /// terrain-only and legacy contexts, so those are untouched by this stream.
+    /// </summary>
+    public SettlementSitingModel? Settlements { get; init; }
+
+    /// <summary>
+    /// The land-use model (world-generation pass 7) — the argmax of the independent per-class score
+    /// fields. Null unless this context is a zoned world.
+    /// </summary>
+    public LandUseModel? LandUse { get; init; }
+
+    /// <summary>
     /// Positional draw for this world: <c>Hash(seed, pass, purpose, x, y)</c>.
     /// Use it for every per-tile decision; never advance a stream inside a pass.
     /// </summary>
@@ -199,6 +214,39 @@ public sealed class PassContext
             Water = new WaterField(bounds, new MapGenerationOptions { WaterFraction = 0f, RoadSpacing = generationOptions.RoadSpacing }, options.Seed),
             Network = null,
             Terrain = terrain
+        };
+    }
+
+    /// <summary>
+    /// Builds the context for a <b>zoned</b> terrain world: the coarse model (passes 1–5) is solved,
+    /// then settlement siting (pass 6) and the per-class argmax land use (pass 7). This is the world the
+    /// <c>02-settlements-and-zoning</c> stream is judged on — <b>roads (pass 8) are deliberately
+    /// absent</b>, so the zoning reads on its own.
+    /// </summary>
+    public static PassContext ForZonedWorld(
+        MapOptions options,
+        MapGenerationOptions? generationOptions = null,
+        TerrainOptions? terrainOptions = null,
+        SettlementOptions? settlementOptions = null,
+        ZoneOptions? zoneOptions = null)
+    {
+        var context = ForTerrainWorld(options, generationOptions, terrainOptions);
+        var terrain = context.Terrain!;
+
+        var settlements = SettlementSitingBuilder.Build(terrain, context.Seed, settlementOptions);
+        var landUse = LandUseBuilder.Build(settlements, context.Seed, zoneOptions);
+
+        return new PassContext
+        {
+            Options = context.Options,
+            Generation = context.Generation,
+            Bounds = context.Bounds,
+            Seed = context.Seed,
+            Water = context.Water,
+            Network = null,
+            Terrain = terrain,
+            Settlements = settlements,
+            LandUse = landUse
         };
     }
 }

@@ -43,6 +43,18 @@ public static class PassIds
     public static readonly PassId TerrainSample = new(1);
 
     /// <summary>
+    /// P6 "settlement siting": the chunk-tier pass that materialises the world-scale settlement model
+    /// (world-generation pass 6, §12 step A) as a per-tile membership layer.
+    /// </summary>
+    public static readonly PassId SettlementSiting = new(6);
+
+    /// <summary>
+    /// P7 "land use": the chunk-tier pass that samples the world-scale land-use model — the argmax of
+    /// the independent per-class score fields (world-generation pass 7, §12 steps E–G).
+    /// </summary>
+    public static readonly PassId LandUse = new(7);
+
+    /// <summary>
     /// P8 "finish": the composite pass that decides a tile's final
     /// <see cref="TileFlags"/>. Today it is the only pass, and it is the
     /// historical classifier unchanged — see <see cref="TerrainClassifyPass"/>.
@@ -58,4 +70,10 @@ public static class LayerIds
 
     /// <summary>The per-tile terrain biome sampled from the coarse model (world-generation pass 1–5 output).</summary>
     public static readonly LayerId TerrainBiome = new(2);
+
+    /// <summary>The per-tile settlement membership (world-generation pass 6 output): index+1, or 0 for open country.</summary>
+    public static readonly LayerId SettlementId = new(3);
+
+    /// <summary>The per-tile land-use class (world-generation pass 7 output) — the shipped zone map.</summary>
+    public static readonly LayerId Zone = new(4);
 }
