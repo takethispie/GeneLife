@@ -148,7 +148,13 @@ one-second glance test; CVD simulation **on rendered screenshots, not swatches**
 no pan shimmer; semantically confusable classes separable by greyscale Δ ≥ 0.08.
 
 **Runtime self-assertions** (`01`) — acyclic flow graph, one lake outlet (or explicitly endorheic),
-1–4 % lake cover, headwater count in range, no biome above 35 % of land, water L\* < 45 and land > 45.
+1–4 % lake cover, headwater count in range, no biome above 35 % of land, water L\* < 45 and water darker than the §8.4 shore band it meets.
+
+> **CORRECTION 2026-11-30 (PO ruling t_a4781f81, point 1).** The runtime self-assertion read "water L\* < 45 and
+> **land > 45**"; the land half contradicted `01`'s own §8.2 (the ground band is 35–88, with three §8.1 land
+> roles below 45). It now reads "water L\* < 45 and water darker than the §8.4 shore band it meets". The
+> at-every-contact form is the render gate's, not the coarse tier's — see `01-terrain-and-climate/README.md`
+> §11's correction note.
 
 ---
 

@@ -3,8 +3,9 @@ namespace Genelife.Map.Generation.Terrain;
 /// <summary>
 /// The terrain palette: biome → render colour, taken verbatim from
 /// <c>01-terrain-and-climate/README.md</c> §8.1, plus the two credibility checks
-/// §11 states (<c>ΔE₇₆ ≥ 10</c> between any two classes; water darker than land in
-/// greyscale).
+/// §11 states (<c>ΔE₇₆ ≥ 10</c> between any two classes; <c>water L* &lt; 45</c> with
+/// water darker than the §8.4 shore band it meets — the row was amended 2026-11-30,
+/// PO ruling t_a4781f81 point 1).
 ///
 /// <para>
 /// The palette is <b>not</b> this card's deliverable — card 6/6 owns land-use
@@ -98,8 +99,10 @@ public static class TerrainPalette
 
     /// <summary>
     /// The palette's greyscale separation: the lightest water role and the darkest
-    /// land role. The §11 check is <c>water L* &lt; 45 &lt; land L*</c>; §8.2's weaker
-    /// invariant is that water is darker than the land it touches.
+    /// land role. The §11 check (amended 2026-11-30, PO ruling t_a4781f81 point 1)
+    /// is <c>water L* &lt; 45</c> plus water darker than the §8.4 shore band it meets;
+    /// the old <c>land L* &gt; 45</c> half was dropped as unsatisfiable (§8.2's ground
+    /// band is 35–88). §8.2's per-contact form is the render gate's, not this tier's.
     /// </summary>
     public static (double LightestWaterL, double DarkestLandL) Greyscale(out Role lightestWater, out Role darkestLand)
     {
