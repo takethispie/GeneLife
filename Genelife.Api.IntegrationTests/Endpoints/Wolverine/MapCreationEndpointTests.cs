@@ -202,11 +202,25 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
     {
         var client = CreateClient(AdminToken());
 
+        // A populated world must not run at a density that drives the tick off its budget.
+        // This fixture is 256x256 with 500 genoses, NOT the product's 5000: measured, 5000
+        // genoses in this extent (~15,600x the product's density of 5000 across
+        // MapOptions.Default = 32000x32000) overran the 50ms tick budget by 12,529-28,471ms,
+        // which dominated the suite (571s for 111 tests) and would drown a genuine overrun
+        // regression. 500 is 10x less dense and removes it. The extent stays 256x256 - this
+        // test is about /start not wiping a running world's people, not about extent handling.
+        // The population is still a real one: the point is that a population IS created and
+        // IS served.
         var created = await client.PostAsJsonAsync(
             "/api/map/create",
-            new CreateMapRequest(61, 256, 256, 5000, 61, null, null, true),
+            new CreateMapRequest(61, 256, 256, 500, 61, null, null, true),
             CancellationToken);
         Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+
+        var result = await created.Content.ReadFromJsonAsync<CreateMapResult>(cancellationToken: CancellationToken);
+        Assert.NotNull(result);
+        Assert.True(result.Population >= 500, $"Only {result.Population} genoses were created");
+        Assert.Equal(0, result.StartTick); // a fresh world starts at tick 0 - do not regress
 
         // The engine is already running with a real population, so /start is the
         // already-running 400 (never the old empty-world 409, removed by t_2f5f2dff)
@@ -219,7 +233,7 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
         Assert.NotNull(world);
         Assert.True(world!.IsRunning);
         Assert.True(
-            world.Genoses.Count >= 5000,
+            world.Genoses.Count >= 500,
             $"Population shrank to {world.Genoses.Count} after /start");
     }
 }
