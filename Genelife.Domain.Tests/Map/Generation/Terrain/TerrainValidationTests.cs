@@ -111,30 +111,34 @@ public class TerrainValidationTests
     }
 
     [Fact]
-    public void Greyscale_water_stays_below_the_L45_water_row()
+    public void Greyscale_water_row_holds_at_the_coarse_tier()
     {
-        // §11's greyscale row reads "water L* < 45, land L* > 45 | hard". The water half holds for
-        // the study's palette (lightest water role is water_shallow at L* 40.1). The land half is a
-        // STUDY SELF-CONTRADICTION — §8.1 lists forest L* 35.1 and mud L* 33.9, both below 45 — and
-        // it is pinned by the test below and surfaced for a PO ruling rather than silently dropped.
-        Assert.True(Report.Value.LightestWaterL < 45.0, $"lightest water L* is {Report.Value.LightestWaterL:F1}");
-    }
+        // §11's greyscale row, amended 2026-11-30 (PO ruling t_a4781f81 point 1, option A).
+        //
+        // As written the row read "water L* < 45, land L* > 45" and was marked hard. The land
+        // half was unsatisfiable and contradicted §8.2 of the same document: §8.2 gives the
+        // ground band as 35–88, and §8.1 lists three land roles below 45 (forest 35.1,
+        // marsh 36.9, mud 33.9). The row is replaced by the value ladder's real invariant.
+        //
+        // §8.2's own invariant — "water is always darker than the land it touches" — is what the
+        // amendment adopts, but its per-contact form is NOT true at the tier this test measures.
+        // This test runs on the coarse TerrainModel (passes 1–5), and that model has no §8.4
+        // ecotone pass: water_shallow (L* 40.1) sits directly against forest (L* 35.1) at 6,951
+        // contacts on the canonical seed, and every one of the 12 canonical seeds fails
+        // (worst waterL − landL = +5.0). The per-contact claim is therefore owned by the
+        // render/visual gate (§11, below), where the §8.4 wet-sand ecotone exists — not by a
+        // coarse-model self-assertion.
+        //
+        // What the palette does guarantee, and what this asserts at the coarse tier:
+        //   1. the water half of the global band — lightest water role L* < 45 (water_shallow 40.1);
+        //   2. water reads darker than the §8.4 shore band it meets — the wet-sand ecotone role
+        //      (TerrainPalette.Sand, L* 88.0) that §8.4 inserts between water and land.
+        Assert.True(Report.Value.LightestWaterL < 45.0,
+            $"lightest water L* is {Report.Value.LightestWaterL:F1} — the §11 water half (L* < 45) is broken");
 
-    [Fact]
-    public void The_studys_own_palette_violates_the_greyscale_land_L45_row()
-    {
-        // Pins the contradiction loudly instead of hiding it. §11 marks "land L* > 45" hard, but
-        // §8.1's own table lists forest L* 35.1 and mud L* 33.9, both below 45, and this palette is
-        // built from that table. §8.2's weaker claim — "water is always darker than the land it
-        // touches" — fails in the same 35–40 L* band: water_shallow L* 40.1 is lighter than forest
-        // 35.1 and mud 33.9. The row is unmeetable inside the study and needs a PO ruling (amend
-        // §11, or accept the overlap explicitly). This test fails loudly if the palette is ever
-        // changed, so the ruling request cannot be forgotten.
-        Assert.True(TerrainPalette.Forest.L < 45.0 && TerrainPalette.Mud.L < 45.0,
-            "§8.1 no longer lists a land role below L* 45 — revisit the PO ruling request");
-        Assert.True(TerrainPalette.WaterShallow.L > TerrainPalette.Forest.L,
-            "§8.1 no longer overlaps water and land in greyscale — revisit the PO ruling request");
-        Assert.True(Report.Value.DarkestLandL < 45.0,
-            "the §11 land L* > 45 row is now satisfiable — revisit the PO ruling request");
+        var shore = TerrainPalette.Sand;
+        Assert.True(Report.Value.LightestWaterL < shore.L,
+            $"lightest water L* {Report.Value.LightestWaterL:F1} is not darker than the §8.4 shore role " +
+            $"{shore.Name} L* {shore.L:F1} — the adopted adjacency invariant is broken");
     }
 }

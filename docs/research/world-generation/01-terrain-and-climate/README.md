@@ -583,7 +583,19 @@ Every generation run should be able to print a report, and every report should h
 | Biome area | no biome > 35% of land, none < 0.5% | — | monobiome worlds and invisible biomes |
 | Speckle | connected components of any biome ≤ 1 per 40 km² | — | salt-and-pepper detection |
 | Palette | every adjacent pair ΔE₇₆ ≥ 10 | hard | legibility, incl. CVD simulation |
-| Greyscale | water L* < 45, land L* > 45 | hard | the "does it read desaturated" test |
+| Greyscale | water L* < 45, and water darker than the §8.4 shore band it meets (coarse terrain tier); the per-contact form is the render gate's, where the §8.4 ecotone exists | hard | the "does it read desaturated" test |
+
+> **CORRECTION 2026-11-30 (PO ruling t_a4781f81, point 1) — the greyscale row is restated.** The row read
+> "water L\* < 45, **land L\* > 45**". The land half was unsatisfiable and contradicted this document's own
+> §8.2: the ground band is 35–88, and §8.1 lists three land roles below L\* 45 (forest 35.1, marsh 36.9,
+> mud 33.9). It is replaced by the value ladder's real invariant — the water half, plus water darker than the
+> shore band it meets. The **per-contact** form of §8.2's invariant ("at every water-land contact the water is
+> darker than the land it touches") is **not** asserted at the coarse terrain tier, which has no §8.4 ecotone
+> pass (`water_shallow` L\* 40.1 sits directly against `forest` L\* 35.1 there); that claim belongs to the
+> **render/visual gate** below, where the ecotone exists. Restating the row rather than re-deriving the ground
+> ladder is deliberate: it changes no colour value, so nothing in the render moves. Re-deriving the ladder would
+> change palette values and force a golden-digest re-pin plus a fresh ΔE₇₆ ≥ 10.3 re-verification under
+> simulated deuteranopia/protanopia.
 
 Golden seeds: 12–16 canonical `worldSeed` values, each pinned by a digest of the coarse model and of a 512×512
 tile render. Any change to the pipeline that moves those digests is a *world change* and must be a deliberate,
