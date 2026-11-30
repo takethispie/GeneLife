@@ -189,7 +189,8 @@ static void Print(TerrainReport r)
     Line($"river width         {r.MinRiverWidthTiles}–{r.MaxRiverWidthTiles} tiles  (hard 3–200)");
     Line($"flow graph forest   {r.FlowGraphIsForest}  (hard true)");
     Line($"lakes               {r.Lakes} total · {r.LakesWithOneOutlet} one-outlet · {r.EndorheicLakes} endorheic · {r.LakesWithManyOutlets} many-outlet");
-    Line($"biome share         max {r.MaxBiomeSharePercent:F1} % ({r.MaxBiome}, target ≤ 35 %) · min {r.MinBiomeSharePercent:F2} % ({r.MinBiome}, target ≥ 0.5 %)");
+    Line($"biome share         max {r.MaxBiomeSharePercent:F1} % ({r.MaxBiome}, target ≤ 35 %) · min present {r.MinPresentBiomeSharePercent:F2} % ({r.MinPresentBiome}, target ≥ 0.5 %; all-declared min {r.MinBiomeSharePercent:F2} % [{r.MinBiome}])");
+    Line($"  merged away       {(r.MergedAwayBiomes.Count == 0 ? "(none)" : string.Join(", ", r.MergedAwayBiomes))} (§8.3 folded a below-floor biome into a neighbour; still visible as 0 % below)");
     Line($"biome components    max {r.MaxBiomeComponents} (speckle budget ≤ {r.SpeckleBudget} per 40 km²)");
     Line($"  of which islands  max {r.MaxBiomeIslandComponents} (water-isolated land — a river/lake cut a piece off; reclassification cannot merge it)");
     Line($"  speckle proper    max {r.MaxBiomeComponentsExcludingIslands} (the part the S8 cleanup can act on)");

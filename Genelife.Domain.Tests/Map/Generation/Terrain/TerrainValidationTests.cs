@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Genelife.Map;
 using Genelife.Map.Generation.Terrain;
 
@@ -16,30 +17,36 @@ namespace Genelife.UnitTests.Map.Generation.Terrain;
 /// </summary>
 public class TerrainValidationTests
 {
-    private static readonly Lazy<TerrainReport> Report = new(() =>
-    {
-        var model = TerrainModelBuilder.Build(new MapOptions { Seed = 20261130, Width = 16000, Height = 16000 });
-        return TerrainValidation.Measure(model);
-    });
+    private const int ProductExtent = 16000;
+
+    // The §11 rows are measured on the product world (256 km²). Building one is a few
+    // seconds, so each seed's report is built once and shared across the tests below.
+    private static readonly ConcurrentDictionary<int, TerrainReport> Reports = new();
+
+    private static TerrainReport ReportFor(int seed) => Reports.GetOrAdd(seed, s =>
+        TerrainValidation.Measure(TerrainModelBuilder.Build(
+            new MapOptions { Seed = s, Width = ProductExtent, Height = ProductExtent })));
+
+    private static TerrainReport Report => ReportFor(20261130);
 
     [Fact]
     public void There_is_no_ocean_land_is_the_whole_world()
     {
         // The withdrawn criterion, restated as the ruling it became: no sea.
-        Assert.True(Report.Value.WaterFraction < 0.05, $"water covers {Report.Value.WaterFraction:P1} of the world");
-        Assert.True(Report.Value.LandFraction > 0.95);
+        Assert.True(Report.WaterFraction < 0.05, $"water covers {Report.WaterFraction:P1} of the world");
+        Assert.True(Report.LandFraction > 0.95);
     }
 
     [Fact]
     public void Highest_point_is_within_the_credible_band()
     {
-        Assert.InRange(Report.Value.HighestPointMetres, 1200, 2200);
+        Assert.InRange(Report.HighestPointMetres, 1200, 2200);
     }
 
     [Fact]
     public void Lake_cover_is_between_one_and_four_percent_of_land()
     {
-        Assert.InRange(Report.Value.LakeCoverPercent, 1.0, 4.0);
+        Assert.InRange(Report.LakeCoverPercent, 1.0, 4.0);
     }
 
     [Fact]
@@ -47,20 +54,20 @@ public class TerrainValidationTests
     {
         // §11: "300–900 headwaters (1 024 km²) ±25 %". The world is 256 km², so the
         // count is reported normalised to 1024 km² and the band is the stated ±25 %.
-        Assert.InRange(Report.Value.HeadwatersPer1024Km2, 225, 1125);
+        Assert.InRange(Report.HeadwatersPer1024Km2, 225, 1125);
     }
 
     [Fact]
     public void River_width_stays_inside_the_hard_bounds()
     {
-        Assert.InRange(Report.Value.MinRiverWidthTiles, 3, 200);
-        Assert.InRange(Report.Value.MaxRiverWidthTiles, 3, 200);
+        Assert.InRange(Report.MinRiverWidthTiles, 3, 200);
+        Assert.InRange(Report.MaxRiverWidthTiles, 3, 200);
     }
 
     [Fact]
     public void The_flow_graph_is_an_acyclic_forest()
     {
-        Assert.True(Report.Value.FlowGraphIsForest);
+        Assert.True(Report.FlowGraphIsForest);
     }
 
     [Fact]
@@ -70,44 +77,94 @@ public class TerrainValidationTests
         // "half-outlet artefact", so a lake draining at two or more separated points is a hard
         // failure, not a note. This asserts the invariant directly: the three buckets summing to
         // the total is a bookkeeping check that stays green even when the invariant is broken.
-        Assert.Equal(0, Report.Value.LakesWithManyOutlets);
-        Assert.True(Report.Value.EndorheicLakes > 0, "no deliberate endorheic basin was generated");
+        Assert.Equal(0, Report.LakesWithManyOutlets);
+        Assert.True(Report.EndorheicLakes > 0, "no deliberate endorheic basin was generated");
         Assert.True(
-            Report.Value.LakesWithOneOutlet + Report.Value.EndorheicLakes + Report.Value.LakesWithManyOutlets == Report.Value.Lakes,
+            Report.LakesWithOneOutlet + Report.EndorheicLakes + Report.LakesWithManyOutlets == Report.Lakes,
             "every lake must be classified");
-        Assert.True(Report.Value.LakesWithOneOutlet > 0);
+        Assert.True(Report.LakesWithOneOutlet > 0);
     }
 
     [Fact]
-    public void No_land_biome_dominates_and_none_is_invisible()
+    public void No_land_biome_dominates_and_no_present_biome_is_invisible()
     {
-        Assert.True(Report.Value.MaxBiomeSharePercent <= 35.0, $"{Report.Value.MaxBiome} is {Report.Value.MaxBiomeSharePercent:F1} %");
-        Assert.True(Report.Value.MinBiomeSharePercent >= 0.5, $"{Report.Value.MinBiome} is {Report.Value.MinBiomeSharePercent:F2} %");
+        // §11's biome-area row, amended 2026-11-30 (PO ruling t_a4781f81 point 3): the floor is
+        // measured over PRESENT (emitted) biomes only. A biome §8.3 merged away, or one the
+        // classifier never emitted, reads 0 % and is not an invisible biome. MinBiome is still
+        // reported (the over-all-declared minimum), so the merged-away set stays visible.
+        Assert.True(Report.MaxBiomeSharePercent <= 35.0, $"{Report.MaxBiome} is {Report.MaxBiomeSharePercent:F1} %");
+        Assert.True(
+            Report.MinPresentBiomeSharePercent >= 0.5,
+            $"{Report.MinPresentBiome} is {Report.MinPresentBiomeSharePercent:F2} % of land — a PRESENT biome below the floor");
+    }
+
+    [Theory]
+    [InlineData(20261130)]  // the canonical seed — passed before the amendment too
+    [InlineData(2)]
+    [InlineData(12345)]     // failed on all-declared biomes before the amendment (absent reads 0 %)
+    [InlineData(20261231)]
+    public void Every_present_biome_clears_the_half_percent_floor(int seed)
+    {
+        // The seeds the PO ruling names for the amended biome-area row. The pre-amendment row
+        // measured every declared biome, so a biome the world simply does not contain read 0 %
+        // and the row failed on a world behaving as designed. The amended row measures only the
+        // biomes the classifier emits; the merged-away ids are reported for visibility.
+        var report = ReportFor(seed);
+
+        Assert.True(report.MaxBiomeSharePercent <= 35.0,
+            $"seed {seed}: {report.MaxBiome} is {report.MaxBiomeSharePercent:F1} % of land");
+        Assert.True(report.MinPresentBiomeSharePercent >= 0.5,
+            $"seed {seed}: {report.MinPresentBiome} is {report.MinPresentBiomeSharePercent:F3} % of land — a PRESENT " +
+            $"biome below the floor; §8.3 merged away [{string.Join(",", report.MergedAwayBiomes)}]");
+    }
+
+    [Fact]
+    public void The_floor_row_reports_the_biomes_the_cleanup_merged_away()
+    {
+        // "Keep reporting the merged-away biome ids so the behaviour is visible rather than silent."
+        // §8.3 folds a below-floor biome into a neighbour; on seed 999 that is Alpine. The report must
+        // name it — and every declared land biome must still appear in BiomeShares (a merged-away one
+        // reads 0 %), so the decomposition is never silently dropped from the output.
+        var report = ReportFor(999);
+
+        Assert.NotEmpty(report.MergedAwayBiomes);
+        foreach (var name in report.MergedAwayBiomes)
+        {
+            Assert.Contains(name, BiomeIds.Land.Select(b => b.ToString()));
+            Assert.Contains(name, report.BiomeShares.Keys);
+            Assert.Equal(0.0, report.BiomeShares[name]);
+        }
+
+        Assert.Equal(BiomeIds.Land.Length, report.BiomeShares.Count);
     }
 
     [Fact]
     public void Speckle_is_measured_against_its_budget_with_the_islands_called_out()
     {
-        // §11: "Speckle | connected components of any biome ≤ 1 per 40 km² | — (not hard)".
-        // Measured literally over land cells the world exceeds the budget, and it is not the S8
-        // cleanup's fault: a real drainage network cuts land into islands, and a water-isolated
-        // biome component cannot be merged by reclassification — whatever biome it became, it
-        // would still be a water-isolated component. So the report separates the literal §11
-        // count, the water-isolated islands inside it, and the speckle the cleanup is responsible
-        // for, and this asserts the last one. The literal number is reported (and surfaced for a
-        // PO ruling) rather than silently narrowed away.
+        // §11's speckle row, amended 2026-11-30 (PO ruling t_a4781f81 point 2): the row now names the
+        // metric the S8 cleanup is responsible for — a component is counted when its isolation is NOT
+        // attributable to water. Measured literally over land the world exceeds the budget, and most of
+        // what it counts is not speckle: a drainage network cuts land into water-isolated islands, and a
+        // land piece whose only 4-neighbours are water would still be water-isolated whatever biome it
+        // became — reclassification cannot merge it. So the report keeps all three numbers
+        // (literal, islands, cleanup-attributable) and this asserts the cleanup-attributable one against
+        // the existing budget. It is a real assertion, not a pass by construction: with the S8 cleanup
+        // defeated the cleanup-attributable count rises from 4 to 362 on this seed.
         Assert.True(
-            Report.Value.MaxBiomeComponentsExcludingIslands <= Report.Value.SpeckleBudget,
-            $"the S8 cleanup left {Report.Value.MaxBiomeComponentsExcludingIslands} non-island components vs a budget of {Report.Value.SpeckleBudget}");
+            Report.MaxBiomeComponentsExcludingIslands <= Report.SpeckleBudget,
+            $"the S8 cleanup left {Report.MaxBiomeComponentsExcludingIslands} non-island components vs a budget of {Report.SpeckleBudget}");
         Assert.True(
-            Report.Value.MaxBiomeComponentsExcludingIslands <= Report.Value.MaxBiomeComponents,
+            Report.MaxBiomeComponentsExcludingIslands <= Report.MaxBiomeComponents,
             "the non-island count cannot exceed the literal count");
+        Assert.True(
+            Report.MaxBiomeIslandComponents <= Report.MaxBiomeComponents,
+            "the water-isolated island count cannot exceed the literal count");
     }
 
     [Fact]
     public void The_palette_keeps_its_normal_vision_separation_floor()
     {
-        Assert.True(Report.Value.MinPairwiseDeltaE >= 10.0, $"closest pair {Report.Value.MinDeltaEPair} is ΔE {Report.Value.MinPairwiseDeltaE:F1}");
+        Assert.True(Report.MinPairwiseDeltaE >= 10.0, $"closest pair {Report.MinDeltaEPair} is ΔE {Report.MinPairwiseDeltaE:F1}");
     }
 
     [Fact]
@@ -133,12 +190,12 @@ public class TerrainValidationTests
         //   1. the water half of the global band — lightest water role L* < 45 (water_shallow 40.1);
         //   2. water reads darker than the §8.4 shore band it meets — the wet-sand ecotone role
         //      (TerrainPalette.Sand, L* 88.0) that §8.4 inserts between water and land.
-        Assert.True(Report.Value.LightestWaterL < 45.0,
-            $"lightest water L* is {Report.Value.LightestWaterL:F1} — the §11 water half (L* < 45) is broken");
+        Assert.True(Report.LightestWaterL < 45.0,
+            $"lightest water L* is {Report.LightestWaterL:F1} — the §11 water half (L* < 45) is broken");
 
         var shore = TerrainPalette.Sand;
-        Assert.True(Report.Value.LightestWaterL < shore.L,
-            $"lightest water L* {Report.Value.LightestWaterL:F1} is not darker than the §8.4 shore role " +
+        Assert.True(Report.LightestWaterL < shore.L,
+            $"lightest water L* {Report.LightestWaterL:F1} is not darker than the §8.4 shore role " +
             $"{shore.Name} L* {shore.L:F1} — the adopted adjacency invariant is broken");
     }
 }

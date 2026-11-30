@@ -50,6 +50,22 @@ public sealed record TerrainReport
     public required int MaxBiomeComponentsExcludingIslands { get; init; }
     public required int MaxBiomeIslandComponents { get; init; }
 
+    /// <summary>
+    /// The §11 biome-area floor measured over <b>present</b> (emitted) biomes only: the smallest
+    /// land share among the biomes the classifier actually emits. A biome §8.3 merged away reads
+    /// 0 % land, so measuring it would fail a world that behaved exactly as designed — see
+    /// <see cref="MergedAwayBiomes"/>.
+    /// </summary>
+    public required double MinPresentBiomeSharePercent { get; init; }
+    public required string MinPresentBiome { get; init; }
+
+    /// <summary>
+    /// The declared land biomes the §8.3 cleanup merged away — emitted by the classifier, then
+    /// folded into a neighbour because they fell below the floor. Reported so the §8.3 behaviour
+    /// stays visible (each reads 0 % in <see cref="BiomeShares"/>) rather than silent.
+    /// </summary>
+    public required IReadOnlyList<string> MergedAwayBiomes { get; init; }
+
     public required IReadOnlyDictionary<string, double> BiomeShares { get; init; }
     public required IReadOnlyDictionary<string, int> BiomeComponents { get; init; }
 
@@ -92,7 +108,7 @@ public static class TerrainValidation
 
         var (headwaters, minWidth, maxWidth) = MeasureRivers(model);
         var (lakes, oneOutlet, endorheic, manyOutlets) = MeasureLakes(model);
-        var (shares, maxShare, minShare, maxBiome, minBiome, maxComponents, maxIslands, maxNonIsland, components) = MeasureBiomes(model);
+        var (shares, maxShare, minShare, maxBiome, minBiome, maxComponents, maxIslands, maxNonIsland, components, minPresentShare, minPresentBiome) = MeasureBiomes(model);
 
         var minDeltaE = TerrainPalette.MinPairwiseDeltaE(out var roleA, out var roleB);
         var (lightestWater, darkestLand) = TerrainPalette.Greyscale(out var lw, out var dl);
@@ -124,6 +140,9 @@ public static class TerrainValidation
             SpeckleBudget = (int)Math.Floor(worldKm2 / 40.0),
             MaxBiomeComponentsExcludingIslands = maxNonIsland,
             MaxBiomeIslandComponents = maxIslands,
+            MinPresentBiomeSharePercent = minPresentShare,
+            MinPresentBiome = minPresentBiome,
+            MergedAwayBiomes = model.MergedAwayBiomeIds.Select(id => ((BiomeId)id).ToString()).ToArray(),
             BiomeShares = shares,
             BiomeComponents = components,
             MinPairwiseDeltaE = minDeltaE,
@@ -288,7 +307,7 @@ public static class TerrainValidation
         return true;
     }
 
-    private static (IReadOnlyDictionary<string, double> Shares, double Max, double Min, string MaxBiome, string MinBiome, int MaxComponents, int MaxIslands, int MaxNonIsland, IReadOnlyDictionary<string, int> Components)
+    private static (IReadOnlyDictionary<string, double> Shares, double Max, double Min, string MaxBiome, string MinBiome, int MaxComponents, int MaxIslands, int MaxNonIsland, IReadOnlyDictionary<string, int> Components, double MinPresent, string MinPresentBiome)
         MeasureBiomes(TerrainModel model)
     {
         var grid = model.Grid;
@@ -307,7 +326,8 @@ public static class TerrainValidation
         var shares = new Dictionary<string, double>();
         var components = new Dictionary<string, int>();
         double max = 0, min = double.MaxValue;
-        string maxBiome = "-", minBiome = "-";
+        double minPresent = double.MaxValue;
+        string maxBiome = "-", minBiome = "-", minPresentBiome = "-";
         var maxComponents = 0;
         var maxIslands = 0;
         var maxNonIsland = 0;
@@ -319,6 +339,8 @@ public static class TerrainValidation
             shares[biome.ToString()] = share;
             if (share > max) { max = share; maxBiome = biome.ToString(); }
             if (share < min) { min = share; minBiome = biome.ToString(); }
+            // The §11 floor is measured over PRESENT biomes only — a merged-away biome reads 0 %.
+            if (share > 0 && share < minPresent) { minPresent = share; minPresentBiome = biome.ToString(); }
 
             var (count, islands) = CountComponents(model, (byte)biome);
             components[biome.ToString()] = count;
@@ -327,7 +349,7 @@ public static class TerrainValidation
             maxNonIsland = Math.Max(maxNonIsland, count - islands);
         }
 
-        return (shares, max, min == double.MaxValue ? 0 : min, maxBiome, minBiome, maxComponents, maxIslands, maxNonIsland, components);
+        return (shares, max, min == double.MaxValue ? 0 : min, maxBiome, minBiome, maxComponents, maxIslands, maxNonIsland, components, minPresent == double.MaxValue ? 0 : minPresent, minPresentBiome);
     }
 
     /// <summary>

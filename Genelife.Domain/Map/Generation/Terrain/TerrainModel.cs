@@ -95,6 +95,14 @@ public sealed class TerrainModel
     public byte[] Biome { get; }
     public byte[] Material { get; }
 
+    /// <summary>
+    /// The declared land biomes the §8.3 cleanup merged away: present immediately after
+    /// classification, absent after <c>CleanupBiomes</c> folded their land into a neighbour.
+    /// Recorded so the report can name them — each one reads 0 % of land and would otherwise
+    /// trip §11's "none &lt; 0.5 %" row on a world that behaved exactly as designed.
+    /// </summary>
+    public int[] MergedAwayBiomeIds { get; internal set; } = [];
+
     /// <summary>Lakes that are deliberately closed basins (no outlet to the map edge).</summary>
     public int[] EndorheicLakes { get; internal set; } = [];
 
