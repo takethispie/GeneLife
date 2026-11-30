@@ -84,7 +84,7 @@ These are the reconciled defaults from the studies; every one is justified in it
 | Biome share | no biome above 35 % of land | `01` |
 | Palette | **No cap.** One tile = one colour; as many families/variants as the ground needs. Families share one L\* ladder; ΔE₇₆ ≥ 10 kept **only** between classes that are semantically confusable | `06` + PO ruling 2026-11-30 |
 | Per-tile variation | **lightness only**, ±2–3 L\*, wavelength 30–150 tiles, **zero below 6 px/tile** | `06` — prevents pan shimmer; hue variation at <2 px averages to mud |
-| Determinism | positioned hashes keyed by `(seed, pass, purpose, x, y)`; SplitMix64/xoshiro | `01`, `04`, `05` — unanimous; `System.Random` and `string.GetHashCode` are banned by evidence, not taste |
+| Determinism | positioned hashes keyed by `(seed, pass, purpose, x, y)`; SplitMix64/xoshiro | `01`, `04`, `05` — unanimous; `System.Random` and `string.GetHashCode` are banned by evidence, not taste. The ban's scope, and the population/trait exception to it, are recorded in §12. |
 
 ---
 
@@ -102,7 +102,7 @@ These are the reconciled defaults from the studies; every one is justified in it
 | Global licensing shortcut on `SharpNoise` | `05` | **LGPL-3.0**, not MIT as commonly claimed, and stale (2021) |
 | `Triangle.NET` for triangulation | `05` | No licence file, upstream grant unclear, author advises against commercial use — hard blocker |
 | `ImageSharp` for debug output | `05` | Six Labors Split License is Apache only under revenue/OSS conditions; use SkiaSharp (MIT) |
-| `System.Random` as the world PRNG | `01`, `04`, `05` | Microsoft documents that its seeded sequence is not stable across .NET versions — a world-breaking risk |
+| `System.Random` as the world PRNG | `01`, `04`, `05` | Microsoft documents that its seeded sequence is not stable across .NET versions — a world-breaking risk. **Scope: the terrain generator** — the population and trait draws are a documented exception, see §12. |
 | Spectral/rainbow hypsometric tints | `06` | Condemned since Imhof (1850s): continuity of terrain is lost and features cannot be layered on top — exactly the current failure |
 | Per-tile white-noise shading | `06` | Shimmers when panning and averages to mud when zoomed out |
 
@@ -279,3 +279,49 @@ kind of defect that survives review because it looks fine in the seed you happen
 5. `04-minecraft-style-pipeline/` — how it all runs deterministically at scale.
 6. `06-colored-tile-style/` — how it reads, given colour is the only carrier of meaning.
 7. `05-csharp-libraries/` — what to adopt and what to write.
+
+---
+
+## 12. Ruling trail — the `System.Random` ban stops at the terrain generator
+
+**Ruling, 2026-11-30 (Tech Leader).** The study's ban on `System.Random` is scoped to the **terrain
+generator** — `Genelife.Domain/Map/Generation/`, where it is enforced as a contract (`PassContracts.cs`,
+`WorldRandom.cs`) and argued in full in `05-csharp-libraries/README.md` §3. It does **not** reach the
+world-**content** path: the population and trait draws are a **known, documented exception**, not an
+oversight. This section is that record, so the exception is not rediscovered later as a bug.
+
+### 12.1 The six call sites the exception covers
+
+| Call site | Draw | What it decides |
+|---|---|---|
+| `Genelife.Application/Services/PopulationGenerator.cs:88` | `new Random(seed)` | **who exists** — the initial population |
+| `Genelife.Application/Services/HouseholdAssigner.cs:47` | `new Random(seed)` | household membership |
+| `Genelife.Application/Services/HouseholdAssigner.cs:89` | `new Random(seed)` | household membership |
+| `Genelife.Domain/Family/TraitsGenerator.cs:49` | `new Random(DeriveSeed(…))` | **what a genos is** — its base traits |
+| `Genelife.Domain/Family/TraitsInheritance.cs:129` | `new Random(TraitsGenerator.DeriveSeed(…))` | the inherited-trait coin |
+| `Genelife.Domain/Family/TraitsInheritance.cs:137` | `new Random(TraitsGenerator.DeriveSeed(…))` | the trait mutation roll |
+
+### 12.2 Why it is latent, not broken
+
+Every draw above is deterministic **within one .NET version**: the same seed reproduces the same population
+and the same traits on the runtime the world was built on. Nothing is wrong today, and no test is red. The
+defect is a *future* one — it only bites at a runtime upgrade.
+
+### 12.3 The hazard
+
+`System.Random`'s seeded sequence is not guaranteed stable across .NET versions (Microsoft's own "Notes to
+Callers"; see `05-csharp-libraries/README.md` §3). If the population and trait draws keep using it, a .NET
+upgrade can silently change **which genoses exist and what every one of them is** — while the terrain, whose
+generator was moved onto `WorldRandom`, stays bit-identical. That split is the worst case: the map still
+matches its pinned hash, so the world looks unchanged, but every save and replay that depends on population
+or traits has moved underneath it. This is exactly the "world-breaking if adopted later" failure the ban
+exists to prevent, one layer up from where it was written.
+
+### 12.4 The remedy, when it is wanted
+
+Route the six call sites in §12.1 through `WorldRandom` (or an equivalent seeded PRNG) and add golden
+vectors for population and traits, the same way the generator carries `WorldRandomTests`. This is a
+**deliberate world-content change**: for a given seed it produces different genoses with different traits, so
+it moves every save/replay and must be landed as one versioned break, not slipped in beside a runtime
+upgrade. It is deferred, not rejected — the ban's reasoning applies to this path too; only the timing and
+the content-hash break are why it is an exception rather than this card's work.
