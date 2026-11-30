@@ -55,11 +55,25 @@ public static class PassIds
     public static readonly PassId LandUse = new(7);
 
     /// <summary>
-    /// P8 "finish": the composite pass that decides a tile's final
-    /// <see cref="TileFlags"/>. Today it is the only pass, and it is the
-    /// historical classifier unchanged — see <see cref="TerrainClassifyPass"/>.
+    /// P8 "road network": the chunk-tier pass that samples the world-scale road model (world-generation
+    /// pass 8, <c>03-roads-rectilinear</c>) as a per-tile road-class layer. It runs after land use (P7)
+    /// because the network grows over the density field, and before the final composite.
     /// </summary>
-    public static readonly PassId Finish = new(8);
+    public static readonly PassId RoadNetwork = new(8);
+
+    /// <summary>
+    /// P9 "finish": the composite pass that decides a tile's final
+    /// <see cref="TileFlags"/>. It stays the FINAL pass (highest id); later world-generation cards
+    /// insert lower ids in front of it. Today it is the historical classifier unchanged — see
+    /// <see cref="TerrainClassifyPass"/>.
+    ///
+    /// <para>
+    /// Renumbered 8 → 9 when pass 8 (roads) landed, so the pipeline's ids read as the architecture's nine
+    /// passes. It is not a positional-hash salt in the product path (the classifier is a pure function of
+    /// the coordinate, water and the legacy network), so this renumbering moves no golden digest.
+    /// </para>
+    /// </summary>
+    public static readonly PassId Finish = new(9);
 }
 
 /// <summary>The layer ids this codebase assigns.</summary>
@@ -76,4 +90,7 @@ public static class LayerIds
 
     /// <summary>The per-tile land-use class (world-generation pass 7 output) — the shipped zone map.</summary>
     public static readonly LayerId Zone = new(4);
+
+    /// <summary>The per-tile road class (world-generation pass 8 output): <c>RoadClass+1</c>, or 0 for non-road.</summary>
+    public static readonly LayerId Road = new(5);
 }
