@@ -1,5 +1,6 @@
 using Genelife.Map.Generation.Terrain;
 
+using Genelife.Map.Generation.Raster;
 using Genelife.Map.Generation.Roads;
 using Genelife.Map.Generation.Settlement;
 using Genelife.Map.Generation.Zoning;
@@ -160,6 +161,13 @@ public sealed class PassContext
     public RoadNetworkModel? Roads { get; init; }
 
     /// <summary>
+    /// The rasteriser plan (world-generation pass 9): the river geometry after the
+    /// first smoothing stage plus the lake cells. Null unless this context is a
+    /// raster world.
+    /// </summary>
+    public RasteriserPlan? Raster { get; init; }
+
+    /// <summary>
     /// Positional draw for this world: <c>Hash(seed, pass, purpose, x, y)</c>.
     /// Use it for every per-tile decision; never advance a stream inside a pass.
     /// </summary>
@@ -288,6 +296,38 @@ public sealed class PassContext
             Settlements = context.Settlements,
             LandUse = landUse,
             Roads = roads
+        };
+    }
+
+    /// <summary>
+    /// Builds the context for a <b>raster</b> world: the zoned world plus the
+    /// rasteriser plan (river geometry after the first smoothing stage). The
+    /// rasteriser pass (P9) reads this plan and stamps the smoothed banks into
+    /// the tile grid.
+    /// </summary>
+    public static PassContext ForRasterWorld(
+        MapOptions options,
+        MapGenerationOptions? generationOptions = null,
+        TerrainOptions? terrainOptions = null,
+        SettlementOptions? settlementOptions = null,
+        ZoneOptions? zoneOptions = null,
+        RasteriserOptions? rasteriserOptions = null)
+    {
+        var zoned = ForZonedWorld(options, generationOptions, terrainOptions, settlementOptions, zoneOptions);
+        var plan = RasteriserPlan.Build(zoned.Terrain!, rasteriserOptions);
+
+        return new PassContext
+        {
+            Options = zoned.Options,
+            Generation = zoned.Generation,
+            Bounds = zoned.Bounds,
+            Seed = zoned.Seed,
+            Water = zoned.Water,
+            Network = zoned.Network,
+            Terrain = zoned.Terrain,
+            Settlements = zoned.Settlements,
+            LandUse = zoned.LandUse,
+            Raster = plan
         };
     }
 }
