@@ -183,5 +183,6 @@ public class InitialPopulationSpreadTests
         public Task InitializeAsync(CancellationToken ct = default) => Task.CompletedTask;
         public void Save(PersistedWorldState state) { }
         public PersistedWorldState? LoadLatest() => null;
+        public void Clear() { }
     }
 }

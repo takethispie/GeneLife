@@ -110,6 +110,19 @@ public sealed class SnapshotStore : ISnapshotStore, IDisposable
         return state;
     }
 
+    public void Clear()
+    {
+        if (!initialized)
+            throw new InvalidOperationException("Snapshot store is not initialized");
+
+        using var connection = new SqliteConnection(connectionString);
+        connection.Open();
+
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = "DELETE FROM snapshots";
+        cmd.ExecuteNonQuery();
+    }
+
     public void Dispose()
     {
         initialized = false;

@@ -190,7 +190,6 @@ public class SimulationManager : IHostedService, IDisposable
 
             var startTimestamp = Stopwatch.GetTimestamp();
 
-            var previousTick = engine.CurrentTick;
             var previousMap = engine.BuildMapStatus();
             var oldMapId = string.IsNullOrWhiteSpace(previousMap.MapId) ? "world" : previousMap.MapId;
             var oldMapVersion = previousMap.Version;
@@ -205,13 +204,14 @@ public class SimulationManager : IHostedService, IDisposable
                 .ToList();
 
             logger?.LogWarning(
-                "Creating a new world (issued by {IssuedBy}): seed {Seed}, {Width}x{Height}, population {Population}, {PlayerCount} known player(s)",
+                "Creating a new world (issued by {IssuedBy}): seed {Seed}, {Width}x{Height}, population {Population}, {PlayerCount} known player(s), start tick {StartTick}",
                 issuedBy,
                 request.Seed,
                 request.Width,
                 request.Height,
                 request.Population,
-                playerIds.Count);
+                playerIds.Count,
+                SimulationEngine.WorldEpoch);
 
             StopPeriodicSave();
             if (engine.IsRunning)
@@ -229,7 +229,13 @@ public class SimulationManager : IHostedService, IDisposable
                 TileSize = 1f
             };
             engine.RandomSeed = request.PopulationSeed;
-            engine.Initialize(startTick: previousTick + 1);
+            // A fresh world's clock starts at the world epoch, NOT the previous
+            // world's tick. The world clock is the world's AGE; carrying the old tick
+            // forward made a brand-new world inherit the server's calendar position
+            // (t_24c319ad). Monotonicity is not required: the event store appends to
+            // per-event streams ordered by Marten's own sequence, and the snapshot
+            // journal is scoped to the current world by store.Clear() below.
+            engine.Initialize(startTick: SimulationEngine.WorldEpoch);
             StartPeriodicSave();
 
             PopulationGenerationResult? population = null;
@@ -271,6 +277,13 @@ public class SimulationManager : IHostedService, IDisposable
             foreach (var networkId in oldPlacementIds)
                 engine.Emit(new BuildingRemoved(oldMapId, oldMapVersion, networkId, engine.CurrentTick));
 
+            // Drop the replaced world's snapshots before persisting the new one. The
+            // store resolves LoadLatest() by the HIGHEST tick, and the fresh world's
+            // clock restarts at the world epoch (0), so a surviving snapshot from the
+            // replaced world (tick in the hundreds of thousands) would win the next
+            // restore and resurrect it. Scoping the journal to the new world keeps
+            // "highest tick wins" correct within a world without carrying the clock.
+            store.Clear();
             SaveSnapshot();
             await SaveWorldDocumentsAsync();
 
@@ -285,7 +298,8 @@ public class SimulationManager : IHostedService, IDisposable
                 mapStatus.Buildings,
                 population?.Total ?? 0,
                 playerGenosIds.Count,
-                (long)Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds);
+                (long)Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds,
+                engine.CurrentTick);
 
             worldResetNotifier?.NotifyWorldReset(new WorldResetMessage
             {

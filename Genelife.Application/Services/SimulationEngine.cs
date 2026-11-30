@@ -249,6 +249,16 @@ private readonly NetworkIdRegistry networkIds = new();
     public long CurrentTick { get { using (ReadLock()) { return tick; } } }
 
     /// <summary>
+    /// The tick a freshly created world starts at. The world clock measures the
+    /// world's AGE, not the server's uptime: every new world begins here and never
+    /// inherits the replaced world's tick (t_24c319ad). This is safe because nothing
+    /// orders by the tick across worlds — the event store appends to per-event
+    /// streams ordered by Marten's own sequence, and the snapshot journal is scoped
+    /// to one world by <c>ISnapshotStore.Clear()</c>.
+    /// </summary>
+    public const long WorldEpoch = 0;
+
+    /// <summary>
     /// The effective cadence (declared interval plus the registry's phase spread) of
     /// every registered system. Exposed so a perf harness can RECORD when each
     /// periodic pass runs and attribute a spike to a pass's cadence instead of
@@ -361,7 +371,7 @@ private readonly NetworkIdRegistry networkIds = new();
         FamilyHousingPolicy? familyHousingPolicy = null,
         InheritanceOptions? inheritanceOptions = null,
         GuardianshipOptions? guardianshipOptions = null,
-        long startTick = 0)
+        long startTick = WorldEpoch)
     {
         // Do not tear down a running engine's snapshot consumer just because a
         // second Initialize call arrives; the guarded block below returns early.
