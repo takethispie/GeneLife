@@ -740,12 +740,18 @@ private readonly NetworkIdRegistry networkIds = new();
         // event collection no longer block request readers behind the write lock.
         using (ReadLock())
         {
-            // Collecting genos/map events is a full-world pass that only the
-            // persistence writer consumes. Skip it entirely when nobody reads
-            // the outbound channel.
+            // Collecting map events is a full-world pass that only the persistence
+            // writer consumes. Skip it entirely when nobody reads the outbound channel.
+            //
+            // Genos needs are deliberately NOT collected here. Per-tick needs are
+            // derived state the simulation recomputes every tick; event-sourcing them
+            // wrote ~1,500 rows/second into mt_events - 97% of the whole store
+            // (t_e2564c46) - and inlined them onto GenosDocument, which the periodic
+            // world save already writes straight from the live world. The read model's
+            // needs columns are refreshed by WorldSaveService.Build every 30 s, and the
+            // browser client reads needs from the world snapshot, not from an event.
             if (hasEventConsumer)
             {
-                CollectGenosEvents(currentWorld, events);
                 CollectMapEvents(events);
             }
 
@@ -1159,14 +1165,6 @@ private readonly NetworkIdRegistry networkIds = new();
         && a.Height == b.Height
         && a.EntryX == b.EntryX
         && a.EntryY == b.EntryY;
-
-    private void CollectGenosEvents(World world, List<object> events)
-    {        var query = new QueryDescription().WithAll<Needs, NetworkId>();
-        world.Query(in query, (ref Needs needs, ref NetworkId nid) =>
-        {
-            events.Add(new GenosNeedsChanged(nid.Value, needs.Hunger, needs.Energy, needs.Hygiene, needs.Bladder));
-        });
-    }
 
     private void DrainCommands()
     {
