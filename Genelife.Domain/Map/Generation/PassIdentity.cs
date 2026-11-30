@@ -1,0 +1,51 @@
+namespace Genelife.Map.Generation;
+
+/// <summary>
+/// The identity of one pass in the world-generation pipeline.
+///
+/// <para>
+/// A <see cref="PassId"/> is ordered and part of the pass DAG contract: passes
+/// execute in strictly ascending id order, so a dependency is always a lower id
+/// and an order can never be ambiguous. It is also the salt half of the
+/// positional hash (<see cref="WorldRandom.Positional"/>) and, once a pass is
+/// cached, part of the cache key — see
+/// <c>docs/research/world-generation/04-minecraft-style-pipeline/README.md</c>
+/// §3.2 and §7.1.
+/// </para>
+/// </summary>
+public readonly record struct PassId(byte Value)
+{
+    public override string ToString() => $"P{Value}";
+}
+
+/// <summary>
+/// The identity of one per-tile data layer produced by a pass (for example the
+/// final composite tiles, or a later pass's ground material). Bounded to a byte
+/// so a layer id can never be confused with a tile value.
+/// </summary>
+public readonly record struct LayerId(byte Value)
+{
+    public override string ToString() => $"L{Value}";
+}
+
+/// <summary>
+/// The pass ids this codebase assigns. The list is deliberately short today:
+/// the walking skeleton pins the <b>existing</b> classifier as the final pass,
+/// and later cards insert lower ids in front of it.
+/// </summary>
+public static class PassIds
+{
+    /// <summary>
+    /// P8 "finish": the composite pass that decides a tile's final
+    /// <see cref="TileFlags"/>. Today it is the only pass, and it is the
+    /// historical classifier unchanged — see <see cref="TerrainClassifyPass"/>.
+    /// </summary>
+    public static readonly PassId Finish = new(8);
+}
+
+/// <summary>The layer ids this codebase assigns.</summary>
+public static class LayerIds
+{
+    /// <summary>The final composite tile layer — the one the client contract serves.</summary>
+    public static readonly LayerId Tiles = new(1);
+}
