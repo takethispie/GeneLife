@@ -22,8 +22,9 @@ namespace Genelife.UnitTests.Map;
 /// Small extents stay legitimate for tests about extent handling or with no/tiny
 /// populations, so this guard only fires on a LARGE population on a non-product extent
 /// (a fifth of the product population, <see cref="LargePopulation"/>). The accepted fixture is
-/// the PO ruling's 256x256 with 500 genoses (keep the geometry, change the population) —
-/// 10x less dense than the 5000 that caused the cliff. It reads the test sources with Roslyn
+/// the PO ruling's 256x256 (keep the geometry, change the population) at a tenth of the
+/// product population, so it scales with the default instead of pinning the number that
+/// fitted an older one. It reads the test sources with Roslyn
 /// rather than a hand-maintained list, so a future <c>new CreateMapRequest(seed, 256, 256, 5000, …)</c>
 /// fails here instead of silently re-introducing the density cliff.
 /// </para>

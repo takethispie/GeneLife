@@ -24,10 +24,14 @@ public class WorldScaleGuardRuleTests
     }
 
     [Fact]
-    public void The_accepted_fixture_of_500_in_256x256_is_allowed()
+    public void The_accepted_fixture_on_a_cramped_extent_is_allowed()
     {
-        // The PO ruling (t_2b3900e0): keep the 256x256 geometry, drop the population to 500.
-        Assert.Null(WorldScaleGuardTests.Describe(width: 256, height: 256, population: 500));
+        // The PO ruling (t_2b3900e0): keep the 256x256 geometry, drop the population well
+        // below the product's. It derives from the product default (a tenth of it) rather
+        // than pinning the 500 that fitted the old 5,000, so it stays below the floor
+        // (LargePopulation = Default / 5) as the default moves.
+        Assert.Null(WorldScaleGuardTests.Describe(
+            width: 256, height: 256, population: WorldPopulation.Default / 10));
     }
 
     [Fact]
