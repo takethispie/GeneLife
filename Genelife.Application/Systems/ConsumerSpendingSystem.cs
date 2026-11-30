@@ -78,7 +78,7 @@ public class ConsumerSpendingSystem : ISimulationSystem
         }
     }
 
-    private (Money Spent, Money Unmet) Spend(long tick, Entity genos, List<Supplier> suppliers, Random random)
+    private (Money Spent, Money Unmet) Spend(long tick, Entity genos, SupplierPool suppliers, Random random)
     {
         var payer = PayerFor(genos);
         ref var wallet = ref world.Get<Wallet>(payer);
@@ -291,7 +291,7 @@ public class ConsumerSpendingSystem : ISimulationSystem
         Money budget,
         Entity genos,
         Entity payer,
-        List<Supplier> suppliers,
+        SupplierPool suppliers,
         Random random,
         ref ConsumptionState state,
         ref Money unmet,
@@ -369,7 +369,7 @@ public class ConsumerSpendingSystem : ISimulationSystem
         }
     }
 
-    private List<Supplier> CollectSuppliers()
+    private SupplierPool CollectSuppliers()
     {
         var capacityByCompany = new Dictionary<Entity, int>();
         var officeQuery = new QueryDescription().WithAll<Office>();
@@ -399,28 +399,62 @@ public class ConsumerSpendingSystem : ISimulationSystem
                 capacity));
         });
 
-        return suppliers;
+        return BuildPool(suppliers);
     }
 
-    private static Supplier? ChooseSupplier(List<Supplier> suppliers, Random random)
+    /// <summary>
+    /// Freezes the supplier weights into a prefix-sum array once per pass. Every
+    /// purchase then binary-searches that array instead of walking the whole
+    /// supplier list twice, which had made the monthly pass
+    /// O(households x categories x suppliers). The drawn supplier is exactly the
+    /// one the linear scan returned - the first whose cumulative weight exceeds
+    /// the roll - and <c>random.Next(total)</c> is still consumed once per
+    /// purchase with the same total, so the produced purchase set is unchanged.
+    /// </summary>
+    private static SupplierPool BuildPool(List<Supplier> suppliers)
     {
-        var total = 0;
-        foreach (var supplier in suppliers)
-            total += supplier.Weight;
-
-        if (total <= 0)
-            return null;
-
-        var roll = random.Next(total);
-        foreach (var supplier in suppliers)
+        var cumulative = new int[suppliers.Count];
+        var running = 0;
+        for (var i = 0; i < suppliers.Count; i++)
         {
-            roll -= supplier.Weight;
-            if (roll < 0)
-                return supplier;
+            running += suppliers[i].Weight;
+            cumulative[i] = running;
         }
 
-        return suppliers[^1];
+        return new SupplierPool(suppliers, cumulative, running);
+    }
+
+    private static Supplier? ChooseSupplier(SupplierPool pool, Random random)
+    {
+        if (pool.Total <= 0)
+            return null;
+
+        var roll = random.Next(pool.Total);
+
+        // First supplier whose cumulative weight exceeds the roll: the same
+        // supplier the linear scan returned.
+        var low = 0;
+        var high = pool.Cumulative.Length - 1;
+        while (low < high)
+        {
+            var mid = low + ((high - low) >> 1);
+            if (pool.Cumulative[mid] > roll)
+                high = mid;
+            else
+                low = mid + 1;
+        }
+
+        return pool.Suppliers[low];
     }
 
     private sealed record Supplier(Entity Company, ulong NetworkId, int Weight, int Employees, int Capacity);
+
+    /// <summary>
+    /// The supplier list with its prefix-sum weight index, built once per pass so
+    /// each purchase draw costs O(log suppliers) instead of O(suppliers).
+    /// </summary>
+    private readonly record struct SupplierPool(List<Supplier> Suppliers, int[] Cumulative, int Total)
+    {
+        public int Count => Suppliers.Count;
+    }
 }
