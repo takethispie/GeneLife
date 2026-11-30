@@ -62,18 +62,26 @@ public static class PassIds
     public static readonly PassId RoadNetwork = new(8);
 
     /// <summary>
-    /// P9 "finish": the composite pass that decides a tile's final
+    /// P9 "rasterise + dress": the per-tile pass that stamps the smoothed river
+    /// banks and dresses the tile grid (biome, elevation, moisture, land use,
+    /// slope, material and variant).
+    /// </summary>
+    public static readonly PassId Raster = new(9);
+
+    /// <summary>
+    /// P10 "finish": the composite pass that decides a tile's final
     /// <see cref="TileFlags"/>. It stays the FINAL pass (highest id); later world-generation cards
     /// insert lower ids in front of it. Today it is the historical classifier unchanged — see
     /// <see cref="TerrainClassifyPass"/>.
     ///
     /// <para>
-    /// Renumbered 8 → 9 when pass 8 (roads) landed, so the pipeline's ids read as the architecture's nine
-    /// passes. It is not a positional-hash salt in the product path (the classifier is a pure function of
-    /// the coordinate, water and the legacy network), so this renumbering moves no golden digest.
+    /// Renumbered 8 → 9 when pass 8 (roads) landed and 9 → 10 when pass 9 (rasterise + dress) landed,
+    /// so the pipeline's ids read as the architecture's nine passes and the classifier stays last. It is
+    /// not a positional-hash salt in the product path (the classifier is a pure function of the
+    /// coordinate, water and the legacy network), so these renumberings move no golden digest.
     /// </para>
     /// </summary>
-    public static readonly PassId Finish = new(9);
+    public static readonly PassId Finish = new(10);
 }
 
 /// <summary>The layer ids this codebase assigns.</summary>
@@ -93,4 +101,7 @@ public static class LayerIds
 
     /// <summary>The per-tile road class (world-generation pass 8 output): <c>RoadClass+1</c>, or 0 for non-road.</summary>
     public static readonly LayerId Road = new(5);
+
+    /// <summary>The composite tile layer produced by the rasteriser and dressing pass (world-generation pass 9).</summary>
+    public static readonly LayerId RasterTiles = new(6);
 }
