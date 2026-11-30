@@ -51,6 +51,11 @@ public sealed class EndpointParityTests : IClassFixture<TestApplicationFactory>
     public async Task Simulation_start_is_idempotent_at_the_route()
     {
         var client = CreateClient(AdminToken());
+
+        // Stand up a populated world first: a population-less world is now refused
+        // with 409 (t_7a75bd2a), so start is only meaningful once people exist.
+        await TestSupport.SimulationTestHelpers.EnsureSimulationRunningAsync(client, CancellationToken);
+
         await client.PostAsync("/api/simulation/stop", null, CancellationToken);
 
         var first = await client.PostAsync("/api/simulation/start", null, CancellationToken);
@@ -95,7 +100,7 @@ public sealed class EndpointParityTests : IClassFixture<TestApplicationFactory>
     public async Task Company_routes_keep_created_and_accepted_status_codes()
     {
         var client = CreateClient(AdminToken());
-        await client.PostAsync("/api/simulation/start", null, CancellationToken);
+        await TestSupport.SimulationTestHelpers.EnsureSimulationRunningAsync(client, CancellationToken);
 
         var create = await client.PostAsJsonAsync("/api/companies",
             new { name = $"Parity Co {Guid.NewGuid():N}" }, CancellationToken);

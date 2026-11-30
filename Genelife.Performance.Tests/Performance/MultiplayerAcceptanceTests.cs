@@ -45,12 +45,7 @@ public sealed class MultiplayerAcceptanceTests : IClassFixture<TestApplicationFa
         client.DefaultRequestHeaders.Authorization =
             new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", AdminToken());
 
-        var response = await client.PostAsync("/api/simulation/start", null, CancellationToken);
-        if (response.StatusCode is not System.Net.HttpStatusCode.OK
-            and not System.Net.HttpStatusCode.BadRequest)
-        {
-            response.EnsureSuccessStatusCode();
-        }
+        await TestSupport.SimulationTestHelpers.EnsureSimulationRunningAsync(client, CancellationToken);
 
         return client;
     }
