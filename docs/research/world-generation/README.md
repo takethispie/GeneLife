@@ -1,0 +1,187 @@
+# World generation — research index and integration decisions
+
+**Date:** 2026-11-30 · **Status:** research complete for ground / water / parks / roads.
+**Buildings are a separate, later stream — nothing here pre-empts it.**
+
+This folder holds a full rework study for GeneLife's world generator: six independent research streams
+(≈37,700 words, 236 KB) plus an architecture document that integrates them. Start with
+**[`00-architecture.md`](00-architecture.md)** for the pipeline; use this page for the decisions, the
+numbers, and where the streams disagreed.
+
+---
+
+## 1. The constraints everything was judged against
+
+| # | Constraint | Source |
+|---|---|---|
+| 1 | 1 tile = **1 m²**; world is a region ~16–32 km per side | PO |
+| 2 | Roads are **straight cardinal segments only** — no diagonal or curved road art | PO |
+| 3 | **2 tiles is a minimum road width**, not a fixed width ("imagine small countryside roads") | PO ruling 2026-11-29 |
+| 4 | Multi-pass generation producing a **natural zone distribution**, not rings | PO |
+| 5 | **Flat coloured tiles are the definitive art style** — no textures, sprites or icons | PO |
+| 6 | Must be implementable in **C#** | PO |
+| 7 | Research must **not** be limited by performance, by the current implementation, or by project specifics | PO |
+
+Scope: ground, water, parks, roads. No buildings, no balance, no art assets.
+
+---
+
+## 2. The streams
+
+| Folder | Words | What it settles |
+|---|---|---|
+| [`01-terrain-and-climate/`](01-terrain-and-climate/README.md) | 6,888 | Landform, elevation, erosion, hydrology, climate, biomes, and the flat-colour art rules that follow from them |
+| [`02-settlements-and-zoning/`](02-settlements-and-zoning/README.md) | 7,297 | Settlement siting and land-use distribution — the stream that kills the concentric look |
+| [`03-roads-rectilinear/`](03-roads-rectilinear/README.md) | 5,704 | Cardinal-only, width-hierarchical road networks, junction rasterisation and invariants |
+| [`04-minecraft-style-pipeline/`](04-minecraft-style-pipeline/README.md) | 8,084 | Multi-pass architecture, determinism model, chunking, and the engineering estimate |
+| [`05-csharp-libraries/`](05-csharp-libraries/README.md) | 3,912 | Licence-verified library survey and what to write in-house |
+| [`06-colored-tile-style/`](06-colored-tile-style/README.md) | 5,414 | Palette architecture and the acceptance tests that make "reads as a place" measurable |
+
+The single most important finding of the whole study, from **02**:
+
+> Concentric zoning is a **code-shape artefact, not a tuning problem**. Any `zone = f(single distance
+> scalar)` with thresholds produces nested level sets — rings — and noise only makes them wobbly rings.
+> The fix is structural: **every zone class owns an independent score field and the tile takes the
+> argmax**, so level sets cross instead of nest.
+
+That is exactly what today's generator does wrong (`ZoneAt` is a distance band with thresholds), and no
+amount of parameter tuning fixes it.
+
+---
+
+## 3. Where the streams disagreed, and how I resolved it
+
+Six independent studies were deliberately not coordinated, so their differences are informative. Four
+mattered:
+
+| Disagreement | Positions | Resolution |
+|---|---|---|
+| **Coarse-grid resolution** | `01` wants scalar fields at **16 m** per cell; `04` proposes one coarse cell per **64 tiles** | They are different *layers*, not competing choices. **Scalar fields** (elevation, temperature, moisture) live at **16-tile cells** because river and coastline accuracy demands it. **Settlement and road data are vector** (polylines, polygons) and are resolution-independent. The chunk raster queries both. Adopt `01`'s grid, `04`'s chunk tier. |
+| **Arterial spacing** | `03`'s "Scheme B" proposes arterial pitch **1536** while itself citing Brisbane's **800 m** arterial grid; `00` proposed 400–1000 | Split the tier: **arterial 768–800** inside a settlement's influence, and a separate **trunk** tier at ~1536 for inter-town connectivity. 1536 is a reasonable *regional* road spacing and a poor *intra-urban* one. |
+| **Zone representation** | `02` argues explicitly **against** Voronoi polygons (block-lattice suitability + relaxation); `01` builds on a Voronoi/Delaunay mesh | Both are right at their own scale: **Voronoi for terrain/biome cells** (kilometre scale), **block lattice for urban land use** (80–120 m scale). The urban layer must not inherit polygon edges, because roads are cardinal and blocks are rectangles. |
+| **Colour count** | `01` identifies ~20 biome ids; `06` caps visible fills at ≤8 and ≤6 per viewport | Consistent once split: `BiomeId` (simulation, ~20 values) is separate from `PaletteId` (render, ~8 values). A flat palette cannot carry 20 distinguishable fills, and it should not try. |
+
+---
+
+## 4. The parameter set to take into implementation
+
+These are the reconciled defaults from the studies; every one is justified in its subfolder.
+
+| Parameter | Value | Source / why |
+|---|---|---|
+| Tile | 1 m² | PO |
+| Scalar-field cell | **16 tiles** | `01` — river/coast accuracy vs. cost; 4M cells at 32,000² |
+| Chunk | 64 tiles | existing protocol |
+| Land fraction | **0.45**, sea level at quantile of the elevation histogram | `01` — keeps golden-seed tests stable when noise changes |
+| Relief amplitude | ramp with distance-to-sea over 0–4000 m | `01` — coastal plain → foothills → highlands |
+| Hydrology | Priority-Flood depression fill → D8 accumulation; river width `1.5·A_km²^0.4`, min 3 tiles | `01` — lakes/shorelines/marsh fall out of one pass |
+| Lake cover | 1–4 % of land; 300–900 headwaters per 1024 km² | `01` — runtime credibility asserts |
+| Road widths | **even only**: 2 / 6 / 12 / 20 / 32 | `03` — odd/even parity mismatch forces a 1-tile kerb jog at every junction |
+| Block pitch | local **96**, collector **384**, arterial **768–800**, trunk **1536** | `03` Scheme B (+ §3 resolution) — yields ~90 m blocks and ~17 % road coverage, matching Brisbane's 100×200 m blocks |
+| Boulevards | **two carriageways + median band**, junction boxes excepted over the median | `03` — the median omission silently severs crossing roads (measured: 2 components, no error raised) |
+| Diagonal intent | staircase of cardinal runs, steps 1–2× road width, class ≤ local; perpendicular thickness ≈ 1.41×w | `03` — naive thickened diagonals gave **3 disconnected components** |
+| Biome share | no biome above 35 % of land | `01` |
+| Palette | ≤ 8 visible fills, ≤ 6 per 64×64 viewport, ΔE₇₆ ≥ 10 between classes, L\* ladder water 16–40 / ground 35–88 / rock-snow 56–96 | `06` |
+| Per-tile variation | **lightness only**, ±2–3 L\*, wavelength 30–150 tiles, **zero below 6 px/tile** | `06` — prevents pan shimmer; hue variation at <2 px averages to mud |
+| Determinism | positioned hashes keyed by `(seed, pass, purpose, x, y)`; SplitMix64/xoshiro | `01`, `04`, `05` — unanimous; `System.Random` and `string.GetHashCode` are banned by evidence, not taste |
+
+---
+
+## 5. Approaches rejected across the study
+
+| Rejected | Stream | Why |
+|---|---|---|
+| Tuning the existing distance bands | `02` | Rings are produced by the *shape* of the function, not its constants |
+| Burgess concentric model as the design | `02` | The exact artefact being complained about; Hoyt sectors and Harris–Ullman multiple nuclei are the implementable corrections |
+| Shared noise fields across zone classes | `02` | Boundaries coincide → a ring system in disguise |
+| Voronoi polygons as the urban zoning mechanism | `02` | Produces non-rectilinear boundaries that cannot host cardinal roads without arbitrary rasterisation |
+| One 32-wide slab as a boulevard | `03` | Loses the median (often the largest green strip in a centre) and creates one 32-tile junction box |
+| Stamping thickened blocks along a diagonal | `03` | Measured 3 disconnected components on a 6-step diagonal — "agents won't cross" |
+| 1-tile centrelines thickened afterwards | `03` | The source of nearly every junction defect; band union is correct by construction |
+| Global licensing shortcut on `SharpNoise` | `05` | **LGPL-3.0**, not MIT as commonly claimed, and stale (2021) |
+| `Triangle.NET` for triangulation | `05` | No licence file, upstream grant unclear, author advises against commercial use — hard blocker |
+| `ImageSharp` for debug output | `05` | Six Labors Split License is Apache only under revenue/OSS conditions; use SkiaSharp (MIT) |
+| `System.Random` as the world PRNG | `01`, `04`, `05` | Microsoft documents that its seeded sequence is not stable across .NET versions — a world-breaking risk |
+| Spectral/rainbow hypsometric tints | `06` | Condemned since Imhof (1850s): continuity of terrain is lost and features cannot be layered on top — exactly the current failure |
+| Per-tile white-noise shading | `06` | Shimmers when panning and averages to mud when zoomed out |
+
+---
+
+## 6. Libraries — the small set that survived licence verification
+
+| Use | Choice | Licence | Notes |
+|---|---|---|---|
+| Voronoi / Delaunay | **SharpVoronoiLib 1.3.0** | MIT | netstandard2.x + net10.0 targets, Fortune sweep + Lloyd relaxation, clipped cells |
+| Graph algorithms | **QuikGraph 2.5.0** | MS-PL | permissive; file-level reciprocal only if *sources* are modified — we consume binaries |
+| Noise | **FastNoiseLite vendored as a single source file** | MIT | no first-party NuGet; vendor with header + pinned commit; pin behind golden-seed digests |
+| Constrained triangulation / polygon ops (only if needed) | NetTopologySuite 2.6.0 | BSD-3-Clause (EPL/EDL for JTS-derived parts) | verify at adoption time |
+| Optional perf fallback for Delaunay | Delaunator (delaunator-sharp) 1.0.11 | MIT | port of Mapbox Delaunator (ISC) |
+
+**Write in-house:** PRNG (SplitMix64/xoshiro, ~80 LOC + golden vectors), Poisson-disk sampling,
+grid/chunk structures, biome classification, road/zoning graph, Dijkstra maps and A\* with deterministic
+tie-breaks, erosion (no maintained permissive C# implementation exists), seed serialisation, and
+deterministic iteration helpers.
+
+---
+
+## 7. What must be measured before the result is called credible
+
+The words "looks natural" are checkable. Combined from all six streams:
+
+**Structure** — polycentric density field with peaks at geographically sensible sites; road tiles almost
+entirely inside settled classes; **broad** block-area histogram (not a spike at pitch²); monotone
+road-width distribution by class; rivers continuous source→mouth with no lakes on slopes.
+
+**Ring detection** (`02`) — radial class entropy per radius, per-class anisotropy ratio, urban-mask
+boundary fractal dimension 1.2–1.5, and pairwise boundary Jaccard overlap to catch coincident boundaries.
+
+**Road invariants** (`03`) — single connected component; no tile outside an all-road 2×2; no unintended
+enclosed void; **no cut plane of width 1**; junction box exactly `wA × wB`. The cut-plane test is the only
+one that caught a T-junction stem offset by one tile.
+
+**Determinism** (`04`) — same seed/options → identical bytes; **pass-order shuffle test**; **chunk-size
+independence test**; tie-break determinism under parallelism; no dictionary-order or float-cost dependence.
+
+**Colour readability** (`06`) — greyscale Δ ≥ 0.08; survives a 200 px thumbnail; one-second glance test;
+CVD simulation **on rendered screenshots, not swatches**; 8× box-downsample mean check; no pan shimmer;
+≤ 8 visible colours.
+
+**Runtime self-assertions** (`01`) — acyclic flow graph, one lake outlet (or explicitly endorheic),
+1–4 % lake cover, headwater count in range, no biome above 35 % of land, water L\* < 45 and land > 45.
+
+---
+
+## 8. Effort, as estimated by the pipeline stream
+
+`04` puts the full stack at **~17–19 person-weeks**, of which ~4 weeks are the pass framework and the
+determinism harness — and it recommends landing that framework first with the *existing* classifier as the
+final pass (output unchanged, hashes pinned), then adding fields, then swapping the water model as one
+versioned break. That sequencing is adopted in `00-architecture.md` §7.
+
+---
+
+## 9. Open questions for the PO
+
+1. **World extent.** The GDD amendment defers to `MapOptions.Default` (16,000). At 1 m²/tile that is
+   **16 km per side** — a region with a few towns and countryside, not a planet. Confirm 16,000 is the
+   canvas, because every settlement count and density figure in `02` scales from it.
+2. **Coastline blockiness.** At 1 m² tiles a shoreline is a staircase of 1 m steps. Is a visibly blocky
+   coast acceptable (honest to the art style), or must the rasteriser smooth shorelines over 2–3 tiles?
+   Flat colour hides nothing, so this is a visible design decision.
+3. **Median boulevards vs. roads-as-tiles.** Two carriageways plus median consumes 3× the width of a
+   single carriageway. Confirm medians are wanted, since they change both `03`'s junction rules and
+   `06`'s colour budget for parks-in-street.
+4. **Arterial tier inside cities.** §3 proposes arterial 768–800 and trunk 1536. Confirm the trunk tier is
+   wanted in a 16 km world — at that extent a 1.5 km trunk grid yields only ~10 corridors across the map.
+
+---
+
+## 10. Suggested reading order
+
+1. `00-architecture.md` — the nine-pass pipeline and why the order cannot be shuffled.
+2. `02-settlements-and-zoning/` — the structural fix for the complaint that started this work.
+3. `03-roads-rectilinear/` — the hardest constraint (cardinal-only) and its measured failure modes.
+4. `01-terrain-and-climate/` — the layer everything above is built on.
+5. `04-minecraft-style-pipeline/` — how it all runs deterministically at scale.
+6. `06-colored-tile-style/` — how it reads, given colour is the only carrier of meaning.
+7. `05-csharp-libraries/` — what to adopt and what to write.
