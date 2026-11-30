@@ -70,7 +70,7 @@ public sealed class ScheduleStatus
     /// <summary>Window end (exclusive): the first tick of the next in-game day.</summary>
     public long ToTick { get; set; }
 
-    /// <summary>The day length the window is built on (<c>VenueOptions.TicksPerDay</c>).</summary>
+    /// <summary>The day length the window is built on (<c>SimulationClock.TicksPerDay</c>).</summary>
     public int TicksPerDay { get; set; }
 
     /// <summary>Actions in progress now.</summary>

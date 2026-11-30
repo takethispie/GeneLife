@@ -31,8 +31,8 @@ public class SocialGraphTests
     {
         var graph = new SocialGraphService(new SocialGraphOptions
         {
-            FriendRequestLifetimeTicks = 100,
-            FriendDeclineCooldownTicks = 50
+            FriendRequestLifetime = "5s",
+            FriendDeclineCooldown = "2500ms"
         });
 
         var request = graph.RequestFriend("alice", "bob", tick: 1);
@@ -52,7 +52,7 @@ public class SocialGraphTests
     {
         var graph = new SocialGraphService(new SocialGraphOptions
         {
-            FriendRequestLifetimeTicks = 10
+            FriendRequestLifetime = "500ms"
         });
 
         var request = graph.RequestFriend("alice", "bob", tick: 1);
@@ -128,7 +128,7 @@ public class SocialGraphTests
     {
         var graph = new SocialGraphService(new SocialGraphOptions
         {
-            ReportDedupeWindowTicks = 100
+            ReportDedupeWindow = "5s"
         });
         var messageId = Guid.NewGuid();
 

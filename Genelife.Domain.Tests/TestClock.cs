@@ -23,6 +23,8 @@ public static class TestClock
     {
         TicksPerMonth = 100,
         TicksPerPayCycle = 300,
-        TicksPerYear = 1_200
+        TicksPerYear = 1_200,
+        // A day must divide the month; 25 days/month gives a 4-tick day.
+        DaysPerMonth = 25
     };
 }

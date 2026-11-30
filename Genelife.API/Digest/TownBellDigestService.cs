@@ -23,11 +23,16 @@ public sealed class TownBellDigestService : ISimulationEventSink
     private readonly object gate = new();
     private readonly LinkedList<DigestEvent> buffer = new();
     private readonly DigestOptions options;
+    private readonly int window;
 
     private long lastTick;
     private long sessionStartTick;
 
-    public TownBellDigestService(DigestOptions options) => this.options = options;
+    public TownBellDigestService(DigestOptions options, SimulationClock? clock = null)
+    {
+        this.options = options;
+        this.window = (int)(clock ?? SimulationClock.Default).ParseDuration(options.Window);
+    }
 
     /// <summary>Latest tick observed on the channel (the digest's "as of").</summary>
     public long AsOfTick
@@ -86,7 +91,7 @@ public sealed class TownBellDigestService : ISimulationEventSink
     /// <summary>Builds the digest for one player's connected-entity scope.</summary>
     public TownBellDigestDto Build(PlayerDigestScope scope, long? windowTicks = null)
     {
-        var window = windowTicks is > 0 ? windowTicks.Value : options.WindowTicks;
+        var window = windowTicks is > 0 ? windowTicks.Value : this.window;
         long asOf;
         lock (gate)
             asOf = lastTick;

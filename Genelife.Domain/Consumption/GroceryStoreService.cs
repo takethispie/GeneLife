@@ -209,7 +209,8 @@ public sealed class GroceryStoreService
                 inventory.ItemIndex >= GroceryCatalog.Items.Count)
                 continue;
             var item = GroceryCatalog.Items[inventory.ItemIndex];
-            if (tick - inventory.LastRestockTick <= item.ShelfLifeTicks + options.SpoilageGraceTicks)
+            if (tick - inventory.LastRestockTick <=
+                economy.Clock.TicksInSeconds(item.ShelfLifeSeconds + options.SpoilageGraceSeconds))
                 continue;
 
             economy.Emit(new GrocerySpoiled(

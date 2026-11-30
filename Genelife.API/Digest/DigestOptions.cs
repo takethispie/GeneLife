@@ -9,12 +9,12 @@ public sealed class DigestOptions
     public const string SectionName = "Digest";
 
     /// <summary>
-    /// Length of the rolling window in simulation ticks. The digest is a rolling
-    /// view (GDD: "an in-game day, or a session"), so this bounds how far back an
-    /// event can be reported. Default is one in-game pay cycle (864,000 ticks);
-    /// an in-game day is <c>VenueOptions.TicksPerDay</c> (9,600 ticks).
+    /// Length of the rolling window, in clock units (see
+    /// <see cref="SimulationClock.ParseDuration"/>). The digest is a rolling view
+    /// (GDD: "an in-game day, or a session"), so this bounds how far back an
+    /// event can be reported. Default is one pay cycle (3 in-game months).
     /// </summary>
-    public int WindowTicks { get; set; } = 864_000;
+    public string Window { get; set; } = "3 months";
 
     /// <summary>
     /// Maximum number of events retained in memory. The buffer is bounded and

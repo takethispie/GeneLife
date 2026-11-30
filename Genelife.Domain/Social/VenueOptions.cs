@@ -2,47 +2,106 @@ using Genelife.Components.Social;
 
 namespace Genelife.Social;
 
+/// <summary>
+/// Venue configuration. Opening hours are times of day ("07:00") and the
+/// real-time throttles are durations in ms/s (see
+/// <see cref="SimulationClock.ParseDuration"/>) — never raw ticks — so a calendar
+/// rescale changes the hours' meaning with the clock while the anti-spam
+/// throttles (which ride the loop's tick rate, not the calendar) stay put.
+/// </summary>
 public sealed class VenueOptions
 {
-    // One in-game day = 9,600 ticks (8 real minutes at 20 ticks/s).
-    // Positions within the day are the hour x 400 (0..9,599).
-    public int TicksPerDay { get; set; } = 9_600;
     public int CafeCapacity { get; set; } = 8;
     public int ParkCapacity { get; set; } = 20;
     public int CivicCapacity { get; set; } = 16;
     public int OfficeLobbyCapacity { get; set; } = 12;
     public int SchoolYardCapacity { get; set; } = 24;
 
-    public int CafeOpenFromTick { get; set; } = 2_800;   // 07:00
-    public int CafeOpenToTick { get; set; } = 8_800;     // 22:00
-    public int ParkOpenFromTick { get; set; } = 2_400;   // 06:00
-    public int ParkOpenToTick { get; set; } = 8_800;     // 22:00
-    public int CivicOpenFromTick { get; set; } = 2_400;  // 06:00
-    public int CivicOpenToTick { get; set; } = 8_800;    // 22:00
-    public int OfficeLobbyOpenFromTick { get; set; } = 3_200; // 08:00
-    public int OfficeLobbyOpenToTick { get; set; } = 7_200;   // 18:00
-    public int SchoolYardOpenFromTick { get; set; } = 3_200; // 08:00
-    public int SchoolYardOpenToTick { get; set; } = 6_000;   // 15:00
+    public string CafeOpen { get; set; } = "07:00";
+    public string CafeClose { get; set; } = "22:00";
+    public string ParkOpen { get; set; } = "06:00";
+    public string ParkClose { get; set; } = "22:00";
+    public string CivicOpen { get; set; } = "06:00";
+    public string CivicClose { get; set; } = "22:00";
+    public string OfficeLobbyOpen { get; set; } = "08:00";
+    public string OfficeLobbyClose { get; set; } = "18:00";
+    public string SchoolYardOpen { get; set; } = "08:00";
+    public string SchoolYardClose { get; set; } = "15:00";
 
-    public int ActivityCooldownTicks { get; set; } = 5;
-    public int RejectionNoticeCooldownTicks { get; set; } = 25;
-    public int RecentActivityTicks { get; set; } = 100;
+    // Real-time throttles: ride the loop's tick rate, NOT the calendar.
+    public string ActivityCooldown { get; set; } = "250ms";
+    public string RejectionNoticeCooldown { get; set; } = "1250ms";
+    public string RecentActivity { get; set; } = "5s";
     public int RecentActivityLimit { get; set; } = 8;
-    public int ConfigureRefreshTicks { get; set; } = 25;
+    public string ConfigureRefresh { get; set; } = "1250ms";
 
     public void Validate()
     {
-        if (TicksPerDay < 1)
-            throw new InvalidOperationException("Venue:TicksPerDay must be positive.");
         if (CafeCapacity < 1 || ParkCapacity < 1 || CivicCapacity < 1 ||
             OfficeLobbyCapacity < 1 || SchoolYardCapacity < 1)
             throw new InvalidOperationException("Venue capacities must be positive.");
-        if (ActivityCooldownTicks < 0)
+        if (RecentActivityLimit < 1)
+            throw new InvalidOperationException("Venue recent activity limit must be positive.");
+    }
+}
+
+/// <summary>The venue configuration resolved to ticks against a clock.</summary>
+public readonly record struct VenueTuning(
+    int CafeOpen,
+    int CafeClose,
+    int ParkOpen,
+    int ParkClose,
+    int CivicOpen,
+    int CivicClose,
+    int OfficeLobbyOpen,
+    int OfficeLobbyClose,
+    int SchoolYardOpen,
+    int SchoolYardClose,
+    int CafeCapacity,
+    int ParkCapacity,
+    int CivicCapacity,
+    int OfficeLobbyCapacity,
+    int SchoolYardCapacity,
+    int ActivityCooldown,
+    int RejectionNoticeCooldown,
+    int RecentActivity,
+    int RecentActivityLimit,
+    int ConfigureRefresh)
+{
+    public static VenueTuning Resolve(VenueOptions options, SimulationClock clock)
+    {
+        options.Validate();
+
+        var tuning = new VenueTuning(
+            clock.ParseTimeOfDay(options.CafeOpen),
+            clock.ParseTimeOfDay(options.CafeClose),
+            clock.ParseTimeOfDay(options.ParkOpen),
+            clock.ParseTimeOfDay(options.ParkClose),
+            clock.ParseTimeOfDay(options.CivicOpen),
+            clock.ParseTimeOfDay(options.CivicClose),
+            clock.ParseTimeOfDay(options.OfficeLobbyOpen),
+            clock.ParseTimeOfDay(options.OfficeLobbyClose),
+            clock.ParseTimeOfDay(options.SchoolYardOpen),
+            clock.ParseTimeOfDay(options.SchoolYardClose),
+            options.CafeCapacity,
+            options.ParkCapacity,
+            options.CivicCapacity,
+            options.OfficeLobbyCapacity,
+            options.SchoolYardCapacity,
+            (int)clock.ParseDuration(options.ActivityCooldown),
+            (int)clock.ParseDuration(options.RejectionNoticeCooldown),
+            (int)clock.ParseDuration(options.RecentActivity),
+            options.RecentActivityLimit,
+            (int)clock.ParseDuration(options.ConfigureRefresh));
+
+        if (tuning.ActivityCooldown < 0)
             throw new InvalidOperationException("Venue activity cooldown cannot be negative.");
-        if (RecentActivityTicks < 1 || RecentActivityLimit < 1)
-            throw new InvalidOperationException("Venue recent activity settings must be positive.");
-        if (ConfigureRefreshTicks < 1)
+        if (tuning.RecentActivity < 1)
+            throw new InvalidOperationException("Venue recent activity window must be positive.");
+        if (tuning.ConfigureRefresh < 1)
             throw new InvalidOperationException("Venue configure refresh interval must be positive.");
+
+        return tuning;
     }
 
     public SocialVenue DefaultsFor(SocialVenueKind kind) => kind switch
@@ -51,8 +110,8 @@ public sealed class VenueOptions
         {
             Kind = kind,
             Capacity = CafeCapacity,
-            OpenFromTick = CafeOpenFromTick,
-            OpenToTick = CafeOpenToTick,
+            OpenFromTick = CafeOpen,
+            OpenToTick = CafeClose,
             Activities = VenueActivityMask.Sit | VenueActivityMask.Talk
                 | VenueActivityMask.ShareMeal | VenueActivityMask.Cheer
         },
@@ -60,8 +119,8 @@ public sealed class VenueOptions
         {
             Kind = kind,
             Capacity = ParkCapacity,
-            OpenFromTick = ParkOpenFromTick,
-            OpenToTick = ParkOpenToTick,
+            OpenFromTick = ParkOpen,
+            OpenToTick = ParkClose,
             Activities = VenueActivityMask.Sit | VenueActivityMask.Talk
                 | VenueActivityMask.PlayGame | VenueActivityMask.Cheer
         },
@@ -69,8 +128,8 @@ public sealed class VenueOptions
         {
             Kind = kind,
             Capacity = CivicCapacity,
-            OpenFromTick = CivicOpenFromTick,
-            OpenToTick = CivicOpenToTick,
+            OpenFromTick = CivicOpen,
+            OpenToTick = CivicClose,
             Activities = VenueActivityMask.Sit | VenueActivityMask.Talk
                 | VenueActivityMask.ShareMeal | VenueActivityMask.Cheer
         },
@@ -78,16 +137,16 @@ public sealed class VenueOptions
         {
             Kind = kind,
             Capacity = OfficeLobbyCapacity,
-            OpenFromTick = OfficeLobbyOpenFromTick,
-            OpenToTick = OfficeLobbyOpenToTick,
+            OpenFromTick = OfficeLobbyOpen,
+            OpenToTick = OfficeLobbyClose,
             Activities = VenueActivityMask.Sit | VenueActivityMask.Talk | VenueActivityMask.Cheer
         },
         _ => new SocialVenue
         {
             Kind = SocialVenueKind.SchoolYard,
             Capacity = SchoolYardCapacity,
-            OpenFromTick = SchoolYardOpenFromTick,
-            OpenToTick = SchoolYardOpenToTick,
+            OpenFromTick = SchoolYardOpen,
+            OpenToTick = SchoolYardClose,
             Activities = VenueActivityMask.Sit | VenueActivityMask.Talk
                 | VenueActivityMask.PlayGame | VenueActivityMask.Cheer
         }

@@ -38,8 +38,7 @@ SimulationEngine NewEngine()
 }
 
 var clock = SimulationClock.Default;
-var venue = new VenueOptions();
-var ticksPerDay = venue.TicksPerDay;
+var ticksPerDay = clock.TicksPerDay;
 var ticksPerSecond = SimulationLoop.TicksPerSecond;
 
 Console.WriteLine("=== t_c5705f3a — calendar rescale measurement harness ===");
@@ -47,7 +46,7 @@ Console.WriteLine($"{Environment.MachineName}  {Environment.OSVersion}  .NET {En
 Console.WriteLine("clock (SimulationClockOptions defaults): " +
     $"month={clock.TicksPerMonth:N0}  payCycle={clock.TicksPerPayCycle:N0}  year={clock.TicksPerYear:N0}");
 Console.WriteLine($"loop rate: {ticksPerSecond} ticks/s (SimulationLoop.TicksPerSecond, UNCHANGED)");
-Console.WriteLine($"day: {ticksPerDay:N0} ticks (VenueOptions.TicksPerDay) " +
+Console.WriteLine($"day: {ticksPerDay:N0} ticks (SimulationClock.TicksPerDay) " +
     $"-> {ticksPerDay / (double)ticksPerSecond:F0}s real");
 Console.WriteLine();
 

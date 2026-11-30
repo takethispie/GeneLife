@@ -8,7 +8,7 @@ public sealed class GroceryOptions
     public int StockPerItem { get; set; } = 20;
     public int RestockThreshold { get; set; } = 8;
     public int RestockAmount { get; set; } = 12;
-    public int SpoilageGraceTicks { get; set; } = 0;
+    public double SpoilageGraceSeconds { get; set; } = 0;
     public decimal MinimumPriceMultiplier { get; set; } = 0.80m;
     public decimal MaximumPriceMultiplier { get; set; } = 1.40m;
 

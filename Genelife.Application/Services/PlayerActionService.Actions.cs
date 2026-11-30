@@ -172,9 +172,9 @@ public sealed partial class PlayerActionService
             return ActionEvaluation.Refuse(PlayerRefusal.NotAvailable, hiringError);
 
         return ActionEvaluation.Allow(
-            durationTicks: OfferLifetimeTicks,
+            durationTicks: offerLifetime,
             targetHint: Hint("office", NetworkIdOf(office)),
-            plan: new JobApplicationPlan(office, postingEntity, posting, tick + OfferLifetimeTicks));
+            plan: new JobApplicationPlan(office, postingEntity, posting, tick + offerLifetime));
     }
 
     private ActionEvaluation EvaluateAcceptJobOffer(Entity genos, JsonElement payload, long tick)
@@ -241,9 +241,9 @@ public sealed partial class PlayerActionService
 
         return ActionEvaluation.Allow(
             costCents: rent.Cents,
-            durationTicks: OfferLifetimeTicks,
+            durationTicks: offerLifetime,
             targetHint: Hint("unit", NetworkIdOf(unit)),
-            plan: new HousingOfferPlan(unit, property, rent, tick + OfferLifetimeTicks));
+            plan: new HousingOfferPlan(unit, property, rent, tick + offerLifetime));
     }
 
     private ActionEvaluation EvaluateAcceptLease(Entity genos, JsonElement payload, long tick)
@@ -307,7 +307,7 @@ public sealed partial class PlayerActionService
             return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "Choose a different destination.");
 
         var travel = request.DestinationUnitNetworkId != 0
-            ? TravelTicks(genos, world.Get<HousingUnit>(destination).Property)
+            ? TravelDuration(genos, world.Get<HousingUnit>(destination).Property)
             : 0;
         return ActionEvaluation.Allow(
             durationTicks: travel,
@@ -371,7 +371,7 @@ public sealed partial class PlayerActionService
 
             return ActionEvaluation.Allow(
                 costCents: total.Cents,
-                durationTicks: TravelTicks(genos, store),
+                durationTicks: TravelDuration(genos, store),
                 targetHint: Hint("store", NetworkIdOf(store)),
                 plan: new BuyItemPlan(store, seller, item.Id, request.Quantity, total, Grocery: false));
         }
@@ -389,7 +389,7 @@ public sealed partial class PlayerActionService
 
         return ActionEvaluation.Allow(
             costCents: groceryTotal.Cents,
-            durationTicks: TravelTicks(genos, store),
+            durationTicks: TravelDuration(genos, store),
             targetHint: Hint("store", NetworkIdOf(store)),
             plan: new BuyItemPlan(store, seller, grocery.Id, request.Quantity, groceryTotal, Grocery: true));
     }
@@ -466,7 +466,7 @@ public sealed partial class PlayerActionService
                 return ActionEvaluation.RefuseRuntime(playerInvite.Code, playerInvite.Message ?? "Not eligible.");
 
             return ActionEvaluation.Allow(
-                durationTicks: InvitationLifetimeTicks,
+                durationTicks: invitationLifetime,
                 targetHint: Hint("player", 0),
                 plan: new InvitePartnerPlan(target, targetProfile.PlayerId, OtherPlayer: true));
         }
@@ -485,7 +485,7 @@ public sealed partial class PlayerActionService
             return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "An invitation is already pending.");
 
         return ActionEvaluation.Allow(
-            durationTicks: InvitationLifetimeTicks,
+            durationTicks: invitationLifetime,
             targetHint: Hint("genos", NetworkIdOf(target)),
             plan: new InvitePartnerPlan(target, null, OtherPlayer: false));
     }
@@ -508,7 +508,7 @@ public sealed partial class PlayerActionService
             return ActionEvaluation.RefuseRuntime(evaluation.Code, evaluation.Message ?? "Not available.");
 
         return ActionEvaluation.Allow(
-            durationTicks: InvitationLifetimeTicks,
+            durationTicks: invitationLifetime,
             targetHint: Hint("player", 0),
             plan: new InviteCohabitPlan(targetPlayerId));
     }
@@ -627,7 +627,7 @@ public sealed partial class PlayerActionService
                 return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "A conception invitation is already pending.");
 
             return ActionEvaluation.Allow(
-                durationTicks: InvitationLifetimeTicks,
+                durationTicks: invitationLifetime,
                 targetHint: Hint("genos", NetworkIdOf(partner)),
                 plan: new TryForChildPlan(partner, Entity.Null, Entity.Null, OtherPlayer: true));
         }
@@ -1303,7 +1303,7 @@ public sealed partial class PlayerActionService
     /// Travel time from the pathfinder, in simulation ticks: path length divided by the player's
     /// tiles-per-tick speed. A world without a map (tests, headless fixtures) reports no travel.
     /// </summary>
-    private long TravelTicks(Entity genos, Entity building)
+    private long TravelDuration(Entity genos, Entity building)
     {
         if (map is null || !world.IsAlive(genos) || !world.Has<TilePosition>(genos) || !world.Has<Placement>(building))
             return 0;

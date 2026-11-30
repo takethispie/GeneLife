@@ -94,7 +94,7 @@ public class LoadHarness
         for (var i = 0; i < WarmupTicks; i++)
             engine.Tick(DeltaTime);
 
-        var metrics = new Metrics(histogramCapacity: 256, logEveryTicks: int.MaxValue);
+        var metrics = new Metrics(histogramCapacity: 256, logEvery: int.MaxValue);
 
         for (int i = 0; i < TicksToRun; i++)
         {

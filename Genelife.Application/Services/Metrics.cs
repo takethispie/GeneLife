@@ -15,7 +15,7 @@ public sealed class Metrics
 
     private readonly object sync = new();
     private readonly int histogramCapacity;
-    private readonly int logEveryTicks;
+    private readonly int logEvery;
     private readonly Action<string> logSink;
     private readonly Func<long> timestampProvider;
     private readonly double[] tickDurationsMs;
@@ -45,17 +45,17 @@ public sealed class Metrics
 
     public Metrics(
         int histogramCapacity = 1024,
-        int logEveryTicks = 250,
+        int logEvery = 250,
         Action<string>? logSink = null,
         Func<long>? timestampProvider = null)
     {
         if (histogramCapacity <= 0)
             throw new ArgumentOutOfRangeException(nameof(histogramCapacity));
-        if (logEveryTicks <= 0)
-            throw new ArgumentOutOfRangeException(nameof(logEveryTicks));
+        if (logEvery <= 0)
+            throw new ArgumentOutOfRangeException(nameof(logEvery));
 
         this.histogramCapacity = histogramCapacity;
-        this.logEveryTicks = logEveryTicks;
+        this.logEvery = logEvery;
         this.logSink = logSink ?? Console.WriteLine;
         this.timestampProvider = timestampProvider ?? Stopwatch.GetTimestamp;
         tickDurationsMs = new double[histogramCapacity];
@@ -133,7 +133,7 @@ public sealed class Metrics
 
             entityCount = entities;
 
-            if (windowTickCount >= logEveryTicks)
+            if (windowTickCount >= logEvery)
             {
                 lineToLog = FormatLine(SnapshotLocked());
                 ResetWindow(now);

@@ -47,6 +47,9 @@ builder.Services.AddSwaggerGen();
 
 builder.Services.Configure<Genelife.SimulationClockOptions>(
     builder.Configuration.GetSection("Simulation:Clock"));
+builder.Services.AddSingleton(provider =>
+    new Genelife.SimulationClock(
+        provider.GetRequiredService<IOptions<Genelife.SimulationClockOptions>>().Value));
 builder.Services.AddSingleton<SimulationEngine>(provider =>
 {
     var engine = ActivatorUtilities.CreateInstance<SimulationEngine>(provider);
