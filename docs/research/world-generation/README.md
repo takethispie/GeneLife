@@ -72,8 +72,8 @@ These are the reconciled defaults from the studies; every one is justified in it
 | Tile | 1 m² | PO |
 | Scalar-field cell | **16 tiles** | `01` — river/coast accuracy vs. cost; 4M cells at 32,000² |
 | Chunk | 64 tiles | existing protocol |
-| Land fraction | **0.45**, sea level at quantile of the elevation histogram | `01` — keeps golden-seed tests stable when noise changes |
-| Relief amplitude | ramp with distance-to-sea over 0–4000 m | `01` — coastal plain → foothills → highlands |
+| **No ocean** | land everywhere; the sea-level quantile concept is **removed** not tuned. Water = rivers, lakes, wetlands only | PO ruling 2026-11-30 (§10.1) |
+| Relief amplitude | ramp with distance-to-**map-edge** over 0–4000 m, anchored on 1–2 high edges (a valley/spine orientation) | `01`, re-anchored for no coast (§10.1) — gives plains plus hills, and a drainage direction |
 | Hydrology | Priority-Flood depression fill → D8 accumulation; river width `1.5·A_km²^0.4`, min 3 tiles | `01` — lakes/shorelines/marsh fall out of one pass |
 | Lake cover | 1–4 % of land; 300–900 headwaters per 1024 km² | `01` — runtime credibility asserts |
 | Road widths | **even only**: 2 / 6 / 12 / 20 / 32 | `03` — odd/even parity mismatch forces a 1-tile kerb jog at every junction |
@@ -165,9 +165,10 @@ versioned break. That sequencing is adopted in `00-architecture.md` §7.
 1. ~~**World extent.**~~ **RESOLVED — PO, 2026-11-30: the canvas is 16 km** (16,000 tiles at 1 m²).
    Consequences are worked through in §10: it is a region with one main city and a handful of towns, not a
    planet, and every density figure in `02` now scales from that.
-2. **Coastline blockiness.** At 1 m² tiles a shoreline is a staircase of 1 m steps. Is a visibly blocky
-   coast acceptable (honest to the art style), or must the rasteriser smooth shorelines over 2–3 tiles?
-   Flat colour hides nothing, so this is a visible design decision.
+2. **River and lake shoreline blockiness** (coast is settled — there is none, §10.1). At 1 m² tiles a
+   riverbank is a staircase of 1 m steps, and with no sea the river is the map's dominant curve. Is a visibly
+   blocky bank acceptable, or must the rasteriser smooth banks over 2–3 tiles? Flat colour hides nothing, so
+   this is a visible design decision — and it is now the main visual risk in `01`.
 3. **Median boulevards vs. roads-as-tiles.** Two carriageways plus median consumes 3× the width of a
    single carriageway. Confirm medians are wanted, since they change both `03`'s junction rules and
    `06`'s colour budget for parks-in-street.
@@ -203,6 +204,38 @@ choice to a handful of presets.
 **One thing it makes urgent.** At 16 km the wilderness is only a few kilometres wide, so the *edge* between
 city and countryside is on screen constantly. That is exactly where the "rings" complaint lives, which is
 why `02`'s argmax-of-independent-fields fix is the first thing to implement and the first thing to test.
+
+### 10.1 The map has no coast — what that removes and what it obliges
+
+**PO ruling, 2026-11-30: maps should not have coasts.** The world is an **inland region**. This is a bigger
+change than it sounds, because coasts were carrying three separate jobs in `01`:
+
+| Coast was doing | Replace with |
+|---|---|
+| Giving water a natural place to be (sea level as a quantile of the elevation histogram) | **The quantile is deleted**, not tuned. All water comes from hydrology: rivers, lakes, wetlands. Land is 100 % by construction, so elevation needs a floor — the map cannot dip below "ground" anywhere |
+| Anchoring relief (low at the shore, rising inland — `d` = BFS distance to coast) | **Re-anchor on the map edge**: elevation ramps up toward 1–2 chosen edges, giving a valley-and-hills orientation. This is what supplies drainage direction, and it is the only thing that decides where rivers run |
+| Supplying moisture (marine air, onshore wind, orographic rain shadow) | **Base humidity becomes a declared parameter** (temperate-continental default) carried by wind across the map, with orographic lift over the new hill edges and evapotranspiration from the river network. Rivers and lakes now *add* moisture locally instead of being irrelevant |
+
+**Four consequences that reach into the other streams:**
+
+1. **Settlement siting loses the harbour signal** (`02`): sites are now scored on fresh water, river
+   confluence, flat arable land and defensibility only. River crossings become the strongest single
+   attractor, which is a well-evidenced historical pattern (bridging points are the classic town seed).
+2. **Drainage must be *closed*** (`01`): an inland region with no outlet either drains to a map edge or ends
+   in an internal basin with a lake. Both are legitimate; endorheic basins must be a deliberate, generated
+   feature rather than a bug in flow routing, and the "one lake outlet" assertion from `01` needs a second
+   legal case: a closed basin that never reaches an edge.
+3. **Map edges become visible** (`04`, `01`): with no ocean framing the map, the four borders are a hard cut
+   through hills and fields. If the world is meant to read as *part of something larger*, edges need either a
+   fall-off treatment or an accepted "survey sheet" framing — otherwise every world looks like a diorama.
+4. **The palette keeps its water family** (`06`): rivers and lakes are still the highest-contrast feature on
+   the map, and in a coastal world the sea supplied a large, calm blue anchor at the world view. Inland, water
+   area is a small fraction, so the **world-view thumbnail has no large blue mass** — the settlement blocks and
+   the river ribbon must carry the composition instead.
+
+**What this improves.** It removes the single most generic look in procedural mapping (a landmass on a sea),
+and it makes the river network load-bearing rather than decorative: at 16 km with no coast, rivers are the
+reason the map has a structure at all.
 
 ---
 

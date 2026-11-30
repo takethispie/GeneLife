@@ -1,5 +1,15 @@
 # Terrain, water and climate — procedural generation for a 1 m/tile world
 
+> **PO RULING 2026-11-30 OVERRIDES THE OCEAN PARTS OF THIS STUDY: maps have no coasts.**
+> The world is an **inland region**. Read the sea-level quantile, land-fraction target (0.45) and
+> distance-to-coast relief gating in this document as **withdrawn**: land is 100 % by construction, relief is
+> re-anchored on the map edge (1–2 high edges giving a valley/hills orientation), and all water comes from
+> hydrology — rivers, lakes, wetlands, including deliberate endorheic basins. Moisture now comes from a
+> declared base humidity carried by wind plus orographic lift and local evapotranspiration, not from marine
+> air. Everything else here — domain-warped noise, Priority-Flood depression filling, D8 accumulation, river
+> width scaling, rank-normalised Whittaker classification, the palette/L\* rules — stands unchanged and is
+> the reason this document is still the foundation for the terrain pass.
+
 **Author:** @roberto (Solution Researcher) · **Date:** 2026-11-30
 **Scope:** GROUND, WATER, PARKS only. Buildings and roads are separate streams and are treated here only as
 "things that will later be stamped onto this surface".

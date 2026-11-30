@@ -82,7 +82,7 @@ step because the world is a tile grid, not polygons.
 
 | # | Pass | Produces | Determinism source | Why this order |
 |---|---|---|---|---|
-| 1 | **Macro landform** | Continental mask: land/ocean, mountain chains, basins | Seeded noise (FBM) + domain warp, or a tectonic-plate template | Everything downstream needs "is this land, and how high" |
+| 1 | **Macro landform** | Inland relief: a valley/hills orientation from 1–2 high map edges, mountain chains, basins. **No ocean, no coast** (PO ruling 2026-11-30) | Seeded noise (FBM) + domain warp, edge-anchored ramp | Everything downstream needs "how high, and which way does water flow" |
 | 2 | **Elevation** | Height field (float) | Noise + distance-to-coast shaping (Red Blob's BFS approach) | Coastlines that look like coastlines need distance shaping, not raw noise |
 | 3 | **Erosion + hydrology** | Rivers, lakes, watersheds, floodplains | Droplet/basin erosion, then flow accumulation downhill, depression filling first | Rivers must follow real drainage, which needs a settled height field |
 | 4 | **Climate** | Temperature (latitude + altitude), moisture (distance to water + rain shadow) | Pure functions of pass 1–3 outputs | Biomes need both, and rain shadow needs mountains |
