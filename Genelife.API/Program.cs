@@ -345,7 +345,16 @@ app.UseCors(AdminUiCorsPolicy);
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapWolverineEndpoints();
+// An unparseable query value must be a 400, not a silently-defaulted 200.
+// Under the Wolverine 6.x default, '?take=abc' on an 'int take = 200'
+// parameter runs the endpoint with take = 200 and logs nothing, so a caller
+// that mistypes a query value gets a 200 with a default-bound result. MVC and
+// minimal APIs answer 400 with ProblemDetails, and Wolverine 7 makes that the
+// default, so set it explicitly here to match them and stop the startup
+// warning (GH-3372 / GH-3398). The option lives on WolverineHttpOptions and is
+// transferred to the HttpGraph before endpoint discovery, so it must be set
+// through this MapWolverineEndpoints overload rather than via DI options.
+app.MapWolverineEndpoints(http => http.RejectUnparseableQueryValues = true);
 
 app.MapHub<WorldHub>("/hubs/world");
 
