@@ -1,3 +1,5 @@
+using Genelife.Map.Generation.Terrain;
+
 namespace Genelife.Map.Generation;
 
 /// <summary>
@@ -128,6 +130,13 @@ public sealed class PassContext
     public RoadNetwork? Network { get; init; }
 
     /// <summary>
+    /// The coarse terrain model (world-generation passes 1–5), when this context is
+    /// a terrain world. Null for the legacy <see cref="ForMap"/> context, so the
+    /// pinned classifier pass and its golden digests are untouched by this pass.
+    /// </summary>
+    public TerrainModel? Terrain { get; init; }
+
+    /// <summary>
     /// Positional draw for this world: <c>Hash(seed, pass, purpose, x, y)</c>.
     /// Use it for every per-tile decision; never advance a stream inside a pass.
     /// </summary>
@@ -160,6 +169,36 @@ public sealed class PassContext
             Seed = unchecked((ulong)(uint)options.Seed),
             Water = water,
             Network = network
+        };
+    }
+
+    /// <summary>
+    /// Builds the context for a terrain world: the coarse model of passes 1–5 is
+    /// solved once here and sampled per tile by the chunk tier. The legacy water
+    /// predicate and road network are deliberately absent — water and roads in a
+    /// terrain world come from the model, not from the old speckle and lattice.
+    /// </summary>
+    public static PassContext ForTerrainWorld(
+        MapOptions options,
+        MapGenerationOptions? generationOptions = null,
+        TerrainOptions? terrainOptions = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        generationOptions ??= MapGenerationOptions.Default;
+
+        var bounds = options.Bounds;
+        var seed = unchecked((ulong)(uint)options.Seed);
+        var terrain = TerrainModelBuilder.Build(bounds, seed, terrainOptions);
+
+        return new PassContext
+        {
+            Options = options,
+            Generation = generationOptions,
+            Bounds = bounds,
+            Seed = seed,
+            Water = new WaterField(bounds, new MapGenerationOptions { WaterFraction = 0f, RoadSpacing = generationOptions.RoadSpacing }, options.Seed),
+            Network = null,
+            Terrain = terrain
         };
     }
 }
