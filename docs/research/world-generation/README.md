@@ -75,6 +75,7 @@ These are the reconciled defaults from the studies; every one is justified in it
 | **No ocean** | land everywhere; the sea-level quantile concept is **removed** not tuned. Water = rivers, lakes, wetlands only | PO ruling 2026-11-30 (§10.1) |
 | Relief amplitude | ramp with distance-to-**map-edge** over 0–4000 m, anchored on 1–2 high edges (a valley/spine orientation) | `01`, re-anchored for no coast (§10.1) — gives plains plus hills, and a drainage direction |
 | Hydrology | Priority-Flood depression fill → D8 accumulation; river width `1.5·A_km²^0.4`, min 3 tiles | `01` — lakes/shorelines/marsh fall out of one pass |
+| **Riverbank smoothing** | **2–3 tiles**, applied twice: once on the bank curve before rasterising, once as a raster cleanup | PO ruling 2026-11-30 (§10.2) |
 | Lake cover | 1–4 % of land; 300–900 headwaters per 1024 km² | `01` — runtime credibility asserts |
 | Road widths | **even only**: 2 / 6 / 12 / 20 / 32 | `03` — odd/even parity mismatch forces a 1-tile kerb jog at every junction |
 | Block pitch | local **96**, collector **384**, arterial **768–800**, trunk **1536** | `03` Scheme B (+ §3 resolution) — yields ~90 m blocks and ~17 % road coverage, matching Brisbane's 100×200 m blocks |
@@ -165,10 +166,9 @@ versioned break. That sequencing is adopted in `00-architecture.md` §7.
 1. ~~**World extent.**~~ **RESOLVED — PO, 2026-11-30: the canvas is 16 km** (16,000 tiles at 1 m²).
    Consequences are worked through in §10: it is a region with one main city and a handful of towns, not a
    planet, and every density figure in `02` now scales from that.
-2. **River and lake shoreline blockiness** (coast is settled — there is none, §10.1). At 1 m² tiles a
-   riverbank is a staircase of 1 m steps, and with no sea the river is the map's dominant curve. Is a visibly
-   blocky bank acceptable, or must the rasteriser smooth banks over 2–3 tiles? Flat colour hides nothing, so
-   this is a visible design decision — and it is now the main visual risk in `01`.
+2. ~~**River and lake shoreline blockiness.**~~ **RESOLVED — PO, 2026-11-30: smooth over 2–3 tiles.**
+   Applied in two stages (bank curve before rasterising, then a 2–3 tile raster cleanup) with four invariants
+   it must not break — see §10.2.
 3. **Median boulevards vs. roads-as-tiles.** Two carriageways plus median consumes 3× the width of a
    single carriageway. Confirm medians are wanted, since they change both `03`'s junction rules and
    `06`'s colour budget for parks-in-street.
@@ -236,6 +236,31 @@ change than it sounds, because coasts were carrying three separate jobs in `01`:
 **What this improves.** It removes the single most generic look in procedural mapping (a landmass on a sea),
 and it makes the river network load-bearing rather than decorative: at 16 km with no coast, rivers are the
 reason the map has a structure at all.
+
+### 10.2 Riverbanks are smoothed over 2–3 tiles
+
+**PO ruling, 2026-11-30.** With no coast, the river is the map's dominant curve, so its banks cannot be a 1 m
+staircase. Smoothing is applied in **two stages**, because either one alone leaves artefacts:
+
+1. **Before rasterising — smooth the bank curve.** Corner-cutting (Chaikin) on the river polyline, 1–2
+   iterations, so the rasteriser starts from a curve whose tangents are already varied. This removes the
+   source of the staircase instead of patching its symptoms.
+2. **After rasterising — a 2–3 tile cleanup pass.** Morphological rules over a 2–3 tile window remove
+   single-tile protrusions and steps that survive rasterisation (the "one pixel sticking out" defects), and
+   square off the inside corners that a water/ground boundary always leaves.
+
+**Four invariants the smoothing must not break** — these are the reason it cannot be a cosmetic post-pass:
+
+| Invariant | Test |
+|---|---|
+| River continuity | the water mask stays a single connected component from source to mouth (or to its endorheic outlet) |
+| Minimum width | no river section narrows below **3 tiles** after smoothing — smoothing erodes, and a 3-tile river can become a 2-tile trickle |
+| No orphan water | smoothing must not create isolated water cells: every water component ≥ some area, or be filled |
+| Small features exempt | ponds and ox-bows narrower than ~5 tiles are **skipped**, because a 2–3 tile smoothing on a 4-tile pond deletes it |
+
+The third and fourth matter most: smoothing is a morphological operation and morphological operations
+delete thin things. A river that breaks in two, or a village pond that vanishes on one seed in fifty, is the
+kind of defect that survives review because it looks fine in the seed you happened to test.
 
 ---
 

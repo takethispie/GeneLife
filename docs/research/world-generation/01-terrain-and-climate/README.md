@@ -8,7 +8,10 @@
 > declared base humidity carried by wind plus orographic lift and local evapotranspiration, not from marine
 > air. Everything else here — domain-warped noise, Priority-Flood depression filling, D8 accumulation, river
 > width scaling, rank-normalised Whittaker classification, the palette/L\* rules — stands unchanged and is
-> the reason this document is still the foundation for the terrain pass.
+> the reason this document is still the foundation for the terrain pass. **Added requirement:** river and lake
+> banks are **smoothed over 2–3 tiles** (curve smoothing before rasterising, then a raster cleanup), while
+> keeping the river one connected component, never below 3 tiles wide, with no orphan water and small ponds
+> exempt.
 
 **Author:** @roberto (Solution Researcher) · **Date:** 2026-11-30
 **Scope:** GROUND, WATER, PARKS only. Buildings and roads are separate streams and are treated here only as

@@ -90,7 +90,7 @@ step because the world is a tile grid, not polygons.
 | 6 | **Settlement sites** | 1..n towns, each with a centre, a radius of influence, a type | Suitability scoring over passes 1–5 (flat, fresh water, coast/river confluence, arable, defensible) + blue-noise spacing of sites | Cities exist where geography permits; several sites = polycentric, which kills the single-centre look |
 | 7 | **Land use / density field** | Per-region land use: core, residential, industrial, park, farmland, wilderness; plus a continuous density value | Multiple-nuclei growth model + sector modifiers (see `02-settlements-and-zoning/`) | This is the pass that replaces "circular zones". Density is continuous; class is derived |
 | 8 | **Transport network** | Road graph: boulevards, arterials, collectors, locals; bridges; footpaths | Rectilinear network growth over the density/cost field (`03-roads-rectilinear/`) | Roads connect density peaks and follow cost; they must not be laid before density exists |
-| 9 | **Rasterise + dress** | Assign every tile: water, park, road (with width class), verge, ground | Longest-segment-wins + tie-break rules; then junction and corner fixing | One pass turns continuous geometry into the 1 m² grid without seams |
+| 9 | **Rasterise + dress** | Assign every tile: water, park, road (with width class), verge, ground | Longest-segment-wins + tie-break rules; then junction and corner fixing; then **riverbank smoothing over 2–3 tiles** (PO ruling) | One pass turns continuous geometry into the 1 m² grid without seams, and without a 1 m staircase on the map's dominant curve |
 
 Two properties make this work at 16,000²–32,000² tiles:
 
@@ -163,7 +163,7 @@ should be measured on generated worlds:
    superblocks, tiny lanes and irregular leftovers), not a single spike at pitch².
 4. **Road width distribution** — must be monotone by class (locals majority, boulevards rare). A flat
    distribution means the hierarchy is not doing anything.
-5. **Water/coast realism** — river continuity from source to mouth, no lakes on slopes, deltas at mouths.
+5. **Water realism** — river continuity from source to mouth (or to an endorheic outlet), no lakes on slopes, and after bank smoothing: still one connected component, never narrower than 3 tiles, no orphan water cells, small ponds exempt.
 6. **Colour readability** — at 1.5–2 px per tile (max dezoom) the classes must still separate; measured
    with a perceptual distance check on the palette (see `06-colored-tile-style/`).
 7. **Determinism** — same seed, same options → identical bytes, across runs and across clients.
