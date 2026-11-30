@@ -433,7 +433,9 @@ public class SimulationManager : IHostedService, IDisposable
                 population?.Total ?? 0,
                 playerGenosIds.Count,
                 (long)Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds,
-                engine.CurrentTick);
+                // The world's age zero, recorded when it was created — not a re-read of
+                // the live clock, which the running loop has already advanced (t_24c319ad).
+                LastWorldStartTick);
 
             worldResetNotifier?.NotifyWorldReset(new WorldResetMessage
             {
