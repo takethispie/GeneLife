@@ -1,7 +1,8 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Genelife.Map.Generation;
+using Genelife.Map.Generation.Lots;
 using Genelife.Map.Generation.Raster;
 using Genelife.Map.Generation.Roads;
 using Genelife.Map.Generation.Settlement;
@@ -53,10 +54,15 @@ public sealed class MapGenerator
     /// instead of the single pinned classifier. This is the first deliberate,
     /// non-byte-identical world change in the chain: the terrain, the argmax land
     /// use and the road network all move, so the golden digests are re-pinned in
-    /// the same change. The lot layer is still produced by the historical
-    /// <see cref="BuildLots"/> because the pipeline's P6 lot layer is unimplemented.
+    /// the same change. The lot lattice is still the historical <see cref="BuildLots"/>.
+    /// <br/>
+    /// <b>8</b> — P6 "lots and zoning" (<c>LotZoningPass</c>): a lot's
+    /// <see cref="MapZone"/> is now the projection of the pipeline's argmax land use
+    /// plus a per-class floor, replacing the concentric centre-distance ring rule. The
+    /// terrain does not move (the tile digests are unchanged), but the lots' zones and
+    /// the signature do — the same relationship version 5 had to version 4.
     /// </summary>
-    public const int GeneratorVersion = 7;
+    public const int GeneratorVersion = 8;
 
     public GeneratedMap Generate(MapOptions options, MapGenerationOptions? generationOptions = null)
     {
@@ -74,12 +80,11 @@ public sealed class MapGenerator
         var pipeline = CreatePipeline();
         var tiles = TileGrid.FromChunkRenderer(bounds, 64, chunk => RenderChunk(pipeline, context, chunk));
 
-        // The lot layer has no pipeline equivalent: P6 (lots and zoning) is not
-        // implemented. Keep the historical lots and zones, and name them rather than
-        // synthesising a stand-in. The ring evidence for this cut-over comes from the
-        // pipeline's land use and road pattern, not from MapLot.Zone.
+        // P6 (lots and zoning): the lot lattice is still the historical BuildLots, but a lot's
+        // zone is now the projection of the pipeline's argmax land use (LotZoningPass) rather
+        // than a concentric ring.
         var lots = BuildLots(bounds, generationOptions);
-        AssignZones(lots, bounds, options.Seed, generationOptions);
+        new LotZoningPass().Apply(context.LandUse!, generationOptions, lots);
 
         var spawns = BuildSpawnPoints(tiles, bounds);
         var signature = ComputeSignature(options, generationOptions);
@@ -199,141 +204,6 @@ public sealed class MapGenerator
     {
         var remainder = Mod(value, modulus);
         return remainder == 0 ? value : value + (modulus - remainder);
-    }
-
-    /// <summary>
-    /// Assign each lot a <see cref="MapZone"/> <b>spatially</b>. Parks scatter by
-    /// the hash; every other lot falls into a centre-distance ring — the normalised
-    /// distance to the world centre, jittered by the coarse hash so the ring edges
-    /// are irregular — with the classes ordered from the core outwards (Commercial,
-    /// Civic, Education, Mixed, Residential, Industrial, Wilderness). A pure
-    /// function of the coordinates and the seed; no lot-index quota, no state
-    /// (Rule 1 of <c>docs/research/world-scale-migration-32000.md</c> §4.1;
-    /// determinism §3 of <c>docs/research/road-network-zoning.md</c>).
-    ///
-    /// <para>
-    /// The per-ring counts are exact shares of the settled lots. That is deliberate:
-    /// the lot consumers place a building of kind K only on a K or
-    /// <see cref="MapZone.Mixed"/> lot, so a purely random mix lets a small world
-    /// (the 128² tests) occasionally run out of Civic or Commercial lots and fail a
-    /// map create. Exact proportions keep every world buildable while the ring order
-    /// keeps the assignment spatial.
-    /// </para>
-    /// </summary>
-    private static void AssignZones(
-        List<MapLot> lots,
-        MapBounds bounds,
-        int seed,
-        MapGenerationOptions options)
-    {
-        if (lots.Count == 0)
-            return;
-
-        var centreX = (bounds.MinX + bounds.MaxX) / 2.0;
-        var centreY = (bounds.MinY + bounds.MaxY) / 2.0;
-        var halfWidth = Math.Max(1.0, bounds.Width / 2.0);
-        var halfHeight = Math.Max(1.0, bounds.Height / 2.0);
-        var cell = Math.Max(1, options.ZoneCellSize);
-        var parkCutoff = options.ParkPercent / 100.0;
-
-        // Parks scatter independently of the rings — a park can appear anywhere.
-        var settled = new List<(MapLot Lot, double Key)>(lots.Count);
-        foreach (var lot in lots)
-        {
-            var cx = (lot.Bounds.MinX + lot.Bounds.MaxX) / 2;
-            var cy = (lot.Bounds.MinY + lot.Bounds.MaxY) / 2;
-
-            if (ZoneNoise01(cx, cy, seed ^ 0x5041524B) < parkCutoff)
-            {
-                lot.Zone = MapZone.Park;
-                continue;
-            }
-
-            var nx = (cx - centreX) / halfWidth;
-            var ny = (cy - centreY) / halfHeight;
-            var d = Math.Sqrt(nx * nx + ny * ny);
-
-            // The coarse hash pushes the ring boundary in and out, so the bands read
-            // as organic districts rather than perfect concentric circles.
-            var jitter = (ZoneNoise01(FloorDiv(cx, cell), FloorDiv(cy, cell), seed ^ 0x52494E47) - 0.5)
-                         * 2.0 * options.RingJitter;
-
-            settled.Add((lot, d + jitter));
-        }
-
-        // Order from the centre outwards; the id tie-break makes it a total order, so
-        // the result is reproducible across processes and machines.
-        settled.Sort((a, b) =>
-        {
-            var c = a.Key.CompareTo(b.Key);
-            return c != 0 ? c : a.Lot.Id.Value.CompareTo(b.Lot.Id.Value);
-        });
-
-        // Rings from the centre out, carrying the map's proportions. The running
-        // percentage keeps the integer counts from drifting with rounding.
-        var rings = new (MapZone Zone, int Percent)[]
-        {
-            (MapZone.Commercial, options.CommercialPercent),
-            (MapZone.Civic, options.CivicPercent),
-            (MapZone.Education, options.EducationPercent),
-            (MapZone.Mixed, options.MixedPercent),
-            (MapZone.Residential, options.ResidentialPercent),
-            (MapZone.Industrial, options.IndustrialPercent),
-            (MapZone.Wilderness, options.WildernessPercent)
-        };
-
-        var total = settled.Count;
-        var running = 0;
-        var start = 0;
-        foreach (var (zone, percent) in rings)
-        {
-            running += percent;
-            var end = Math.Clamp(total * running / 100, start, total);
-            for (var i = start; i < end; i++)
-                settled[i].Lot.Zone = zone;
-            start = end;
-        }
-
-        // Any rounding remainder (when the ring percentages sum to under 100) belongs
-        // to the broad settled middle.
-        for (var i = start; i < total; i++)
-            settled[i].Lot.Zone = MapZone.Residential;
-    }
-
-    private static int FloorDiv(int value, int divisor)
-    {
-        var q = value / divisor;
-        if (value % divisor != 0 && (value < 0) != (divisor < 0))
-            q--;
-        return q;
-    }
-
-    /// <summary>
-    /// Uniform hash of the coordinate into <c>[0, 1)</c> — a splitmix64 finalizer
-    /// over <c>(x, y, seed)</c>, the same construction as <see cref="WaterField"/>'s
-    /// noise, so the zone rule is seed-reproducible (§3). Kept separate from the
-    /// water hash on purpose: re-pinning water must never silently move the zones.
-    /// </summary>
-    private static double ZoneNoise01(int x, int y, int seed)
-    {
-        var h = unchecked(
-            (ulong)(uint)x * 0x9E3779B97F4A7C15UL ^
-            (ulong)(uint)y * 0xC2B2AE3D27D4EB4FUL ^
-            (ulong)(uint)seed * 0x165667B19E3779F9UL);
-
-        h = Mix64(h);
-        return (h >> 11) * (1.0 / 9007199254740992.0);
-    }
-
-    private static ulong Mix64(ulong z)
-    {
-        unchecked
-        {
-            z += 0x9E3779B97F4A7C15UL;
-            z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
-            z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
-            return z ^ (z >> 31);
-        }
     }
 
     private static List<TileCoord> BuildSpawnPoints(TileGrid tiles, MapBounds bounds)

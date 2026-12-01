@@ -140,6 +140,12 @@ public class MapGenerationGoldenTests
     /// <b>6</b> when the road network became tiered
     /// (<c>docs/research/road-network-zoning.md</c> §6.2-6.4): the spec now
     /// carries the region radii, the industrial pitch and the lane options.
+    /// <para>
+    /// It moved again for version <b>8</b> (P6, the lot-zoning projection): the
+    /// version is part of the spec, and the lots' <see cref="MapZone"/> is part of
+    /// the world even though the tile digests above are untouched by it — the same
+    /// relationship version 5 had to version 4.
+    /// </para>
     /// </summary>
     [Fact]
     public void Signature_is_a_pure_function_of_the_generator_spec()
@@ -149,7 +155,7 @@ public class MapGenerationGoldenTests
             MapGenerationOptions.Default);
 
         Assert.Equal(
-            "80B6D2E6A5351D85D7242E8C4919741598851215740C1ED123CE3AC2DF8FB59C",
+            "468BE72C2696699A51A84EB4F908CB6D326306BE5F74C5BD7491A6CE77476324",
             map.CanonicalSignature);
     }
 

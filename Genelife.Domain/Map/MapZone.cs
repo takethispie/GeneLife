@@ -1,31 +1,34 @@
 namespace Genelife.Map;
 
 /// <summary>
-/// The class of a map lot, decided <b>spatially</b> from the lot's centre —
-/// centre-distance rings from the world centre, jittered by a coarse hash — not
-/// from the lot's index in the world. See
-/// <c>docs/research/road-network-zoning.md</c> §6.1: the previous quota-by-index
-/// assignment had no spatial logic, so a "nature" or "industrial" region could
-/// not be expressed at all.
+/// The class of a map lot — the vocabulary a building kind is placed against
+/// (<see cref="WorldMap.ZoneFor"/>): a building of kind K may only stand on a K or
+/// <see cref="Mixed"/> lot.
 ///
-/// <para>The rule per class (implemented by <see cref="MapGenerator"/>'s zone rule):</para>
+/// <para>
+/// A lot's zone is the projection of the pipeline's argmax land use
+/// (<see cref="Generation.Lots.MapZoneProjection"/>, applied by
+/// <see cref="Generation.Lots.LotZoningPass"/>) plus a per-class floor — <b>where the
+/// settlement graph put the lot</b>, not how far from the world centre it is. The
+/// concentric centre-distance ring rule this replaced made a 16 km world one city in
+/// rings; the argmax fields cross, so districts come out as wedges and pockets.
+/// </para>
+///
 /// <list type="bullet">
-/// <item><description><b>Park</b> — scattered anywhere by an independent hash (the
-/// large public parks the PO asked for), independent of the rings.</description></item>
-/// <item><description><b>Commercial</b> — the innermost ring: offices and
+/// <item><description><b>Residential</b> — the pipeline's residential densities; where
+/// most housing goes.</description></item>
+/// <item><description><b>Commercial</b> — the pipeline's downtown core: offices and
 /// shops.</description></item>
-/// <item><description><b>Civic</b> — the next ring out: town halls and
-/// monuments.</description></item>
-/// <item><description><b>Education</b> — the third ring: schools and
-/// campuses.</description></item>
-/// <item><description><b>Mixed</b> — the middle ring and the universal buildable
-/// fallback: any building kind may use a Mixed lot, so it keeps the settled area
-/// buildable.</description></item>
-/// <item><description><b>Residential</b> — the broad settled middle of the
-/// city.</description></item>
-/// <item><description><b>Industrial</b> — the outer works.</description></item>
-/// <item><description><b>Wilderness</b> — the outermost ring: the unbuilt nature
-/// the PO objected to losing.</description></item>
+/// <item><description><b>Education</b> — schools and campuses (the pipeline's public
+/// class, split off by the floor).</description></item>
+/// <item><description><b>Civic</b> — town halls, monuments and shelters.</description></item>
+/// <item><description><b>Mixed</b> — the pipeline's mixed-use hamlet and the universal
+/// buildable fallback: any building kind may use a Mixed lot.</description></item>
+/// <item><description><b>Park</b> — the pipeline's park class.</description></item>
+/// <item><description><b>Industrial</b> — the pipeline's industry, port and
+/// quarry.</description></item>
+/// <item><description><b>Wilderness</b> — the rural classes: the unbuilt nature the PO
+/// objected to losing.</description></item>
 /// </list>
 /// </summary>
 public enum MapZone
