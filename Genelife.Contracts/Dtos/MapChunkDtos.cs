@@ -50,6 +50,65 @@ public sealed class MapManifest
     /// defaults (<see cref="MapChunkProtocol"/>) when an older server omits it.
     /// </summary>
     public MapZoomTiers ZoomTiers { get; set; } = new();
+
+    /// <summary>
+    /// The generator's <b>land-use palette</b>: one fill per (family, variant), the colour the
+    /// SIMULATION gives every tile (PO ruling 2026-11-30 — <b>one tile = one colour, no cap</b>).
+    /// A client renders this instead of inventing a palette of its own, so the map on every
+    /// screen is the generator's map. It is a property of the generator VERSION, not of a seed,
+    /// so it is identical for every world the same generator produces.
+    ///
+    /// <para><b>Additive and optional.</b> A client that predates the field simply ignores it,
+    /// and a client that expects it and gets <c>null</c> (an older server) MUST render a stated
+    /// no-data fallback rather than a client-side copy of these colours. Never null after
+    /// deserialising a manifest the current server produced.</para>
+    /// </summary>
+    public MapPalette? Palette { get; set; }
+}
+
+/// <summary>
+/// The generator's land-use palette on the wire: <see cref="FillCount"/> fills, each a family,
+/// its rung in that family's ladder, and the sRGB colour (hex + packed <see cref="MapPaletteFill.Rgb"/>).
+///
+/// <para>There is <b>no colour cap</b> (PO ruling 2026-11-30): the list is data, families and
+/// variants are appended rather than budgeted. <see cref="Version"/> identifies the table so a
+/// client can tell two palettes apart without hashing the fills.</para>
+/// </summary>
+public sealed class MapPalette
+{
+    /// <summary>Version of the palette table; bump when a fill's colour or the family set changes.</summary>
+    public int Version { get; set; }
+
+    /// <summary>Number of fills — <c>Fills.Count</c>, published so a client binds the count too.</summary>
+    public int FillCount { get; set; }
+
+    /// <summary>Every fill, in family order then variant order (the order <c>LandUsePalette.All</c> carries).</summary>
+    public List<MapPaletteFill> Fills { get; set; } = new();
+}
+
+/// <summary>
+/// One land-use fill on the wire: the family it belongs to, its rung in that family's ladder,
+/// its authored hex, and the packed <c>0xRRGGBB</c> a renderer uploads.
+/// </summary>
+public sealed class MapPaletteFill
+{
+    /// <summary>The fill's one-based position in the whole palette (family order then variant order).</summary>
+    public int Index { get; set; }
+
+    /// <summary>The family name (the generator's <c>PaletteFamily</c> name, e.g. <c>Urban</c>).</summary>
+    public string Family { get; set; } = string.Empty;
+
+    /// <summary>The rung within the family (0 = the family's anchor/base rung).</summary>
+    public int Variant { get; set; }
+
+    /// <summary>The fill's stable name (e.g. <c>urban_3</c>).</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>The authored sRGB hex (the single source of truth, e.g. <c>#e2dac7</c>).</summary>
+    public string Hex { get; set; } = string.Empty;
+
+    /// <summary>The colour packed as <c>0xRRGGBB</c> — the form a renderer uploads.</summary>
+    public int Rgb { get; set; }
 }
 
 /// <summary>

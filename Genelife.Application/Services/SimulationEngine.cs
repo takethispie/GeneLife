@@ -3347,7 +3347,7 @@ private readonly NetworkIdRegistry networkIds = new();
         using (WriteLock())
         {
             if (mapContext is null)
-                return new MapManifest { HasMap = false };
+                return new MapManifest { HasMap = false, Palette = MapPaletteSnapshot.Instance };
 
             var options = mapContext.Options;
             var bounds = options.Bounds;
@@ -3364,7 +3364,10 @@ private readonly NetworkIdRegistry networkIds = new();
                 MaxX = bounds.MaxX,
                 MaxY = bounds.MaxY,
                 ChunksPerSideX = MapChunkProtocol.ChunksPerSide(options.Width),
-                ChunksPerSideY = MapChunkProtocol.ChunksPerSide(options.Height)
+                ChunksPerSideY = MapChunkProtocol.ChunksPerSide(options.Height),
+                // The generator's land-use palette — the client's colour authority (PO ruling
+                // 2026-11-30, one tile = one colour). Same object for every world of this generator.
+                Palette = MapPaletteSnapshot.Instance
             };
         }
     }
