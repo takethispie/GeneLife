@@ -71,8 +71,18 @@ public sealed class MapGenerator
     /// roads are the world), so the pipeline signature moves with the version; the legacy
     /// tile digests below are untouched because the legacy classifier is the world below
     /// the product extent.
+    /// <br/>
+    /// <b>10</b> — the road hierarchy is rebuilt as a tree (<c>t_b6593e57</c>,
+    /// <c>docs/research/road-network-zoning.md</c> §12): highways are a minimum-spanning
+    /// tree over the top settlements plus extra long non-crossing branches, boulevards a
+    /// landmark tree, arterials short connectors to the nearest trunk node, and
+    /// collectors/locals confined to the settled fabric. Version 9 had already consumed a
+    /// first road rewrite (<c>#215</c>), so this second, distinct world rule takes the
+    /// next value — two different road rules must never share a signature. The legacy
+    /// tile digests below are untouched (the legacy classifier is the world below the
+    /// product extent); the pipeline spec signature moves with the version.
     /// </summary>
-    public const int GeneratorVersion = 9;
+    public const int GeneratorVersion = 10;
 
     public GeneratedMap Generate(MapOptions options, MapGenerationOptions? generationOptions = null)
     {

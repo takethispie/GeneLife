@@ -168,6 +168,19 @@ public class MapGenerationGoldenTests
     /// The legacy tile digests above did not move: below the product extent the
     /// historical classifier is still the world.
     /// </para>
+    ///
+    /// <para>
+    /// It moved again to <b>10</b> for the §12 road-tree rewrite (<c>t_b6593e57</c>): the
+    /// version 9 hierarchy was a first attempt (<c>#215</c>), and this rebuild — highways as a
+    /// settlement minimum-spanning tree plus extra long non-crossing branches, boulevards a
+    /// landmark tree, arterials short connectors to the nearest trunk node, and collectors/locals
+    /// confined to the settled fabric — is a second, distinct world rule. Two different road rules
+    /// must never share a signature, so the version (which is part of the spec) moves with them.
+    /// The <b>previous signature — v9</b> was
+    /// <c>6350A45B2E45DEBCE2B0A688F0D126F986D8483B59EF05AC7C7FA2265D9E3041</c>. The legacy tile
+    /// digests above did not move: the road change is a pipeline-extent change, and below the
+    /// product extent the historical classifier is still the world.
+    /// </para>
     /// </summary>
     [Fact]
     public void Signature_is_a_pure_function_of_the_generator_spec()
@@ -177,7 +190,7 @@ public class MapGenerationGoldenTests
             MapGenerationOptions.Default);
 
         Assert.Equal(
-            "6350A45B2E45DEBCE2B0A688F0D126F986D8483B59EF05AC7C7FA2265D9E3041",
+            "130EDDFAE2707209F083DAE3007DF38883B819E91BFE687737E576B9CD8B597F",
             map.CanonicalSignature);
     }
 
