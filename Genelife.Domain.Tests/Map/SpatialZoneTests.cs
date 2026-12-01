@@ -122,15 +122,16 @@ public class SpatialZoneTests
     [Fact]
     public void Moving_to_spatial_zones_changes_the_signature()
     {
-        // The spec string carries the zone-floor options and GeneratorVersion is 11 (5 when zoning
+        // The spec string carries the zone-floor options and GeneratorVersion is 12 (5 when zoning
         // went spatial, 6 when the road network became tiered, 7 when production cut over to the
         // world-generation pass pipeline, 8 when P6 projected the pipeline's argmax onto the lots,
         // 9 when the road network was first rebuilt as a hierarchy instead of a jittered lattice,
         // 10 when that hierarchy was rebuilt as the §12 road tree, 11 when the district grid stopped
         // being one world-spanning lattice and became a varied frame plus per-cell neighbourhood
-        // plans), so a world generated under an older rule can never share a signature with one
+        // plans, 12 when the corridor frame gained the arterial tier at the target's 768 m interval),
+        // so a world generated under an older rule can never share a signature with one
         // generated under the current rule (clients purge on it).
-        Assert.Equal(11, MapGenerator.GeneratorVersion);
+        Assert.Equal(12, MapGenerator.GeneratorVersion);
 
         var signature = new MapGenerator()
             .Generate(new MapOptions { Width = 256, Height = 256 }, MapGenerationOptions.Default)
