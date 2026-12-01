@@ -13,55 +13,45 @@ public sealed record MapGenerationOptions
     public float WaterFraction { get; init; } = 0.02f;
     public int MinLotTiles { get; init; } = 12;
 
-    // Spatial zoning (docs/research/road-network-zoning.md §6.1). A lot's zone is
-    // its position in a set of centre-distance rings — distance from the world
-    // centre, jittered by the coarse hash so the ring edges are irregular — not a
-    // quota over the lot index. The classes read from the core outwards:
-    // Commercial / Civic / Education (downtown), then Mixed and Residential (the
-    // settled middle), then Industrial and Wilderness at the edge. Park is
-    // scattered independently by the hash. The per-class percentages are the
-    // map's proportions, so a building kind always finds its lots.
+    // Lot zoning (P6, docs/research/world-generation/04-minecraft-style-pipeline/README.md §4):
+    // a lot's zone is the projection of the pipeline's argmax land use — WHERE the settlement
+    // graph put the lot, not how far it is from the world centre. The per-class percentages below
+    // are now a FLOOR on that projection's class histogram, not a spatial quota: the pipeline's
+    // land use decides which lots are settled (the argmax's urban mask) and how the classes are
+    // arranged, and the floor keeps the map buildable where the pipeline's argmax is degenerate
+    // (below the product extent it is almost all Port — measured).
 
-    /// <summary>Edge, in tiles, of one coarse-hash district cell. The ring jitter
-    /// is drawn per cell, so this sets how irregular a ring edge gets.</summary>
+    /// <summary>Edge, in tiles, of one coarse-hash district cell — the road region's
+    /// jitter, so this sets how irregular a road-region boundary gets.</summary>
     public int ZoneCellSize { get; init; } = 1024;
 
-    /// <summary>Percent of lots that become <see cref="MapZone.Park"/> — the large
-    /// public parks, scattered anywhere on the hash, independent of ring.</summary>
+    /// <summary>Floor share of the <b>settled</b> lots that becomes <see cref="MapZone.Park"/>.</summary>
     public int ParkPercent { get; init; } = 5;
 
-    /// <summary>Percent of lots that become <see cref="MapZone.Commercial"/> — the
-    /// innermost ring: offices and shops.</summary>
+    /// <summary>Floor share of the settled lots that becomes <see cref="MapZone.Commercial"/> — offices and shops.</summary>
     public int CommercialPercent { get; init; } = 16;
 
-    /// <summary>Percent of lots that become <see cref="MapZone.Civic"/> — the
-    /// second ring: town halls and monuments.</summary>
+    /// <summary>Floor share of the settled lots that becomes <see cref="MapZone.Civic"/> — town halls, monuments and shelters.</summary>
     public int CivicPercent { get; init; } = 11;
 
-    /// <summary>Percent of lots that become <see cref="MapZone.Education"/> — the
-    /// third ring: schools and campuses.</summary>
+    /// <summary>Floor share of the settled lots that becomes <see cref="MapZone.Education"/> — schools and campuses.</summary>
     public int EducationPercent { get; init; } = 7;
 
-    /// <summary>Percent of lots that become <see cref="MapZone.Mixed"/> — the
-    /// fourth ring and the universal buildable fallback (any building kind may use
-    /// one).</summary>
+    /// <summary>Floor share of the settled lots that becomes <see cref="MapZone.Mixed"/> — the universal buildable fallback.</summary>
     public int MixedPercent { get; init; } = 16;
 
-    /// <summary>Percent of lots that become <see cref="MapZone.Residential"/> — the
-    /// broad settled middle.</summary>
+    /// <summary>Floor share of the settled lots that becomes <see cref="MapZone.Residential"/> — where the housing goes.</summary>
     public int ResidentialPercent { get; init; } = 40;
 
-    /// <summary>Percent of lots that become <see cref="MapZone.Industrial"/> — the
-    /// outer works.</summary>
+    /// <summary>Floor share of the settled lots that becomes <see cref="MapZone.Industrial"/>.</summary>
     public int IndustrialPercent { get; init; } = 6;
 
-    /// <summary>Percent of lots that become <see cref="MapZone.Wilderness"/> — the
-    /// outermost ring: the unbuilt nature the PO objected to losing.</summary>
+    /// <summary>Floor share of the settled lots that becomes <see cref="MapZone.Wilderness"/> — the unbuilt nature.</summary>
     public int WildernessPercent { get; init; } = 4;
 
     /// <summary>Normalised centre distance, as a fraction of the half-extent, by
-    /// which the coarse hash may push a lot across a ring boundary. 0 gives perfect
-    /// concentric rings; ~0.15 reads as organic districts.</summary>
+    /// which the coarse hash may push a lot across a road-region boundary. 0 gives perfect
+    /// concentric regions; ~0.15 reads as organic districts.</summary>
     public float RingJitter { get; init; } = 0.15f;
 
     // Tiered road network (docs/research/road-network-zoning.md §6.2-6.4). The road
