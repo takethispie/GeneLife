@@ -17,8 +17,10 @@ economy and balance (V7), and any client-authoritative simulation.
 
 ## Why the client, and why now
 
-The simulation reached its 32000x32000 world scale and now holds a steady 20 Hz at ~1.3 ms
-mean tick with zero dropped ticks. That work was only ever reviewable through the web client.
+The simulation reached its world-scale milestone — 32000x32000 at the time of that work — and held
+a steady 20 Hz at ~1.3 ms mean tick with zero dropped ticks. *(CORRECTION 2026-11-30: the PO has
+since halved the product extent to 16000x16000; the figures quoted here were measured at 32000x32000.)*
+That work was only ever reviewable through the web client.
 The desktop client exists to be the *rendered* client — a real engine, real frame pacing and
 a real camera over the same replicated world — and its protocol layer is already done and
 passing 40 self-checks against a live server.
@@ -31,7 +33,7 @@ draws no genoses, and feeds its HUD no live data.
 | area | state | evidence |
 |---|---|---|
 | chunk protocol, RLE, cache | delivered | `scripts/Map/*`, `MapProtocolSelfTest` 40/40 against a live 32000 server |
-| world extent from manifest | delivered | client renders 32000x32000, `degraded=0`, spec hash matches |
+| world extent from manifest | delivered | client rendered 32000x32000 at delivery, `degraded=0`, spec hash matches |
 | HUD skeleton + tokens | delivered | `docs/godot-ui-spec.md`, `--verify-hud` 60/60 |
 | AC-1 fonts / AC-2 scale / AC-3 frame / AC-6 contrast | **MET** | gate assertions + evidence screenshots |
 | CI (build, import, gate, boot) | delivered | `.github/workflows/desktop-ci.yml`, two required checks |

@@ -43,13 +43,8 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
     private static CreateMapRequest Request(bool confirm, int seed = 12, int population = 0) =>
         new(seed, 128, 128, population, seed, null, null, confirm);
 
-    private static async Task EnsureSimulationRunning(HttpClient client)
-    {
-        var response = await client.PostAsync("/api/simulation/start", null, CancellationToken);
-        Assert.True(
-            response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.BadRequest,
-            $"Could not start simulation: {(int)response.StatusCode}");
-    }
+    private static Task EnsureSimulationRunning(HttpClient client) =>
+        SimulationTestHelpers.EnsureSimulationRunningAsync(client, CancellationToken);
 
     private static async Task EnsureSimulationStopped(HttpClient client)
     {
@@ -129,6 +124,7 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
         Assert.Equal(128, result.Height);
         Assert.True(result.Buildings > 0);
         Assert.True(result.Population > 0);
+        Assert.Equal(0, result.StartTick);
 
         var map = await client.GetFromJsonAsync<MapStatus>("/api/map", CancellationToken);
         Assert.NotNull(map);
@@ -199,5 +195,34 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
         var response = await player.GetAsync("/api/map/snapshot", CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Start_after_a_populated_world_does_not_empty_it()
+    {
+        var client = CreateClient(AdminToken());
+
+        // A populated fixture, but a tenth of the product population — below the density
+        // guard's large-population floor (WorldPopulation.Default / 5), so it derives from
+        // the product default instead of pinning a number that fitted an older one.
+        var created = await client.PostAsJsonAsync(
+            "/api/map/create",
+            new CreateMapRequest(61, 256, 256, WorldPopulation.Default / 10, 61, null, null, true),
+            CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+
+        // The engine is already running with a real population, so /start is the
+        // already-running 400 (never the old empty-world 409, removed by t_2f5f2dff)
+        // and must not wipe people: a start creates a world's content, it does not
+        // replace a running world.
+        var start = await client.PostAsync("/api/simulation/start", null, CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, start.StatusCode);
+
+        var world = await client.GetFromJsonAsync<WorldDataStatus>("/api/data", CancellationToken);
+        Assert.NotNull(world);
+        Assert.True(world!.IsRunning);
+        Assert.True(
+            world.Genoses.Count >= WorldPopulation.Default / 10,
+            $"Population shrank to {world.Genoses.Count} after /start");
     }
 }

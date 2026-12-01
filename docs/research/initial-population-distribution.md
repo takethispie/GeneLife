@@ -1,5 +1,14 @@
 # Initial population distribution
 
+> **SUPERSEDED (2026-11-30) — the extent and population below are historical.** This is the
+> dated record of the placement work: it measured a 32,000² world at the **then**-default
+> population of 5,000. Both have since moved on the PO's instructions — the product extent is
+> now 16,000×16,000 (`MapOptions.Default`, #188) and the default population is now **2,500**
+> (`WorldPopulation.Default`, lowered from 5,000 on the PO's *"lower population from 5000 to
+> 2500"*, 2026-11-30). The **placement rule** this document defines
+> (`MapSpawner.FindSettlementTile`) is unchanged; only the extent and the population it was
+> measured at are superseded.
+
 **Status:** implemented. Rule owner: world generation (`Genelife.Domain/Map/MapSpawner.cs`,
 `FindSettlementTile`).
 

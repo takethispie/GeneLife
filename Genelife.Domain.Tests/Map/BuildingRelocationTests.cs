@@ -33,21 +33,26 @@ public class BuildingRelocationTests
     }
 
     private static (int X, int Y, int EntryX, int EntryY) FindDestination(
-        WorldMap map, NetworkId id, TileCoord current)
+        WorldMap map, NetworkId id, Placement current)
     {
-        for (var y = map.Options.Bounds.MinY; y <= map.Options.Bounds.MaxY - 3; y++)
+        var footprint = current.Footprint;
+        var occupied = current.Bounds;
+
+        for (var y = map.Options.Bounds.MinY; y <= map.Options.Bounds.MaxY - footprint.Height + 1; y++)
         {
-            for (var x = map.Options.Bounds.MinX; x <= map.Options.Bounds.MaxX - 4; x++)
+            for (var x = map.Options.Bounds.MinX; x <= map.Options.Bounds.MaxX - footprint.Width + 1; x++)
             {
-                if (x == current.X && y == current.Y)
+                // A relocation must actually move the building: skip any destination whose
+                // footprint overlaps where it stands now, so the old anchor really is freed.
+                if (occupied.Intersects(MapBounds.FromAnchor(new TileCoord(x, y), footprint)))
                     continue;
 
                 foreach (var entry in new[]
                          {
-                             new TileCoord(x + 4, y + 1),
+                             new TileCoord(x + footprint.Width, y + 1),
                              new TileCoord(x - 1, y + 1),
                              new TileCoord(x + 1, y - 1),
-                             new TileCoord(x + 1, y + 3)
+                             new TileCoord(x + 1, y + footprint.Height)
                          })
                 {
                     if (map.CanRelocate(id, new TileCoord(x, y), entry, out _, out _) == PlacementError.None)
@@ -130,7 +135,7 @@ public class BuildingRelocationTests
             new TilePosition(placed.Entry),
             new MoveTarget(placed.Entry));
 
-        var destination = FindDestination(map.Map, new NetworkId(10), placed.Anchor);
+        var destination = FindDestination(map.Map, new NetworkId(10), placed);
         var service = new BuildingRelocationService(world, map);
         var result = service.TryRelocate(10, destination.X, destination.Y, destination.EntryX, destination.EntryY);
 
@@ -163,7 +168,7 @@ public class BuildingRelocationTests
             new TilePosition(placed.Placement.Entry),
             new MoveTarget(placed.Placement.Entry));
 
-        var destination = FindDestination(map.Map, new NetworkId(20), placed.Placement.Anchor);
+        var destination = FindDestination(map.Map, new NetworkId(20), placed.Placement);
         var result = new BuildingRelocationService(world, map)
             .TryRelocate(20, destination.X, destination.Y, destination.EntryX, destination.EntryY);
 
@@ -189,7 +194,7 @@ public class BuildingRelocationTests
             new NetworkId(3),
             new Enrollment(school, 0));
 
-        var destination = FindDestination(map.Map, new NetworkId(30), placed.Placement.Anchor);
+        var destination = FindDestination(map.Map, new NetworkId(30), placed.Placement);
         var result = new BuildingRelocationService(world, map)
             .TryRelocate(30, destination.X, destination.Y, destination.EntryX, destination.EntryY);
 
@@ -234,7 +239,7 @@ public class BuildingRelocationTests
             new ServiceLinkOwner { Building = property });
 
         var placed = map.Map.Placements[new NetworkId(50)];
-        var destination = FindDestination(map.Map, new NetworkId(50), placed.Anchor);
+        var destination = FindDestination(map.Map, new NetworkId(50), placed);
         var result = new BuildingRelocationService(world, map)
             .TryRelocate(50, destination.X, destination.Y, destination.EntryX, destination.EntryY);
 
@@ -263,7 +268,7 @@ public class BuildingRelocationTests
             new Residence(Entity.Null, unit),
             new MoveTarget(placed.Entry));
 
-        var destination = FindDestination(map.Map, new NetworkId(60), placed.Anchor);
+        var destination = FindDestination(map.Map, new NetworkId(60), placed);
         var service = new BuildingRelocationService(world, map);
 
         var rejected = service.TryRelocate(60, destination.X, destination.Y, destination.EntryX, destination.EntryY);

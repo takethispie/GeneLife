@@ -23,7 +23,7 @@ namespace Genelife.UnitTests.Map;
 /// </summary>
 public class InitialPopulationSpreadTests
 {
-    private const int RuledExtent = 32000;
+    private static readonly int RuledExtent = MapOptions.Default.Width;
     private const int RuledPopulation = 5000;
 
     // The client's default view (Godot desktop client, 1080p at zoom 0.75): ~80×45
@@ -183,5 +183,6 @@ public class InitialPopulationSpreadTests
         public Task InitializeAsync(CancellationToken ct = default) => Task.CompletedTask;
         public void Save(PersistedWorldState state) { }
         public PersistedWorldState? LoadLatest() => null;
+        public void Clear() { }
     }
 }

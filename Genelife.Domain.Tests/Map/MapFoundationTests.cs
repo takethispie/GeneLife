@@ -165,4 +165,32 @@ public class MapFoundationTests
         Assert.Equal(state.Placements.Count, restored.MapContext!.Map.Placements.Count);
         Assert.Equal(state.Map.Version, restored.MapContext.Map.Version);
     }
+
+    [Fact]
+    public void A_persisted_world_keeps_its_own_extent_not_the_config_default()
+    {
+        // Save-compat (the behaviour the 16000 flip depends on): a world that
+        // persisted a 32000×32000 extent must keep running at 32000 even though
+        // MapOptions.Default is now 16000. Restore rebuilds the map from the
+        // persisted SPEC (state.Map.Width/Height), never from the config default,
+        // so an old save is never silently reinterpreted at the new size.
+        var legacyExtent = MapOptions.Default.Width * 2; // 32000 — the pre-flip extent
+
+        using var engine = new SimulationEngine
+        {
+            MapOptions = new MapOptions { Seed = 1, Width = legacyExtent, Height = legacyExtent }
+        };
+        engine.Initialize();
+        var state = engine.CaptureState(engine.NetworkIds);
+
+        Assert.Equal(legacyExtent, state.Map.Width);
+        Assert.Equal(legacyExtent, state.Map.Height);
+
+        using var restored = new SimulationEngine(); // fresh engine: MapOptions.Scaffold
+        restored.Restore(state, restored.NetworkIds);
+
+        Assert.NotEqual(MapOptions.Default.Width, restored.MapContext!.Options.Width);
+        Assert.Equal(legacyExtent, restored.MapContext.Options.Width);
+        Assert.Equal(legacyExtent, restored.MapContext.Options.Height);
+    }
 }

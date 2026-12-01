@@ -1,5 +1,11 @@
 # 05 — The contract and the server
 
+> **SUPERSEDED 2026-11-30 — the world extent has been halved.** This dossier was written when the
+> product world extent was ruled at **32000×32000**; the PO has since halved it to **16000×16000**
+> (sim #188 / client #53), so the authority for the extent is now **`MapOptions.Default`**
+> (`Genelife.Domain/Map/MapOptions.cs`). The "32000×32000 = 1,024,000,000 tiles" figure below is the
+> extent in force at the time of writing, not today's; the sentences themselves are kept intact.
+
 **Verified against:** `master` @ `dc5f2ce`. This file answers the card's question *"what the server must own and
 send; snapshot/delta cost at scale (thousands of buildings); whether interiors need a new snapshot scope rather than
 per-building payloads"*. The answer is: **a new scoped payload, not a per-building one** — the numbers below are why.

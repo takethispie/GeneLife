@@ -107,35 +107,54 @@ public class MapWaterPredicateTests
 
     /// <summary>
     /// The regression guard for the whole card: with water ON and the real default
-    /// generation options, a 32000×32000 world must generate in the time a lazy
+    /// generation options, a product-extent world must generate in the time a lazy
     /// generator takes, not the tens of minutes the sequential water fill used to
     /// take. A reintroduced <c>O(area)</c> water mask blows the bound long before
     /// the test would hang the job, and a chunk at a far coordinate still answers
     /// in <c>O(chunkSize²)</c>.
     /// </summary>
     [Fact]
-    public void Generating_a_32000_world_with_water_stays_lazy()
+    public void Generating_the_product_world_with_water_stays_lazy()
     {
-        var options = new MapOptions { Seed = 1, Width = 32000, Height = 32000 };
+        var options = new MapOptions { Seed = 1, Width = MapOptions.Default.Width, Height = MapOptions.Default.Height };
         var generation = MapGenerationOptions.Default;
 
         var stopwatch = Stopwatch.StartNew();
         var map = new MapGenerator().Generate(options, generation);
         stopwatch.Stop();
 
-        Assert.Equal(32000 * 32000, map.Tiles.Count);
+        Assert.Equal((long)MapOptions.Default.Width * MapOptions.Default.Height, map.Tiles.Count);
         Assert.True(
             stopwatch.Elapsed < TimeSpan.FromSeconds(120),
-            $"32000x32000 generation took {stopwatch.Elapsed} — the water field is not a pure predicate any more.");
+            $"product-extent generation took {stopwatch.Elapsed} — the water field is not a pure predicate any more.");
 
         // Water exists somewhere, and a chunk far from the origin is classified
         // from its coordinates alone (no per-world structure to consult).
+        //
+        // The pipeline's hydrology is SHAPED (rivers and lakes), not the old uniform
+        // speckle that wet a lattice line in every row, so one sampled row can be
+        // legitimately dry. Probe a spread grid of windows instead — the requirement is
+        // that the product world HAS water, not that any single row does. The windows are
+        // small on purpose: every tile read renders its pipeline chunk, and a full-world
+        // scan is minutes of work at the product extent.
         var bounds = options.Bounds;
         long water = 0;
-        for (var x = bounds.MinX; x < bounds.MinX + 4096; x++)
-            if ((map.FlagsAt(new TileCoord(x, bounds.MinY + 4)) & TileFlags.Water) != 0)
-                water++;
-        Assert.True(water > 0, "the default water fraction produced no water in the sampled band");
+        const int probesPerSide = 6;
+        const int probe = 256;
+        for (var py = 0; py < probesPerSide; py++)
+        {
+            for (var px = 0; px < probesPerSide; px++)
+            {
+                var minX = bounds.MinX + px * (bounds.Width - probe) / (probesPerSide - 1);
+                var minY = bounds.MinY + py * (bounds.Height - probe) / (probesPerSide - 1);
+                for (var y = minY; y < minY + probe; y++)
+                for (var x = minX; x < minX + probe; x++)
+                    if ((map.FlagsAt(new TileCoord(x, y)) & TileFlags.Water) != 0)
+                        water++;
+            }
+        }
+
+        Assert.True(water > 0, "the product world produced no water in the sampled windows");
 
         var far = new TileCoord(bounds.MaxX - 32, bounds.MaxY - 32);
         Assert.InRange(far.X, bounds.MinX, bounds.MaxX);

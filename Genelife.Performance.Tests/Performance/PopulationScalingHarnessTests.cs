@@ -50,7 +50,7 @@ public class PopulationScalingHarnessTests
     {
         using var engine = new SimulationEngine
         {
-            MapOptions = MapOptions.Default, // 32000 x 32000 product extent
+            MapOptions = MapOptions.Default, // the product extent
             RandomSeed = Seed,
             SnapshotsEnabled = true,   // "snapshots ON"
             AsyncSnapshots = false     // snapshot build stays on the tick budget (worst case)
@@ -120,7 +120,7 @@ public class PopulationScalingHarnessTests
             population,
             config = new
             {
-                map = "32000x32000",
+                map = $"{MapOptions.Default.Width}x{MapOptions.Default.Height}",
                 seed = Seed,
                 snapshots = "on",
                 asyncSnapshots = false,

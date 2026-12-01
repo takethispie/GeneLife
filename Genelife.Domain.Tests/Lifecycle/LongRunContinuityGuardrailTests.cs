@@ -19,7 +19,7 @@ namespace Genelife.UnitTests.LifeStages;
 ///   -c Release -- -class Genelife.UnitTests.LifeStages.LongRunContinuityGuardrailTests
 /// </code>
 ///
-/// Measured comparison at population 500, seed 20261129, 32000×32000
+/// Measured comparison at population 500, seed 20261129, at the product extent
 /// (see the PR body):
 /// <list type="bullet">
 /// <item>immigration off → <b>0</b> living by year 85 (literal extinction);</item>
@@ -69,7 +69,7 @@ public class LongRunContinuityGuardrailTests
     {
         using var engine = new SimulationEngine(eventConsumerProbe: new AlwaysOnProbe())
         {
-            MapOptions = MapOptions.Default, // 32000 x 32000 product extent
+            MapOptions = MapOptions.Default, // the product extent
             RandomSeed = Seed,
             SnapshotsEnabled = false         // snapshots are orthogonal to population dynamics
         };

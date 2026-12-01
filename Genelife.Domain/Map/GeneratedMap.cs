@@ -1,3 +1,5 @@
+using Genelife.Map.Generation.Roads;
+
 namespace Genelife.Map;
 
 public sealed class GeneratedMap
@@ -16,6 +18,14 @@ public sealed class GeneratedMap
     /// raster O(1) while still accounting for segment roads.
     /// </summary>
     public RoadNetwork? RoadNetwork { get; init; }
+
+    /// <summary>
+    /// The pipeline's road network (world-generation pass 8): the graph and its band projection.
+    /// This is the production road output; <see cref="RoadNetwork"/> is the legacy lattice and is
+    /// null for a pipeline-generated world. <see cref="ChunkTerrain"/> reads this to keep the
+    /// first overview O(chunks) instead of scanning every tile.
+    /// </summary>
+    public RoadNetworkModel? PipelineRoads { get; init; }
 
     /// <summary>
     /// The road pitch the classifier used: a tile on a road line is one where

@@ -22,12 +22,23 @@ public sealed class TileGrid : IReadOnlyList<TileFlags>
 {
     private readonly Func<TileCoord, TileFlags>? classify;
     private readonly TileFlags[]? materialised;
+    private readonly Func<MapBounds, TileFlags[]>? chunkRenderer;
+    private readonly int chunkSize;
+    private readonly Dictionary<long, TileFlags[]> chunks = new();
+    private readonly object chunkLock = new();
 
-    private TileGrid(MapBounds bounds, Func<TileCoord, TileFlags>? classify, TileFlags[]? materialised)
+    private TileGrid(
+        MapBounds bounds,
+        Func<TileCoord, TileFlags>? classify,
+        TileFlags[]? materialised,
+        Func<MapBounds, TileFlags[]>? chunkRenderer = null,
+        int chunkSize = 0)
     {
         Bounds = bounds;
         this.classify = classify;
         this.materialised = materialised;
+        this.chunkRenderer = chunkRenderer;
+        this.chunkSize = chunkSize;
     }
 
     /// <summary>An empty grid, used where no world has been generated yet.</summary>
@@ -43,6 +54,20 @@ public sealed class TileGrid : IReadOnlyList<TileFlags>
     public static TileGrid FromArray(TileFlags[] flags, MapBounds bounds) =>
         new(bounds, null, flags);
 
+    /// <summary>
+    /// A grid whose tiles are rendered a chunk at a time. The renderer runs once per chunk and the
+    /// result is cached, so a chunk-on-demand world executes the pass pipeline once per chunk
+    /// instead of once per tile. The renderer must return a row-major array of exactly
+    /// <c>chunk.Area</c> flags; edge chunks are clipped to the world bounds.
+    /// </summary>
+    public static TileGrid FromChunkRenderer(MapBounds bounds, int chunkSize, Func<MapBounds, TileFlags[]> render)
+    {
+        ArgumentNullException.ThrowIfNull(render);
+        if (chunkSize <= 0)
+            throw new ArgumentOutOfRangeException(nameof(chunkSize), "The chunk size must be positive.");
+        return new TileGrid(bounds, null, null, render, chunkSize);
+    }
+
     public TileFlags this[TileCoord tile]
     {
         get
@@ -54,6 +79,8 @@ public sealed class TileGrid : IReadOnlyList<TileFlags>
                 var index = IndexOf(tile);
                 return index >= 0 && index < materialised.Length ? materialised[index] : TileFlags.None;
             }
+            if (chunkRenderer is not null)
+                return ChunkTile(tile);
             return classify!(tile);
         }
     }
@@ -73,8 +100,38 @@ public sealed class TileGrid : IReadOnlyList<TileFlags>
 
             var x = Bounds.MinX + index % Bounds.Width;
             var y = Bounds.MinY + index / Bounds.Width;
-            return classify!(new TileCoord(x, y));
+            return this[new TileCoord(x, y)];
         }
+    }
+
+    private TileFlags ChunkTile(TileCoord tile)
+    {
+        var chunk = ChunkBounds(tile);
+        var key = ((long)chunk.MinY << 32) ^ (uint)chunk.MinX;
+
+        TileFlags[] data;
+        lock (chunkLock)
+        {
+            if (!chunks.TryGetValue(key, out data!))
+            {
+                data = chunkRenderer!(chunk);
+                chunks[key] = data;
+            }
+        }
+
+        var index = (tile.Y - chunk.MinY) * chunk.Width + (tile.X - chunk.MinX);
+        return index >= 0 && index < data.Length ? data[index] : TileFlags.None;
+    }
+
+    private MapBounds ChunkBounds(TileCoord tile)
+    {
+        var minX = Bounds.MinX + ((tile.X - Bounds.MinX) / chunkSize) * chunkSize;
+        var minY = Bounds.MinY + ((tile.Y - Bounds.MinY) / chunkSize) * chunkSize;
+        return new MapBounds(
+            minX,
+            minY,
+            Math.Min(minX + chunkSize - 1, Bounds.MaxX),
+            Math.Min(minY + chunkSize - 1, Bounds.MaxY));
     }
 
     /// <summary>Materialises the whole grid, row-major. O(area) — callers that hold a world-sized copy are the reason Phase 2 exists.</summary>

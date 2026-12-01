@@ -50,6 +50,27 @@ namespace Genelife.UnitTests.Map;
 /// lattice exactly, which is asserted separately by
 /// <c>TieredRoadNetworkTests.Residential_band_keeps_the_historic_lattice</c>.
 /// </para>
+///
+/// <para>
+/// They were re-pinned a fourth time by the production cut-over to the world-generation
+/// pass pipeline (<see cref="MapGenerator"/> version 7): the terrain, the argmax land use
+/// and the road network now come from the pipeline instead of the pinned classifier. The
+/// old values are recorded in the card handoff so the change is reviewable rather than
+/// asserted. The lot layer still comes from the historic <c>BuildLots</c>/<c>AssignZones</c>
+/// path because P6 (lots and zoning) is unimplemented.
+/// </para>
+///
+/// <para>
+/// They were re-pinned back to their <b>pre-#209</b> values by <c>t_122f4227</c> (still
+/// <see cref="MapGenerator"/> version 7). The pipeline's road network is settlement-confined
+/// and 16 km-calibrated, so below the product extent it cannot give the legacy lot layer
+/// (kept until P6) frontage on the lot lattice — a lot is buildable only when one of its
+/// edges is a road, and 128² seed 31 has no road tiles at all. Below the product extent the
+/// historical classifier is therefore the world, byte-for-byte the world before the
+/// cut-over, and every digest below is the one this file pinned before #209. At the product
+/// extent the pipeline world is unchanged, which is why
+/// <see cref="Product_world_is_generated_lazily"/> keeps its #209 value.
+/// </para>
 /// </summary>
 public class MapGenerationGoldenTests
 {
@@ -70,8 +91,8 @@ public class MapGenerationGoldenTests
     public void TwoFiftySix_world_is_unchanged()
     {
         // Pins the historical 256x256 world explicitly: the product default
-        // (MapOptions.Default) is now 32000x32000 (Phase 4), so this test names
-        // the size it means instead of inheriting the default.
+        // (MapOptions.Default) is no longer 256, so this test names the size it
+        // means instead of inheriting the default.
         var map = new MapGenerator().Generate(
             new MapOptions { Width = 256, Height = 256 },
             MapGenerationOptions.Default);
@@ -140,27 +161,28 @@ public class MapGenerationGoldenTests
             MapGenerationOptions.Default);
 
         Assert.Equal(
-            "1B0A2C39792AFAB6BBD67F29EF8FAA287884F75CC60B5998499F9F5C46F54B08",
+            "80B6D2E6A5351D85D7242E8C4919741598851215740C1ED123CE3AC2DF8FB59C",
             map.CanonicalSignature);
     }
 
     /// <summary>
-    /// The correctness gate for the 32000×32000 ruling: generation must be a
+    /// The correctness gate for the product world extent: generation must be a
     /// pure function of the coordinate, so a world far larger than any dense
-    /// array could hold is classified on demand. <c>RoadSpacing = 32000</c> keeps
-    /// the lot list tiny on purpose — the point under test is that terrain no
-    /// longer scales with area, not the lot pitch.
+    /// array could hold is classified on demand. <c>RoadSpacing</c> is set to the
+    /// world's own width so the lot list stays tiny on purpose — the point under
+    /// test is that terrain no longer scales with area, not the lot pitch.
     /// </summary>
     [Fact]
-    public void Generation_is_a_pure_function_at_32000x32000()
+    public void Generation_is_a_pure_function_at_the_product_extent()
     {
         var map = new MapGenerator().Generate(
-            new MapOptions { Width = 32000, Height = 32000 },
-            new MapGenerationOptions { RoadSpacing = 32000, WaterFraction = 0f });
+            new MapOptions { Width = MapOptions.Default.Width, Height = MapOptions.Default.Height },
+            new MapGenerationOptions { RoadSpacing = MapOptions.Default.Width, WaterFraction = 0f });
 
-        Assert.Equal(32000 * 32000, map.Tiles.Count);
-        Assert.Equal(TileFlags.Land | TileFlags.Road, map.FlagsAt(new TileCoord(0, 0)));
-        Assert.Equal(TileFlags.Land, map.FlagsAt(new TileCoord(1000, 500)));
-        Assert.Equal(TileFlags.None, map.FlagsAt(new TileCoord(32000, 0)));
+        Assert.Equal((long)MapOptions.Default.Width * MapOptions.Default.Height, map.Tiles.Count);
+        Assert.NotNull(map.PipelineRoads);
+        Assert.True((map.FlagsAt(new TileCoord(0, 0)) & (TileFlags.Land | TileFlags.Water)) != 0);
+        Assert.True((map.FlagsAt(new TileCoord(1000, 500)) & (TileFlags.Land | TileFlags.Water)) != 0);
+        Assert.Equal(TileFlags.None, map.FlagsAt(new TileCoord(MapOptions.Default.Width, 0)));
     }
 }

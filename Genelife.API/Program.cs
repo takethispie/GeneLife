@@ -71,6 +71,15 @@ builder.Services.AddSingleton<SimulationEngine>(provider =>
 {
     var engine = ActivatorUtilities.CreateInstance<SimulationEngine>(provider);
     engine.ClockOptions = provider.GetRequiredService<IOptions<Genelife.SimulationClockOptions>>().Value;
+
+    // The world a start creates. It is the product's default world extent
+    // (MapOptions.Default) and NOT the engine's 256x256 pre-creation
+    // scaffold: a world is its map AND its people (t_2f5f2dff), and the scaffold
+    // cannot house the default population — ~411 buildings against ~400 lots
+    // (GDD 3.3); measured, company headquarters placement fails at 2,000 genoses on
+    // the scaffold and succeeds on the default extent. A world spec chosen later by
+    // POST /api/map/create replaces this one for the life of the world it creates.
+    engine.MapOptions = Genelife.Map.MapOptions.Default;
     return engine;
 });
 builder.Services.AddMemoryCache();
@@ -132,7 +141,6 @@ builder.Services.AddSingleton<IReadModelStore, MartenReadModelStore>();
 builder.Services.AddSingleton<IEventConsumerProbe, MartenEventConsumerProbe>();
 builder.Services.AddSingleton<Genelife.Api.Handlers.Push.GenosStatePushHandler>();
 builder.Services.AddSingleton<Genelife.Api.Handlers.Push.CompanyStatePushHandler>();
-builder.Services.AddSingleton<Genelife.Api.Handlers.Push.EmploymentGroupPushHandler>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<SnapshotBroadcastService>();
 builder.Services.AddSingleton<IWorldResetNotifier>(provider => provider.GetRequiredService<SnapshotBroadcastService>());
@@ -204,6 +212,20 @@ builder.Services.AddMarten(opts =>
     opts.Projections.Add<Genelife.Api.Projections.PlayerProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
 })
     .UseLightweightSessions();
+
+// Event store backstop (t_e2564c46). Nothing pruned or observed mt_events before this: the
+// 47 GB / 90M-row database was found by a human. This sweep logs a growth-guard warning when
+// the store outruns its budget and applies an age retention policy unattended. The primary
+// volume fix is upstream - per-tick derived needs are no longer event-sourced.
+builder.Services.Configure<EventStoreMaintenanceOptions>(
+    builder.Configuration.GetSection(EventStoreMaintenanceOptions.SectionName));
+builder.Services.AddSingleton(provider => new EventStoreMaintenanceService(
+    provider.GetRequiredService<IDocumentStore>(),
+    connectionString,
+    provider.GetRequiredService<IOptions<EventStoreMaintenanceOptions>>(),
+    provider.GetRequiredService<TimeProvider>(),
+    provider.GetRequiredService<ILogger<EventStoreMaintenanceService>>()));
+builder.Services.AddHostedService(provider => provider.GetRequiredService<EventStoreMaintenanceService>());
 
 // Wolverine with in-memory transport. All HTTP endpoints go through Wolverine
 // and all commands are drained from the Wolverine-backed command queue.
@@ -322,7 +344,16 @@ app.UseCors(AdminUiCorsPolicy);
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapWolverineEndpoints();
+// An unparseable query value must be a 400, not a silently-defaulted 200.
+// Under the Wolverine 6.x default, '?take=abc' on an 'int take = 200'
+// parameter runs the endpoint with take = 200 and logs nothing, so a caller
+// that mistypes a query value gets a 200 with a default-bound result. MVC and
+// minimal APIs answer 400 with ProblemDetails, and Wolverine 7 makes that the
+// default, so set it explicitly here to match them and stop the startup
+// warning (GH-3372 / GH-3398). The option lives on WolverineHttpOptions and is
+// transferred to the HttpGraph before endpoint discovery, so it must be set
+// through this MapWolverineEndpoints overload rather than via DI options.
+app.MapWolverineEndpoints(http => http.RejectUnparseableQueryValues = true);
 
 app.MapHub<WorldHub>("/hubs/world");
 

@@ -273,6 +273,55 @@ public class SnapshotStoreTests : IDisposable
     }
 
     [Fact]
+    public Task Clear_DropsEveryStoredSnapshot()
+    {
+        using var store = CreateStore();
+        store.InitializeAsync().GetAwaiter().GetResult();
+
+        store.Save(new PersistedWorldState
+        {
+            SchemaVersion = PersistedWorldState.CurrentSchemaVersion,
+            Tick = 5000,
+            Genoses = [new PersistedGenos { Name = "Old" }]
+        });
+
+        store.Clear();
+
+        Assert.Null(store.LoadLatest());
+        return Task.CompletedTask;
+    }
+
+    [Fact]
+    public Task Clear_ThenSave_ScopesLoadLatestToTheFreshWorld()
+    {
+        // A replaced world at a high tick must not win LoadLatest after a reset that
+        // restarts the clock at the world epoch (0) - the resurrection guard.
+        using var store = CreateStore();
+        store.InitializeAsync().GetAwaiter().GetResult();
+
+        store.Save(new PersistedWorldState
+        {
+            SchemaVersion = PersistedWorldState.CurrentSchemaVersion,
+            Tick = 5000,
+            Genoses = [new PersistedGenos { Name = "Old" }]
+        });
+
+        store.Clear();
+        store.Save(new PersistedWorldState
+        {
+            SchemaVersion = PersistedWorldState.CurrentSchemaVersion,
+            Tick = 0,
+            Genoses = [new PersistedGenos { Name = "Fresh" }]
+        });
+
+        var loaded = store.LoadLatest();
+        Assert.NotNull(loaded);
+        Assert.Equal(0, loaded!.Tick);
+        Assert.Equal("Fresh", loaded.Genoses[0].Name);
+        return Task.CompletedTask;
+    }
+
+    [Fact]
     public Task Save_IsAppendOnly()
     {
         using var store = CreateStore();

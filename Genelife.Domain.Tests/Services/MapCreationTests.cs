@@ -39,16 +39,40 @@ public class MapCreationTests
     }
 
     [Fact]
-    public async Task CreateMap_starts_the_new_world_at_the_next_tick()
+    public async Task CreateMap_starts_a_fresh_world_at_tick_zero()
     {
         var engine = new SimulationEngine();
         using var manager = new SimulationManager(engine, new InMemorySnapshotStore());
         manager.StartSimulation();
 
-        var previousTick = engine.CurrentTick;
-        await manager.CreateMap(Request(seed: 3), Array.Empty<string>(), "test");
+        // Advance the old world so a carried-over clock would be visible at create.
+        engine.Tick(1f / 20f);
+        engine.Tick(1f / 20f);
+        Assert.True(engine.CurrentTick > 0);
 
-        Assert.True(engine.CurrentTick > previousTick);
+        var result = await manager.CreateMap(Request(seed: 3), Array.Empty<string>(), "test");
+
+        // The world's clock is its AGE, not the server's uptime: a fresh world
+        // starts at the world epoch, never at the previous world's tick.
+        Assert.Equal(SimulationEngine.WorldEpoch, engine.CurrentTick);
+        Assert.Equal(SimulationEngine.WorldEpoch, result.StartTick);
+    }
+
+    [Fact]
+    public async Task CreateMap_scopes_the_snapshot_journal_to_the_new_world()
+    {
+        var store = new InMemorySnapshotStore();
+        using var manager = new SimulationManager(new SimulationEngine(), store);
+        manager.StartSimulation();
+
+        var result = await manager.CreateMap(Request(seed: 3, population: 10), Array.Empty<string>(), "test");
+
+        // The replaced world's snapshots are dropped, then the fresh world is saved
+        // at its start tick - so the store's highest-tick restore cannot resurrect
+        // the replaced world once the clock restarts at 0.
+        Assert.True(store.Cleared);
+        Assert.NotNull(store.LastSaved);
+        Assert.Equal(result.StartTick, store.LastSaved!.Tick);
     }
 
     [Fact]
@@ -142,12 +166,19 @@ public class MapCreationTests
 
     private sealed class InMemorySnapshotStore : ISnapshotStore
     {
+        public bool Cleared { get; private set; }
+        public PersistedWorldState? LastSaved { get; private set; }
+
         public Task InitializeAsync(CancellationToken ct = default) => Task.CompletedTask;
 
-        public void Save(PersistedWorldState state)
-        {
-        }
+        public void Save(PersistedWorldState state) => LastSaved = state;
 
         public PersistedWorldState? LoadLatest() => null;
+
+        public void Clear()
+        {
+            Cleared = true;
+            LastSaved = null;
+        }
     }
 }

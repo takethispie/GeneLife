@@ -210,7 +210,7 @@ private readonly NetworkIdRegistry networkIds = new();
     public SimulationClockOptions ClockOptions { get; set; } = new();
     /// <summary>
     /// The map this engine runs. Defaults to <see cref="Genelife.Map.MapOptions.Scaffold"/>
-    /// — a small pre-creation placeholder — not the 32000×32000 product default
+    /// — a small pre-creation placeholder — not the product default
     /// (<see cref="Genelife.Map.MapOptions.Default"/>), which a real world gets
     /// when it is created. See the Phase-4 note in
     /// <c>docs/research/world-scale-migration-32000.md</c> §5.2.
@@ -247,6 +247,16 @@ private readonly NetworkIdRegistry networkIds = new();
     public long LastSnapshotBuildTimeMs { get; private set; }
     public double LastTickMilliseconds { get; private set; }
     public long CurrentTick { get { using (ReadLock()) { return tick; } } }
+
+    /// <summary>
+    /// The tick a freshly created world starts at. The world clock measures the
+    /// world's AGE, not the server's uptime: every new world begins here and never
+    /// inherits the replaced world's tick (t_24c319ad). This is safe because nothing
+    /// orders by the tick across worlds — the event store appends to per-event
+    /// streams ordered by Marten's own sequence, and the snapshot journal is scoped
+    /// to one world by <c>ISnapshotStore.Clear()</c>.
+    /// </summary>
+    public const long WorldEpoch = 0;
 
     /// <summary>
     /// The effective cadence (declared interval plus the registry's phase spread) of
@@ -361,7 +371,7 @@ private readonly NetworkIdRegistry networkIds = new();
         FamilyHousingPolicy? familyHousingPolicy = null,
         InheritanceOptions? inheritanceOptions = null,
         GuardianshipOptions? guardianshipOptions = null,
-        long startTick = 0)
+        long startTick = WorldEpoch)
     {
         // Do not tear down a running engine's snapshot consumer just because a
         // second Initialize call arrives; the guarded block below returns early.
@@ -740,12 +750,18 @@ private readonly NetworkIdRegistry networkIds = new();
         // event collection no longer block request readers behind the write lock.
         using (ReadLock())
         {
-            // Collecting genos/map events is a full-world pass that only the
-            // persistence writer consumes. Skip it entirely when nobody reads
-            // the outbound channel.
+            // Collecting map events is a full-world pass that only the persistence
+            // writer consumes. Skip it entirely when nobody reads the outbound channel.
+            //
+            // Genos needs are deliberately NOT collected here. Per-tick needs are
+            // derived state the simulation recomputes every tick; event-sourcing them
+            // wrote ~1,500 rows/second into mt_events - 97% of the whole store
+            // (t_e2564c46) - and inlined them onto GenosDocument, which the periodic
+            // world save already writes straight from the live world. The read model's
+            // needs columns are refreshed by WorldSaveService.Build every 30 s, and the
+            // browser client reads needs from the world snapshot, not from an event.
             if (hasEventConsumer)
             {
-                CollectGenosEvents(currentWorld, events);
                 CollectMapEvents(events);
             }
 
@@ -1159,14 +1175,6 @@ private readonly NetworkIdRegistry networkIds = new();
         && a.Height == b.Height
         && a.EntryX == b.EntryX
         && a.EntryY == b.EntryY;
-
-    private void CollectGenosEvents(World world, List<object> events)
-    {        var query = new QueryDescription().WithAll<Needs, NetworkId>();
-        world.Query(in query, (ref Needs needs, ref NetworkId nid) =>
-        {
-            events.Add(new GenosNeedsChanged(nid.Value, needs.Hunger, needs.Energy, needs.Hygiene, needs.Bladder));
-        });
-    }
 
     private void DrainCommands()
     {
@@ -3339,7 +3347,7 @@ private readonly NetworkIdRegistry networkIds = new();
         using (WriteLock())
         {
             if (mapContext is null)
-                return new MapManifest { HasMap = false };
+                return new MapManifest { HasMap = false, Palette = MapPaletteSnapshot.Instance };
 
             var options = mapContext.Options;
             var bounds = options.Bounds;
@@ -3356,7 +3364,10 @@ private readonly NetworkIdRegistry networkIds = new();
                 MaxX = bounds.MaxX,
                 MaxY = bounds.MaxY,
                 ChunksPerSideX = MapChunkProtocol.ChunksPerSide(options.Width),
-                ChunksPerSideY = MapChunkProtocol.ChunksPerSide(options.Height)
+                ChunksPerSideY = MapChunkProtocol.ChunksPerSide(options.Height),
+                // The generator's land-use palette — the client's colour authority (PO ruling
+                // 2026-11-30, one tile = one colour). Same object for every world of this generator.
+                Palette = MapPaletteSnapshot.Instance
             };
         }
     }
@@ -4560,7 +4571,13 @@ private readonly NetworkIdRegistry networkIds = new();
             status.StudentsEnrolled = index.EnrolledStudents;
             status.UnenrolledStudents = index.UnenrolledStudents;
 
-            if (latest is not null)
+            // The age/ratio fields below are read from the LAST YEARLY SNAPSHOT, while TotalGenoses is the
+            // LIVE lifecycle index. They describe two different moments. When the live index reports no
+            // living genoses, that snapshot describes a population that no longer exists; serving its ages
+            // next to totalGenoses=0 makes the summary self-contradictory (a collapsed world read as
+            // "0 genoses but averageAge 49.89"). Only apply the snapshot fields when there are living
+            // genoses for them to describe (t_b2bcf696).
+            if (latest is not null && status.TotalGenoses > 0)
             {
                 status.AverageAge = latest.AverageAge;
                 status.MedianAge = latest.MedianAge;

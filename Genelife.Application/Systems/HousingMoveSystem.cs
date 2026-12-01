@@ -53,6 +53,12 @@ public class HousingMoveSystem : ISimulationSystem
 
         var cooldown = economy.Clock.TicksPerMonth * economy.HousingOptions.MoveCooldownMonths;
 
+        // Every allocation attempt below scans the whole vacant set; without this
+        // each candidate re-read ~10 components. Build the per-unit invariant index
+        // once, lazily (a pass with nothing to allocate pays nothing), and thread it
+        // through every attempt so a candidate is two array reads.
+        HousingUnitIndex? unitIndex = null;
+
         foreach (var entity in households)
         {
             if (!world.IsAlive(entity))
@@ -64,7 +70,8 @@ public class HousingMoveSystem : ISimulationSystem
 
             if (data.Unit == Entity.Null)
             {
-                if (allocator.TryAssignBest(entity, tick))
+                unitIndex ??= allocator.BuildUnitIndex();
+                if (allocator.TryAssignBest(entity, tick, index: unitIndex))
                     registry.Market.MovesThisYear++;
                 continue;
             }
@@ -113,6 +120,7 @@ public class HousingMoveSystem : ISimulationSystem
             // Single pass over the vacant set: build no candidate list, just the best
             // move target (neighbourhood desc, then rent asc). At the 32000 extent the
             // per-household candidate list was the dominant allocation in this system.
+            unitIndex ??= allocator.BuildUnitIndex();
             if (!allocator.TrySelectBest(
                     income,
                     members,
@@ -121,7 +129,8 @@ public class HousingMoveSystem : ISimulationSystem
                     maxTier: maxTier,
                     excludeUnit: data.Unit,
                     preferNeighbourhood: true,
-                    out var target))
+                    out var target,
+                    index: unitIndex))
             {
                 world.Get<Household>(entity) = data;
                 continue;

@@ -1,6 +1,12 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Genelife.Map.Generation;
+using Genelife.Map.Generation.Raster;
+using Genelife.Map.Generation.Roads;
+using Genelife.Map.Generation.Settlement;
+using Genelife.Map.Generation.Terrain;
+using Genelife.Map.Generation.Zoning;
 
 namespace Genelife.Map;
 
@@ -22,7 +28,7 @@ public sealed class MapGenerator
     /// <summary>
     /// Generator algorithm version.<br/>
     /// This is part of the world's canonical signature, so it MUST be bumped
-    /// whenever <see cref="Generate"/> (via <see cref="Classify"/>, the water
+    /// whenever <see cref="Generate"/> (via <see cref="TerrainClassifyPass.Classify"/>, the water
     /// field, or the zone rule) starts producing a different result for a
     /// coordinate. A signature is only sound while a deterministic function's
     /// identity is exactly its inputs, so leaving this constant behind would let
@@ -38,20 +44,55 @@ public sealed class MapGenerator
     /// links, and routed lanes only in nature. The terrain DOES move this time
     /// (roads are no longer a single uniform lattice), so the golden tile digests
     /// are re-pinned in the same change and the spec string carries the new
-    /// region/arterial/lane options.
+    /// region/arterial/lane options.<br/>
+    /// <b>6</b> — the tiered road network (§6.2-6.4), still byte-identical to the
+    /// pre-pipeline map.<br/>
+    /// <b>7</b> — production runs the world-generation pass pipeline
+    /// (<see cref="TerrainSamplePass"/> → <see cref="SettlementSitingPass"/> →
+    /// <see cref="LandUsePass"/> → <see cref="RoadPass"/> → <see cref="RasteriserPass"/>)
+    /// instead of the single pinned classifier. This is the first deliberate,
+    /// non-byte-identical world change in the chain: the terrain, the argmax land
+    /// use and the road network all move, so the golden digests are re-pinned in
+    /// the same change. The lot layer is still produced by the historical
+    /// <see cref="BuildLots"/> because the pipeline's P6 lot layer is unimplemented.
     /// </summary>
-    public const int GeneratorVersion = 6;
+    public const int GeneratorVersion = 7;
 
     public GeneratedMap Generate(MapOptions options, MapGenerationOptions? generationOptions = null)
     {
+        ArgumentNullException.ThrowIfNull(options);
         generationOptions ??= MapGenerationOptions.Default;
+
         var bounds = options.Bounds;
 
-        var water = new WaterField(bounds, generationOptions, options.Seed);
-        var network = RoadNetwork.Build(options, generationOptions, (x, y) => water.IsWater(new TileCoord(x, y)));
-        var tiles = TileGrid.Lazy(bounds, tile => Classify(tile, bounds, water, network));
+        // The legacy lot layer (P6 — lots and zoning — is unimplemented) is a buildable-parcel
+        // grid: a building may sit on a lot only when one of the lot's edges is a road
+        // (WorldMap.HasRoadAccess) and the lot interior is dry. The world-generation pipeline
+        // is a 16 km-calibrated, settlement-confined model — measured, 128² seed 31 has zero
+        // road tiles at all and 256² seed 1 gives only 40 of 100 lots a road — so below the
+        // product extent it cannot serve that contract. This is the canvas-relative rule:
+        // below the product extent the historical classifier is the world, so the legacy lot
+        // layer and every legacy consumer keep working; at the product extent the pipeline is
+        // the world and the shipped map is unchanged.
+        if (UsesLotContract(options))
+            return GenerateLegacy(options, generationOptions, bounds);
+
+        // The production cut-over: the world's immutable inputs are built once
+        // (terrain, settlements, argmax land use, roads, raster plan) and the five
+        // world-generation passes run over them. Tiles are rendered a chunk at a
+        // time, so a chunk-on-demand read executes the pipeline once per chunk.
+        var terrainOptions = ResolveTerrainOptions(options);
+        var context = PassContext.ForProductWorld(options, generationOptions, terrainOptions);
+        var pipeline = CreatePipeline();
+        var tiles = TileGrid.FromChunkRenderer(bounds, 64, chunk => RenderChunk(pipeline, context, chunk));
+
+        // The lot layer has no pipeline equivalent: P6 (lots and zoning) is not
+        // implemented. Keep the historical lots and zones, and name them rather than
+        // synthesising a stand-in. The ring evidence for this cut-over comes from the
+        // pipeline's land use and road pattern, not from MapLot.Zone.
         var lots = BuildLots(bounds, generationOptions);
         AssignZones(lots, bounds, options.Seed, generationOptions);
+
         var spawns = BuildSpawnPoints(tiles, bounds);
         var signature = ComputeSignature(options, generationOptions);
 
@@ -62,198 +103,123 @@ public sealed class MapGenerator
             Lots = lots,
             SpawnPoints = spawns,
             CanonicalSignature = signature,
-            RoadNetwork = network,
+            // The pipeline's road output is RoadNetworkModel; the legacy lattice is
+            // not produced by this path. Consumers that need the old lattice must keep
+            // using a legacy context.
+            RoadNetwork = null,
+            PipelineRoads = context.Roads,
             RoadSpacing = Math.Max(4, generationOptions.RoadSpacing)
         };
     }
 
     /// <summary>
-    /// The single tile classifier. Terrain is land unless the tile is drawn by the
-    /// tiered road network, or is water, or falls on its region's lattice. The
-    /// historic carve order is preserved: water still beats the lattice (a water
-    /// tile on a road line stays water), but a stored SEGMENT beats water — a
-    /// segment tile over water is a <b>bridge</b>, which is how §6.3's "none across
-    /// water except at bridges" is expressed. The region lattice is the same
-    /// <c>RoadSpacing</c> grid the generator always used in the core and residential
-    /// bands, so a residential tile far from any segment classifies exactly as it
-    /// did before.
+    /// The historical world below the product extent: the pinned
+    /// <see cref="TerrainClassifyPass"/> over the legacy water predicate and the tiered road
+    /// network. It is the tile contract the legacy lot layer (kept until P6) and every legacy
+    /// consumer — the lot frontage, the dry-lot water, <see cref="ChunkTerrain"/>'s lattice
+    /// overview — were written against, and below the product extent nothing here differs
+    /// from the world before the cut-over.
     /// </summary>
-    private static TileFlags Classify(
-        TileCoord tile,
-        MapBounds bounds,
-        WaterField water,
-        RoadNetwork network)
+    private static GeneratedMap GenerateLegacy(
+        MapOptions options,
+        MapGenerationOptions generationOptions,
+        MapBounds bounds)
     {
-        if (!bounds.Contains(tile))
-            return TileFlags.None;
+        var context = PassContext.ForMap(options, generationOptions);
+        var classifier = new TerrainClassifyPass();
+        var tiles = TileGrid.Lazy(bounds, tile => classifier.Classify(context, tile));
 
-        if (network.IsSegmentRoad(tile.X, tile.Y))
-            return TileFlags.Land | TileFlags.Road;
+        var lots = BuildLots(bounds, generationOptions);
+        AssignZones(lots, bounds, options.Seed, generationOptions);
 
-        if (water.IsWater(tile))
-            return TileFlags.Water;
-
-        if (network.IsLatticeRoad(tile.X, tile.Y))
-            return TileFlags.Land | TileFlags.Road;
-
-        return TileFlags.Land;
+        return new GeneratedMap
+        {
+            Options = options,
+            Tiles = tiles,
+            Lots = lots,
+            SpawnPoints = BuildSpawnPoints(tiles, bounds),
+            CanonicalSignature = ComputeSignature(options, generationOptions),
+            RoadNetwork = context.Network,
+            PipelineRoads = null,
+            RoadSpacing = Math.Max(4, generationOptions.RoadSpacing)
+        };
     }
 
     /// <summary>
-    /// Water as a pure predicate of the coordinate — the last exception to Rule 1
-    /// (§4.1) removed.
+    /// Whether the world is generated by the historical classifier instead of the
+    /// world-generation pipeline — the canvas-relative rule of <see cref="Generate"/>.
     ///
     /// <para>
-    /// The historical water fill was a global sequential rejection sample: it drew
-    /// random tiles over the whole world until it had placed
-    /// <c>Area × WaterFraction</c> of them. That is inherently <c>O(world area)</c>
-    /// — it cannot be chunked, holds an <c>O(area)</c> <c>HashSet</c> (~20.5e6
-    /// entries at 32000², hundreds of MB, rehashed ~20 times) and made a 32000²
-    /// world take tens of minutes. A predicate is <c>O(1)</c> per tile instead.
-    /// </para>
-    ///
-    /// <para>
-    /// <b>The water layout is not preserved, and cannot be.</b> A global sequential
-    /// sample has no closed form; no <c>O(1)</c> predicate can reproduce its output
-    /// bit-for-bit. What is preserved is the <i>intent</i>: scattered water whose
-    /// <b>expected</b> fraction over the world is <see cref="MapGenerationOptions.WaterFraction"/>,
-    /// no water in the centre 1/8 region (the spawn area), and no water inside a lot
-    /// interior (a lot is a buildable parcel — water on it makes it unbuildable, the
-    /// failure mode fixed by <c>docs/research/building-sizing-and-world-scale.md</c>
-    /// Part 1.3). This is why <see cref="MapGenerator.GeneratorVersion"/> moves with
-    /// this change and every golden fixture is re-pinned in the same commit.
-    /// </para>
-    ///
-    /// <para>
-    /// A speckle (a hashed threshold) is used rather than smoothed value noise on
-    /// purpose: value noise's bilinear interpolation is not uniformly distributed,
-    /// so no closed-form threshold would satisfy the "expected fraction equals
-    /// <c>WaterFraction</c>" contract. A good integer hash is uniform, so
-    /// <c>expected water tiles = candidate tiles × threshold = Area × WaterFraction</c>
-    /// exactly, and that is what the tests pin.
+    /// The legacy lot layer (<see cref="BuildLots"/> + <see cref="AssignZones"/>) is retained
+    /// until P6 (lots and zoning) is implemented, and a lot is buildable only when one of its
+    /// edges is a road (<c>WorldMap.HasRoadAccess</c>) and its interior is dry. The pipeline's
+    /// road network is settlement-confined and 16 km-calibrated, so below the product extent
+    /// its frontage density is far too low for the lot pitch — measured: 128² seed 31 has zero
+    /// road tiles at all, and 256² seed 1 gives only 40 of 100 lots a road, so the 256²
+    /// Scaffold cannot hold <c>WorldPopulation.Default</c> and every map create throws
+    /// <c>NoAvailableLot</c>. At the product extent the pipeline world is retained unchanged.
     /// </para>
     /// </summary>
-    private readonly struct WaterField
+    public static bool UsesLotContract(MapOptions options) =>
+        Math.Min(options.Width, options.Height) < MapOptions.Default.Width;
+
+    /// <summary>
+    /// The production pass pipeline: terrain sample, settlement siting, argmax land use,
+    /// roads and the rasteriser. This is the only production construction site; the
+    /// identical lists in the tests are test fixtures.
+    /// </summary>
+    public static PassPipeline CreatePipeline() => new(new IChunkPass[]
     {
-        private readonly int seed;
-        private readonly int spacing;
-        private readonly bool enabled;
-        private readonly double threshold;
-        private readonly int centreX;
-        private readonly int centreY;
+        new TerrainSamplePass(),
+        new SettlementSitingPass(),
+        new LandUsePass(),
+        new RoadPass(),
+        new RasteriserPass()
+    });
 
-        public WaterField(MapBounds bounds, MapGenerationOptions options, int seed)
+    /// <summary>
+    /// The canvas-relative relief rule. The terrain amplitudes are a property of the 16 km
+    /// product canvas (study §10); a smaller canvas gets proportionally smaller relief so the
+    /// slope stays in the same physical range. At the product extent the scale is exactly 1 and
+    /// this returns <see cref="TerrainOptions.Default"/> unchanged, so the shipped world does not
+    /// move. Below the product extent the scale is <c>min(1, extent / 16 km)</c>.
+    /// </summary>
+    public static TerrainOptions ResolveTerrainOptions(MapOptions options)
+    {
+        var extent = Math.Min(options.Width, options.Height);
+        var scale = Math.Min(1.0, extent / (double)MapOptions.Default.Width);
+        if (scale >= 1.0)
+            return TerrainOptions.Default;
+
+        var min = (int)Math.Round(TerrainOptions.Default.ReliefMinMetres * scale);
+        var max = (int)Math.Round(TerrainOptions.Default.ReliefMaxMetres * scale);
+        return TerrainOptions.Default with
         {
-            this.seed = seed;
-            spacing = Math.Max(4, options.RoadSpacing);
-            centreX = bounds.Width / 8;
-            centreY = bounds.Height / 8;
-            enabled = options.WaterFraction > 0f;
-            threshold = enabled ? ComputeThreshold(bounds, options.WaterFraction, spacing, centreX, centreY) : 0d;
-        }
+            ReliefMinMetres = Math.Max(1, min),
+            ReliefMaxMetres = Math.Max(2, max)
+        };
+    }
 
-        public bool IsWater(TileCoord tile)
+    private static TileFlags[] RenderChunk(PassPipeline pipeline, PassContext context, MapBounds chunk)
+    {
+        var layers = pipeline.Execute(context, chunk);
+        var raster = layers.Read(LayerIds.RasterTiles);
+        var roads = layers.Read(LayerIds.Road);
+        var flags = new TileFlags[chunk.Area];
+
+        var index = 0;
+        for (var y = chunk.MinY; y <= chunk.MaxY; y++)
         {
-            if (!enabled)
-                return false;
-
-            // A lot interior (off the road grid) is a buildable parcel: keep it dry.
-            if (Mod(tile.X, spacing) != 0 && Mod(tile.Y, spacing) != 0)
-                return false;
-
-            // No water in the centre 1/8 region — it protects the spawn area.
-            if (Math.Abs(tile.X) < centreX && Math.Abs(tile.Y) < centreY)
-                return false;
-
-            return Noise01(tile.X, tile.Y) < threshold;
-        }
-
-        /// <summary>
-        /// <c>WaterFraction × Area ÷ (tiles that can carry water)</c>, so the
-        /// expected number of water tiles over the whole world is exactly the
-        /// historical target. Capped at 1: if the world is so small that the dry
-        /// constraints leave fewer candidates than the target, every candidate
-        /// becomes water and the fraction is as close as the rules allow.
-        /// </summary>
-        private static double ComputeThreshold(
-            MapBounds bounds,
-            float waterFraction,
-            int spacing,
-            int centreX,
-            int centreY)
-        {
-            var target = bounds.Area * (double)waterFraction;
-
-            var roadX = CountMultiples(bounds.MinX, bounds.MaxX, spacing);
-            var roadY = CountMultiples(bounds.MinY, bounds.MaxY, spacing);
-            var roadTiles = (long)roadX * bounds.Height + (long)roadY * bounds.Width - (long)roadX * roadY;
-
-            // The centre exclusion removes the part of the road grid inside |x|,|y| < 1/8.
-            var centreLoX = Math.Max(bounds.MinX, -(centreX - 1));
-            var centreHiX = Math.Min(bounds.MaxX, centreX - 1);
-            var centreLoY = Math.Max(bounds.MinY, -(centreY - 1));
-            var centreHiY = Math.Min(bounds.MaxY, centreY - 1);
-            var centreWidth = Math.Max(0, centreHiX - centreLoX + 1);
-            var centreHeight = Math.Max(0, centreHiY - centreLoY + 1);
-            var centreRoadX = CountMultiples(centreLoX, centreHiX, spacing);
-            var centreRoadY = CountMultiples(centreLoY, centreHiY, spacing);
-            var centreRoad = (long)centreRoadX * centreHeight + (long)centreRoadY * centreWidth
-                - (long)centreRoadX * centreRoadY;
-
-            var candidates = roadTiles - centreRoad;
-            if (candidates <= 0)
-                return 1d;
-
-            return Math.Min(1d, target / candidates);
-        }
-
-        /// <summary>Inclusive count of multiples of <paramref name="spacing"/> in <c>[from, to]</c>.</summary>
-        private static int CountMultiples(int from, int to, int spacing)
-        {
-            if (to < from)
-                return 0;
-
-            var lower = CeilDiv(from, spacing);
-            var upper = FloorDiv(to, spacing);
-            return upper < lower ? 0 : upper - lower + 1;
-        }
-
-        private static int FloorDiv(int value, int divisor)
-        {
-            var q = value / divisor;
-            if (value % divisor != 0 && (value < 0) != (divisor < 0))
-                q--;
-            return q;
-        }
-
-        private static int CeilDiv(int value, int divisor) => -FloorDiv(-value, divisor);
-
-        /// <summary>
-        /// Uniform hash of the coordinate into <c>[0, 1)</c> — the "smoothed hash"
-        /// of §4.1: a splitmix64 finalizer over <c>(x, y, seed)</c>, so neighbouring
-        /// tiles are uncorrelated (an avalanche mix, not a smoothing filter).
-        /// </summary>
-        private double Noise01(int x, int y)
-        {
-            var h = unchecked(
-                (ulong)(uint)x * 0x9E3779B97F4A7C15UL ^
-                (ulong)(uint)y * 0xC2B2AE3D27D4EB4FUL ^
-                (ulong)(uint)seed * 0x165667B19E3779F9UL);
-
-            h = Mix(h);
-            return (h >> 11) * (1.0 / 9007199254740992.0);
-        }
-
-        private static ulong Mix(ulong z)
-        {
-            unchecked
+            for (var x = chunk.MinX; x <= chunk.MaxX; x++)
             {
-                z += 0x9E3779B97F4A7C15UL;
-                z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
-                z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
-                return z ^ (z >> 31);
+                var value = (TileFlags)raster[x, y];
+                if (roads[x, y] != 0)
+                    value |= TileFlags.Road;
+                flags[index++] = value;
             }
         }
+
+        return flags;
     }
 
     private static List<MapLot> BuildLots(MapBounds bounds, MapGenerationOptions options)

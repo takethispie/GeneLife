@@ -61,7 +61,7 @@ public sealed class WorldHubTests : IClassFixture<TestApplicationFactory>, IAsyn
         client.DefaultRequestHeaders.Authorization =
             new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", AdminToken());
 
-        await client.PostAsync("/api/simulation/start", null, CancellationToken);
+        await TestSupport.SimulationTestHelpers.EnsureSimulationRunningAsync(client, CancellationToken);
         return (client, AdminToken());
     }
 
@@ -105,7 +105,18 @@ public sealed class WorldHubTests : IClassFixture<TestApplicationFactory>, IAsyn
     [Fact]
     public async Task Connect_receives_a_run_length_encoded_map_snapshot()
     {
-        await StartSimulation();
+        var (client, _) = await StartSimulation();
+
+        // The whole-map RLE snapshot is only served within the tile budget; above it the
+        // hub tells the client to use the chunk protocol instead (the ruled 32,000^2
+        // world is above it). This test is about the RLE protocol itself, so it stands up
+        // a world small enough to be served that way (t_2f5f2dff: the world a start
+        // creates is the product's default extent).
+        var created = await client.PostAsJsonAsync(
+            "/api/map/create",
+            new CreateMapRequest(5, 128, 128, 30, 5, null, null, true),
+            CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
 
         var token = PlayerToken("player-map");
         var connection = CreateConnection(token, "player-map");

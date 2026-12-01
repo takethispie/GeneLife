@@ -29,7 +29,7 @@ Read from the roadmap index, the V7 status page and the board — not from memor
    reversed that half of the ruling on 2026-11-28. V7's spine is economic
    closure, so **V7 is not the vehicle for the phases below** — a GDD phase becomes its own roadmap
    entry (V8+) when the PO opens it, and no phase here schedules balance work; performance work is
-   opened on its own cards, not by this roadmap. The 32000
+   opened on its own cards, not by this roadmap. The world-scale
    streaming work is the one apparent exception, and it is not one: it is **feasibility and
    correctness** (without it the world cannot be generated), not optimisation.
 2. **World sizing is atomic.** Building footprints, lot pitch and map extent move together or
@@ -60,18 +60,19 @@ hardcoded extent, and the four required checks stay green throughout.
 **Becomes:** a `roadmap-vN` bridge entry (client foundation + viewport protocol), with the client's own
 repo carrying its own checks.
 
-**Why 1–3 before the size flip:** flipping `MapOptions` to 32000 before the generator is pure-function
+**Why 1–3 before the size flip:** flipping the `MapOptions.Default` extent (32000 at the time) before the generator is pure-function
 and the snapshot is viewport-scoped makes generation throw or OOM — a 1 GB tile array and a 2 GB
 signature string. The ordering is the correctness gate.
 
 ### Phase B — World and space (atomic)
 
 **Delivers:** properly sized building footprints, the lot pitch that follows, and the map extent
-(32000×32000) — **in one change** — plus persistence of the world as a **spec** (seed + options +
-placements + reservations) with tiles regenerated on demand. Schema `16 → 17`.
+(`MapOptions.Default` — **amended 2026-11-30**, halved from 32000×32000; ch.10 §10.3) — **in one
+change** — plus persistence of the world as a **spec** (seed + options + placements + reservations)
+with tiles regenerated on demand. Schema `16 → 17`.
 
-**Gate:** the sim generates and persists a 32000² world without materialising it; fixtures, golden
-tests and visual baselines are regenerated in the same change.
+**Gate:** the sim generates and persists a `MapOptions.Default`-sized world without materialising it;
+fixtures, golden tests and visual baselines are regenerated in the same change.
 
 **Becomes:** the world-scale migration's phase 4 (+5), as its own roadmap track. **Depends on A's
 server half.**

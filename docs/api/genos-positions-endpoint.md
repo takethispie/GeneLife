@@ -3,12 +3,18 @@
 **Status:** implemented. **Scope:** the data path the renderer polls to draw individual
 genos markers. Its own resource, deliberately separate from the map protocol.
 
+> **Extent note (amended 2026-11-30).** The payload and timing figures below were ruled and measured at
+> the **32000×32000** product extent as it stood then; the PO has since halved the product extent to
+> **16000×16000**, so today's authority is **`MapOptions.Default`** (`Genelife.Domain/Map/MapOptions.cs`).
+> The measurements are kept exactly as taken (a smaller extent only shrinks them) — only the present-tense
+> framing of the world size has been corrected.
+
 ## Why it is not part of the map protocol
 
 The map (tiles, buildings, manifest) is **static and cacheable**: a chunk is byte-stable per
 `(specHash, cx, cy)` and the client re-uses it until the viewport or the world changes. Agents
 **move every tick**. Putting positions into the static chunk batch would either force a batch
-rebuild per tick (discarding the caching that makes 32000² servable) or serve stale tiles.
+rebuild per tick (discarding the caching that makes the world servable) or serve stale tiles.
 
 So this read has its **own contract** — no `specHash`, no chunk grid, no manifest entry, no
 `MapProtocolSelfTest` check. A client that only wants the map is never forced to know agents
@@ -63,7 +69,7 @@ is introduced: the hub's tick signal is the clock.
 
 **Recommended poll: 2 Hz (every 500 ms).**
 
-At the ruled 32000² extent an agent covers roughly one tile per second, so a 500 ms sample is
+At the then-ruled 32000² extent an agent covers roughly one tile per second, so a 500 ms sample is
 at most **half a tile** of travel — smaller than a marker's own footprint, so the eye reads
 continuous motion (and the renderer may interpolate between samples). The simulation ticks at
 ~20 Hz; 2 Hz is a genuinely **low** rate, ten times below the tick rate, which is what a moving
