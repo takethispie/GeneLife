@@ -25,7 +25,7 @@ namespace Genelife.Map.Generation.Zoning;
 public static class LandUseBuilder
 {
     /// <summary>The number of classes in <see cref="Zone"/> — the width of the memoised score row.</summary>
-    private const int ZoneCount = 17;
+    private const int ZoneCount = (int)Zone.Quarry + 1;
 
     public static LandUseModel Build(SettlementSitingModel siting, ulong seed, ZoneOptions? options = null)
     {
