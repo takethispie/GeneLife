@@ -211,6 +211,9 @@ public static class RoadNetworkBuilder
         return Distinct(landmarks);
     }
 
+    /// <summary>The lattice the §12.5 landmark-area threshold was tuned on, in tiles (see <see cref="ZoneOptions.BlockTiles"/>).</summary>
+    private const int ReferenceLatticeTiles = 96;
+
     /// <summary>
     /// The centroids of the connected Core / Civic / Port block clusters inside the primary
     /// settlement's belt (§12.5). Union-find over the block grid, four-connected: this is what makes
@@ -295,9 +298,17 @@ public static class RoadNetworkBuilder
 
         var roots = counts.Keys.ToList();
         roots.Sort();
+        // The §12.5 threshold is an AREA ("a district, not a block"), and the zoning lattice moved
+        // from 96 to 32 tiles (card t_1b1372b8). Counting blocks would silently make the bar nine
+        // times easier and emit a landmark per district fragment; scaling by the lattice keeps the
+        // same area — and so the same boulevard network — at any lattice.
+        var referenceBlocks = ReferenceLatticeTiles * ReferenceLatticeTiles;
+        var minBlocks = Math.Max(1,
+            (int)Math.Ceiling(options.LandmarkClusterMinBlocks * (double)referenceBlocks
+                              / (landUse.Options.BlockTiles * landUse.Options.BlockTiles)));
         foreach (var root in roots)
         {
-            if (counts[root] < options.LandmarkClusterMinBlocks)
+            if (counts[root] < minBlocks)
                 continue;
             result.Add(((int)(sumX[root] / counts[root]), (int)(sumY[root] / counts[root])));
         }
@@ -977,8 +988,10 @@ public static class RoadNetworkBuilder
 
         // Bridge the small non-urban gaps the land-use mosaic leaves inside settled land: a street
         // does not stop at a 16-tile park, and bridging is what keeps the network one component
-        // instead of a scatter of isolated strips (W1).
-        var merge = Math.Max(1, stride) * 2;
+        // instead of a scatter of isolated strips (W1). The gap to bridge is a property of the
+        // zoning lattice, not of the probe stride: a 32-tile lattice alternates settled/unsettled
+        // every block, so a stride-sized bridge leaves the corridor chopped into strips.
+        var merge = Math.Max(Math.Max(1, stride) * 2, landUse.Options.BlockTiles * 2);
         if (runs.Count > 1)
         {
             var merged = new List<(int Start, int End)>(runs.Count);
