@@ -71,13 +71,37 @@ public class NaturalCoverTests
     }
 
     [Fact]
-    public void The_zoning_lattice_divides_the_chunk_and_is_finer_than_it()
+    public void A_zone_can_change_inside_a_64_tile_chunk()
     {
-        var blockTiles = ZoneOptions.Default.BlockTiles;
+        // The shipped zone is quantised to the zoning lattice, so this is the measurable form of
+        // "the fill changes within a 64-tile neighbourhood, not only at its boundary": if the
+        // lattice were as coarse as the chunk (96 tiles, as it was), a chunk would sit inside one
+        // block and every sample would be the same zone — 0 % varying.
+        var landUse = Context.LandUse!;
+        var world = Context.Bounds;
+        int[] probes = [4, 20, 32, 44, 60];
 
-        Assert.True(blockTiles < MapChunkProtocol.ChunkSize,
-            $"a {blockTiles}-tile zoning block is not finer than the {MapChunkProtocol.ChunkSize}-tile chunk, "
-            + "so a fill is uniform across a whole chunk and the world reads as uniform squares");
-        Assert.Equal(0, MapChunkProtocol.ChunkSize % blockTiles);
+        var chunks = 0;
+        var varying = 0;
+        for (var cy = world.MinY; cy + 64 <= world.MaxY; cy += 64)
+        {
+            for (var cx = world.MinX; cx + 64 <= world.MaxX; cx += 64)
+            {
+                chunks++;
+                var seen = new HashSet<Zone>();
+                foreach (var oy in probes)
+                {
+                    foreach (var ox in probes)
+                        seen.Add(landUse.ClassifyAt(cx + ox, cy + oy));
+                }
+
+                if (seen.Count > 1)
+                    varying++;
+            }
+        }
+
+        Assert.True(varying > chunks / 10,
+            $"only {100.0 * varying / chunks:F1} % of 64-tile chunks hold more than one zone — "
+            + "the zoning lattice is not finer than the chunk");
     }
 }
