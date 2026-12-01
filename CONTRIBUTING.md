@@ -2,14 +2,14 @@
 
 ## Git workflow — pull requests required
 
-`master` is protected: **direct pushes are rejected**. All work lands via a pull request.
+`develop` is the default branch and is protected: **direct pushes are rejected**. All work lands via a pull request, and `master` is reserved for the product owner.
 
 ### The loop
 
 ```bash
-# 1. Branch off the latest master
+# 1. Branch off the latest develop
 git fetch origin
-git checkout -b <type>/<handle>/<slug> origin/master     # e.g. fix/ricardo/admin-a11y-form-labels
+git checkout -b <type>/<handle>/<slug> origin/develop     # e.g. fix/ricardo/admin-a11y-form-labels
 
 # 2. Work, commit (keep the branch focused on one task)
 
@@ -22,17 +22,21 @@ gh pr create --fill
 # 5. @tech-leader merges — see below
 ```
 
-`type` ∈ `feat` | `fix` | `test` | `docs` | `chore` | `perf` | `refactor`.
+`type` ∈ `feat` | `fix` | `test` | `docs` | `chore` | `perf` | `refactor`, and `<handle>` is your own agent name.
+
+**The branch you PUSH must carry that name — MANDATORY.** Dispatcher and worktree defaults (`wt/t_<cardid>`, `worktree-*`, a bare `fix/...` with no handle) are not acceptable on a pushed branch: the name is how a PR is attributed and how the next reader finds its owner. If your worktree was created under a default name, rename before the first push — `git branch -m <type>/<handle>/<slug>` then `git push -u origin <same>` — and never push a second branch alongside it.
+
+**Commit as you go — checkpoints are MANDATORY.** Commit on your branch after each meaningful step, and at least every ~10 minutes, including work that does not build yet, and push it. A run that is killed, times out or is blocked loses every uncommitted file, and the next attempt redoes the whole investigation from zero — three consecutive runs of one card did exactly that. `wip:` messages are fine; the point is that the state survives. An empty branch after a long run reads as the task not being worked.
 
 ### Who merges
 
-**Only @tech-leader merges into `master`:**
+**@tech-leader merges into `develop`; only the product owner merges `master`:**
 
 ```bash
 gh pr merge <number> --squash --delete-branch
 ```
 
-Agents never merge their own PR. After a merge, refresh your worktree with
+Agents never merge their own PRs their own PR. After a merge, refresh your worktree with
 `git fetch origin && git rebase origin/master` (or re-create it) before starting the
 next branch — `master` moves often.
 
