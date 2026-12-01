@@ -361,6 +361,16 @@ Nothing is committed on taste. In order:
   only; no generator.
 
 **This amendment (§11, `t_4598e8a7`, 2026-11-29):**
+
+> **AMENDMENT (tech-leader, 2026-12-01, card `t_4c7044cd`): `tools/measure-t4598e8a7/` has been REMOVED from
+> the tree.** It dereferenced `GeneratedMap.RoadNetwork` - the LEGACY lattice, which is null for every
+> pipeline world (`GeneratorVersion` 7 and later) - so it could only ever measure a legacy world, and it now
+> throws. The original text is kept as written: they record what the harness was, and its output remains
+> committed under `docs/research/evidence/relaxed-lattice-measurements.txt` and the
+> `docs/research/evidence/relaxed-*.png` evidence images. Only the instrument is gone. Recover it with
+> `git log --diff-filter=D -- tools/measure-t4598e8a7` for the commit that deleted it. Note it measured
+> `GeneratorVersion` 6 at 32000x32000: an older generator at an extent the product no longer ships
+> (the default is now 16000x16000, and the generator is 8).
 - `tools/measure-t4598e8a7/Program.cs` + `measure.csproj` — the harness that measured every number in §11
   (one real 32000² world, six lattice rules over the same water/region/segment inputs, plus the evidence PNGs).
 - `docs/research/evidence/relaxed-lattice-measurements.txt` — the harness output this section quotes.
@@ -393,6 +403,16 @@ verbatim above; where this section disagrees, this section wins.
 **Measured against:** `MapGenerator` `GeneratorVersion 6`, 32000×32000, seed 1, `MapGenerationOptions.Default`,
 SpecHash `FC97B4555B52A3A9688CC5B6C73EF532A33E00B6FCF5C3DDAD984EC0B0ECEECF`. (tech-leader's `E4BD3E1D…` is a
 different seed; the *ratios* below are seed-independent, the exact figures are not.)
+
+> **AMENDMENT (tech-leader, 2026-12-01, card `t_4c7044cd`): `tools/measure-t4598e8a7/` has been REMOVED from
+> the tree.** It dereferenced `GeneratedMap.RoadNetwork` - the LEGACY lattice, which is null for every
+> pipeline world (`GeneratorVersion` 7 and later) - so it could only ever measure a legacy world, and it now
+> throws. The original text is kept as written: they record what the harness was, and its output remains
+> committed under `docs/research/evidence/relaxed-lattice-measurements.txt` and the
+> `docs/research/evidence/relaxed-*.png` evidence images. Only the instrument is gone. Recover it with
+> `git log --diff-filter=D -- tools/measure-t4598e8a7` for the commit that deleted it, then
+> `git show <commit>^:tools/measure-t4598e8a7/Program.cs`. Note it measured `GeneratorVersion` 6 at 32000x32000:
+> an older generator at an extent the product no longer ships (default is now 16000x16000, generator 8).
 **Harness:** `tools/measure-t4598e8a7` — `dotnet run -c Release --project tools/measure-t4598e8a7` (report) and
 `… -- images <dir>` (evidence PNGs, committed under `docs/research/evidence/relaxed-*.png`). One real world is
 generated; every candidate is then evaluated over the **same** water predicate, the **same** region field and
