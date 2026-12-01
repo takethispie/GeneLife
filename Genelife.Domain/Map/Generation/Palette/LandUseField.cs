@@ -44,15 +44,20 @@ public sealed class LandUseField
     /// <summary>The tile's land-use class — the block-quantised pass-7 zone.</summary>
     public Zone ZoneAt(int x, int y) => landUse.ClassifyAt(x, y);
 
-    /// <summary>The tile's natural cover, sampled from the terrain model.</summary>
-    public BiomeId BiomeAt(int x, int y) => terrain.BiomeAt(x, y);
+    /// <summary>
+    /// The tile's natural cover — the per-tile Whittaker resolution
+    /// (<see cref="TerrainModel.NaturalCoverAt"/>), not the coarse region map. A region's biome is a
+    /// band of the climate field; colouring tiles from the band would paint the band's straight edge
+    /// onto the ground, which is exactly the blocky-rectangle look the whole-canvas view had.
+    /// </summary>
+    public BiomeId NaturalCoverAt(int x, int y) => terrain.NaturalCoverAt(x, y);
 
     /// <summary>The tile's material overlay, sampled from the terrain model.</summary>
     public MaterialId MaterialAt(int x, int y) => terrain.MaterialAt(x, y);
 
     /// <summary>The one palette fill a tile is drawn with — one tile, one colour.</summary>
     public PaletteFill FillAt(int x, int y) =>
-        LandUsePalette.FillAt(Seed, x, y, ZoneAt(x, y), BiomeAt(x, y), MaterialAt(x, y));
+        LandUsePalette.FillAt(Seed, x, y, ZoneAt(x, y), NaturalCoverAt(x, y), MaterialAt(x, y));
 
     /// <summary>
     /// The fill's 0-based index in <see cref="LandUsePalette.All"/> — the index space the

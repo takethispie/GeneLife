@@ -1,4 +1,4 @@
-namespace Genelife.Map.Generation.Terrain;
+﻿namespace Genelife.Map.Generation.Terrain;
 
 /// <summary>
 /// Builds the coarse terrain model — world-generation passes 1–5 of
@@ -799,8 +799,8 @@ public static class TerrainModelBuilder
         var options = model.Options;
         var n = grid.CellCount;
 
-        var temperaturePercentile = new byte[n];
-        var precipitationPercentile = new byte[n];
+        var temperaturePercentile = model.TemperaturePercentile;
+        var precipitationPercentile = model.PrecipitationPercentile;
         RankNormalise(model.Water, i => model.TemperatureDeciC[i], temperaturePercentile);
         RankNormalise(model.Water, i => model.PrecipitationMm[i], precipitationPercentile);
 
@@ -1065,34 +1065,7 @@ public static class TerrainModelBuilder
         if (model.ElevationDm[index] >= options.AlpineElevationDm)
             return BiomeId.Alpine;
 
-        return Whittaker(temperaturePct, precipitationPct);
-    }
-
-    private static BiomeId Whittaker(byte temperaturePct, byte precipitationPct)
-    {
-        var t = temperaturePct * 5 / 256; // 0..4 cold→hot
-        var p = precipitationPct * 5 / 256; // 0..4 arid→wet
-
-        return (t, p) switch
-        {
-            (0, _) => BiomeId.Tundra,
-            (1, 0) => BiomeId.Steppe,
-            (1, 1) => BiomeId.DryGrass,
-            (1, _) => BiomeId.BorealForest,
-            (2, 0) => BiomeId.Steppe,
-            (2, 1) => BiomeId.DryGrass,
-            (2, 2) => BiomeId.Grassland,
-            (2, _) => BiomeId.TemperateForest,
-            (3, 0) => BiomeId.Desert,
-            (3, 1) => BiomeId.Steppe,
-            (3, 2) => BiomeId.Grassland,
-            (3, _) => BiomeId.TemperateForest,
-            (4, 0) => BiomeId.Desert,
-            (4, 1) => BiomeId.Shrubland,
-            (4, 2) => BiomeId.Savanna,
-            (4, _) => BiomeId.Savanna,
-            _ => BiomeId.Grassland
-        };
+        return TerrainModel.Whittaker(temperaturePct, precipitationPct);
     }
 
     private static MaterialId MaterialFor(TerrainModel model, int index)

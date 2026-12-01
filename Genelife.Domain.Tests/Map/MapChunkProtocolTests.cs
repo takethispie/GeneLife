@@ -425,7 +425,7 @@ public class MapChunkProtocolTests
                     centreX,
                     centreY,
                     field.ZoneAt(centreX, centreY),
-                    field.BiomeAt(centreX, centreY),
+                    field.NaturalCoverAt(centreX, centreY),
                     field.MaterialAt(centreX, centreY)));
 
                 Assert.Equal(expected, cells[(cx, cy)]);

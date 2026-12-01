@@ -90,8 +90,18 @@ public sealed class MapGenerator
     /// reported, so the pipeline world moves on purpose and the spec signature moves with
     /// the version. The legacy tile digests below are untouched (the legacy classifier is
     /// the world below the product extent).
+    /// <br/>
+    /// <b>12</b> — the land-use map varies below the 64-tile chunk (<c>t_1b1372b8</c>), so the
+    /// world stops reading as four axis-aligned rectangles. Two changes, one cause: the shipped
+    /// zoning lattice was <b>96 tiles</b> — coarser than the chunk it is sampled in — so a fill was
+    /// uniform across a whole block, and the natural cover that colours the 69 % of the ground the
+    /// argmax leaves as <see cref="Zone.Nature"/> was the <i>region</i> biome, whose Whittaker band
+    /// edges are straight lines across the map because pass 4's temperature is a linear ramp with no
+    /// noise term. The lattice is now 32 tiles (two blocks per chunk) and the cover is resolved per
+    /// tile through a domain warp (<c>TerrainModel.NaturalCoverAt</c>). The land-use field, the lots'
+    /// zones, the road density field and the signature all move with it.
     /// </summary>
-    public const int GeneratorVersion = 11;
+    public const int GeneratorVersion = 12;
 
     public GeneratedMap Generate(MapOptions options, MapGenerationOptions? generationOptions = null)
     {

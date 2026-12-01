@@ -280,7 +280,7 @@ public class LandUsePaletteTests
                 for (var x = bounds.MinX; x <= bounds.MaxX; x++)
                 {
                     var zone = context.LandUse!.ClassifyAt(x, y);
-                    var biome = context.Terrain!.BiomeAt(x, y);
+                    var biome = context.Terrain!.NaturalCoverAt(x, y);
                     var material = context.Terrain!.MaterialAt(x, y);
                     var fill = LandUsePalette.FillAt(context.Seed, x, y, zone, biome, material);
                     bytes[(y - world.MinY) * world.Width + (x - world.MinX)] = (byte)LandUsePalette.IndexOf(fill);

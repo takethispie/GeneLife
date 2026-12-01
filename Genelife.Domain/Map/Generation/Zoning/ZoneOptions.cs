@@ -10,11 +10,15 @@ public sealed record ZoneOptions
     public static readonly ZoneOptions Default = new();
 
     /// <summary>
-    /// The zoning lattice, in tiles (§8.1). Real blocks are 80–120 m and this is the
-    /// <b>provisional 96-tile lattice</b> §8.1 prescribes until stream 03 emits the real road
-    /// blocks; the field is unchanged when it moves, only the sampling lattice does.
+    /// The zoning lattice, in tiles (§8.1). Real blocks are 80–120 m and §8.1 prescribes a
+    /// <b>provisional 96-tile lattice</b> until stream 03 emits the real road blocks — but a shipped
+    /// 96-tile block is <b>larger than the 64-tile chunk</b> the map is streamed in, so the whole-canvas
+    /// view was a mosaic of uniform squares and every argmax boundary snapped to a block edge. The
+    /// study's own figure for this step is an <b>argmax at a 24-tile sub-lattice</b> (§8, step E); 32
+    /// is the largest value that still puts two blocks in every 64-tile chunk, so a fill can change
+    /// inside a chunk, at half the block count (and so half the generation cost) of 24.
     /// </summary>
-    public int BlockTiles { get; init; } = 96;
+    public int BlockTiles { get; init; } = 32;
 
     /// <summary>
     /// §4's "is this urban at all" boundary: the urban class set is swapped in above this

@@ -109,7 +109,7 @@ public static class PaletteValidation
                     continue;
 
                 var zone = model.Blocks[by * model.BlocksX + bx];
-                var biome = terrain.BiomeAt(x, y);
+                var biome = terrain.NaturalCoverAt(x, y);
                 var material = terrain.MaterialAt(x, y);
 
                 var fill = LandUsePalette.FillAt(seed, x, y, zone, biome, material);

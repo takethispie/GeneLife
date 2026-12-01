@@ -191,6 +191,16 @@ public class MapGenerationGoldenTests
     /// digests above did not move: this is a pipeline-extent change, and below the product extent the
     /// historical classifier is still the world.
     /// </para>
+    /// <para>
+    /// It moved to <b>12</b> for the land-use texture (<c>t_1b1372b8</c>): the zoning lattice is 32
+    /// tiles instead of 96 (so a fill changes inside a 64-tile chunk instead of only at a block
+    /// edge), and the natural cover that colours unclaimed ground is resolved per tile through a
+    /// domain warp instead of sampled from the region biome. Both move the shipped land use, so the
+    /// version — part of the spec — moves with them. The <b>previous signature — v11</b> was
+    /// <c>E1830D221BFED97C18EA98CABE4D9D240C9E5658F7A80F6AB8B463D2C4CBC5D6</c>. The legacy tile
+    /// digests above did not move: this is a pipeline-extent change, and below the product extent the
+    /// historical classifier is still the world.
+    /// </para>
     /// </summary>
     [Fact]
     public void Signature_is_a_pure_function_of_the_generator_spec()
@@ -200,7 +210,7 @@ public class MapGenerationGoldenTests
             MapGenerationOptions.Default);
 
         Assert.Equal(
-            "E1830D221BFED97C18EA98CABE4D9D240C9E5658F7A80F6AB8B463D2C4CBC5D6",
+            "93861073C73A40AF4DFB3BE0D15D136B023D47A2621133A26C8BABB6A5D3629A",
             map.CanonicalSignature);
     }
 
