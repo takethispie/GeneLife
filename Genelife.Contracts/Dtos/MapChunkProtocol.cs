@@ -56,6 +56,22 @@ public static class MapChunkProtocol
     public const int OverviewEncodingVersion = 2;
 
     /// <summary>
+    /// Version of the coarse <b>land-use</b> raster carried by <c>GET /api/map/landuse</c>.
+    /// Bump it when the per-cell MEANING changes — a different fill-index space, or a different
+    /// sampling rule. The raster is one <b>palette fill index</b> per coarse cell (the 0-based
+    /// position in the manifest's <c>MapPalette.Fills</c>), so a client colours the ground with
+    /// the generator's own ~50-fill palette instead of inventing classes. A client that does not
+    /// recognise the value refuses the raster cleanly instead of mis-colouring it.
+    ///
+    /// <para>
+    /// Independent of <see cref="OverviewEncodingVersion"/> and <see cref="TileEncodingVersion"/>:
+    /// the built-density overview and the chunk payload are unchanged by this channel, so neither
+    /// a client's chunk cache nor its cartogram is purged by a land-use version change.
+    /// </para>
+    /// </summary>
+    public const int LandUseEncodingVersion = 1;
+
+    /// <summary>
     /// Rendered size of one tile, in <b>pixels per tile</b>, at or above which a client
     /// draws the 1:1 <b>tile</b> tier; below it the tile tier gives way to the next-coarser
     /// tier (the <b>block</b> tier when a client implements one, otherwise the whole-world

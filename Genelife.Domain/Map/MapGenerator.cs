@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Genelife.Map.Generation;
 using Genelife.Map.Generation.Lots;
+using Genelife.Map.Generation.Palette;
 using Genelife.Map.Generation.Raster;
 using Genelife.Map.Generation.Roads;
 using Genelife.Map.Generation.Settlement;
@@ -113,7 +114,11 @@ public sealed class MapGenerator
             // using a legacy context.
             RoadNetwork = null,
             PipelineRoads = context.Roads,
-            RoadSpacing = Math.Max(4, generationOptions.RoadSpacing)
+            RoadSpacing = Math.Max(4, generationOptions.RoadSpacing),
+            // The per-tile land use (zone from pass 7, biome/material from the terrain model),
+            // combined through the generator's own palette. Published per coarse cell by
+            // GET /api/map/landuse so the whole-world look is the generator's ~50-fill ground.
+            LandUse = new LandUseField(context.LandUse!, context.Terrain!, context.Seed)
         };
     }
 
@@ -155,7 +160,10 @@ public sealed class MapGenerator
             CanonicalSignature = ComputeSignature(options, generationOptions),
             RoadNetwork = context.Network,
             PipelineRoads = null,
-            RoadSpacing = Math.Max(4, generationOptions.RoadSpacing)
+            RoadSpacing = Math.Max(4, generationOptions.RoadSpacing),
+            // Same land-use rule at every extent: the tiles are the legacy classifier's but the
+            // ground colouring is the pipeline's zoning model for this canvas (see GenerateLegacy).
+            LandUse = new LandUseField(zoning.LandUse!, zoning.Terrain!, zoning.Seed)
         };
     }
 

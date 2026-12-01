@@ -238,3 +238,69 @@ public sealed class MapOverviewRun
     /// </summary>
     public string Class { get; set; } = string.Empty;
 }
+
+/// <summary>
+/// The coarse world <b>land-use</b> raster (Tier A ground colour): one land-use fill index
+/// per chunk, delivered by its own endpoint (<c>GET /api/map/landuse</c>) and fetched once
+/// when the map opens.
+///
+/// <para>
+/// The overview publishes a built-<b>density</b> class — <i>where the town is</i>. This
+/// publishes the generator's <b>land use</b> — <i>what the ground is</i> — so a client can
+/// colour the whole-world cartogram with the generator's own ~50-fill palette
+/// (<see cref="MapManifest.Palette"/>) instead of a handful of client-invented classes. One
+/// cell per chunk in row-major RLE, on the <b>same grid</b> as <see cref="MapOverview"/>, so a
+/// client indexes the two rasters identically.
+/// </para>
+///
+/// <para>
+/// A cell's <see cref="MapLandUseRun.Fill"/> is the 0-based index into
+/// <see cref="MapPalette.Fills"/>:
+/// <c>colour[cell] = palette.Fills[cell.Fill].Rgb</c>. The fill is the generator's own
+/// <c>LandUsePalette.FillAt</c> for the chunk's centre tile — the pass-7 zone, the terrain
+/// model's biome and material, and the palette's own positional noise — so the client invents
+/// nothing and the coarse raster and the eventual per-tile ground cannot disagree.
+/// </para>
+///
+/// <para>
+/// It is stable for a given <see cref="SpecHash"/> and derived from the static terrain and
+/// land-use model, not from building occupancy. Uncompressed it is
+/// <c>Columns x Rows</c> indices (about 62 KB at 16000²), 0.004% of the map.
+/// </para>
+/// </summary>
+public sealed class MapLandUse
+{
+    public string SpecHash { get; set; } = string.Empty;
+
+    /// <summary>Version of the per-cell encoding - <see cref="MapChunkProtocol.LandUseEncodingVersion"/>.</summary>
+    public int LandUseEncodingVersion { get; set; } = MapChunkProtocol.LandUseEncodingVersion;
+
+    public int ChunkSize { get; set; } = MapChunkProtocol.ChunkSize;
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public int Columns { get; set; }
+    public int Rows { get; set; }
+
+    /// <summary>The chunk-grid land-use raster in row-major RLE - one run per horizontal span of equal fill.</summary>
+    public List<MapLandUseRun> Cells { get; set; } = new();
+}
+
+/// <summary>One horizontal run of equal land-use fill on the chunk grid.</summary>
+public sealed class MapLandUseRun
+{
+    /// <summary>Chunk row (<c>cy</c>).</summary>
+    public int Row { get; set; }
+
+    /// <summary>Starting chunk column (<c>cx</c>).</summary>
+    public int Start { get; set; }
+
+    /// <summary>Number of chunks covered.</summary>
+    public int Length { get; set; }
+
+    /// <summary>
+    /// The 0-based index into the manifest's <see cref="MapPalette.Fills"/> the whole span shares.
+    /// Resolve it to a colour with the manifest palette; the palette is the generator's, not the
+    /// protocol's.
+    /// </summary>
+    public int Fill { get; set; }
+}

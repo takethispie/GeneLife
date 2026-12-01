@@ -225,4 +225,55 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
             world.Genoses.Count >= WorldPopulation.Default / 10,
             $"Population shrank to {world.Genoses.Count} after /start");
     }
+
+    [Fact]
+    public async Task LandUse_requires_authentication()
+    {
+        var anonymous = CreateClient();
+        var response = await anonymous.GetAsync("/api/map/landuse", CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task LandUse_raster_is_served_for_a_player_and_matches_the_manifest()
+    {
+        var client = CreateClient(AdminToken());
+        await EnsureSimulationRunning(client);
+
+        var created = await client.PostAsJsonAsync(
+            "/api/map/create",
+            new CreateMapRequest(71, 256, 256, 0, 71, null, null, true),
+            CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+
+        var player = CreateClient(PlayerToken());
+        var manifest = await player.GetFromJsonAsync<MapManifest>("/api/map/manifest", CancellationToken);
+        var landUse = await player.GetFromJsonAsync<MapLandUse>("/api/map/landuse", CancellationToken);
+
+        Assert.NotNull(manifest);
+        Assert.NotNull(landUse);
+        Assert.Equal(manifest!.SpecHash, landUse!.SpecHash);
+        Assert.Equal(MapChunkProtocol.LandUseEncodingVersion, landUse.LandUseEncodingVersion);
+        Assert.Equal(manifest.ChunksPerSideX, landUse.Columns);
+        Assert.Equal(manifest.ChunksPerSideY, landUse.Rows);
+        Assert.NotNull(manifest.Palette);
+        Assert.NotEmpty(landUse.Cells);
+
+        // Every run covers a valid span and carries an index into the manifest's own palette.
+        long covered = 0;
+        foreach (var run in landUse.Cells)
+        {
+            Assert.InRange(run.Row, 0, landUse.Rows - 1);
+            Assert.InRange(run.Start, 0, landUse.Columns - 1);
+            Assert.InRange(run.Length, 1, landUse.Columns - run.Start);
+            Assert.InRange(run.Fill, 0, manifest.Palette!.FillCount - 1);
+            covered += run.Length;
+        }
+
+        Assert.Equal((long)landUse.Columns * landUse.Rows, covered);
+
+        // A stale spec hash is refused so the client re-fetches the manifest.
+        var stale = await player.GetAsync("/api/map/landuse?specHash=deadbeef", CancellationToken);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+    }
 }
