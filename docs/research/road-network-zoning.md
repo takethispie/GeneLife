@@ -237,6 +237,8 @@ than B gives, run it once per rural region and store the segments — the storag
 
 ## 6. Recommendation
 
+> **AMENDED 2026-12-01 — see §12.** Item 3 of this section — the road generation per region, specifically the *arterials radiating from the centre to landmarks*, the *ring collectors*, and the retained core/residential lattice — is **superseded by §12**, which makes the trunk classes **trees** over settlements and landmarks, confines the grid to the residential fabric, and forbids rings and any centre-distance class selection. Kept verbatim for the record.
+
 > **AMENDED 2026-11-29 — see §11.** Measured on the shipped generator, the sentence below that keeps the
 > residential lattice "unchanged" is the one that produced the PO's "there is still the ugly grid": 93.6 % of
 > road tiles in a 768-tile window at the origin are still the plain `RoadSpacing(24)` lattice. §11 revises
@@ -395,6 +397,8 @@ Nothing is committed on taste. In order:
 
 ## 11. Amendment, 2026-11-29 — "there is still the ugly grid": revised recommendation
 
+> **AMENDED 2026-12-01 — see §12.** This amendment's §11.4.1 (majors continuous across the whole settled area) and §11.4.3 (the six-rung ring ladder) are **superseded by §12**: a lattice everywhere plus rings around a centre is exactly the read the PO rejects. Kept verbatim for the record.
+
 **Card:** `t_4598e8a7` — *design(map): the settled lattice is still one grid end to end* (PO complaint, relayed
 by tech-leader).
 **Supersedes:** §6 item 3 (road generation per region), specifically the two bullets that keep the core and
@@ -496,6 +500,8 @@ Reading the table:
 Four changes, all closed-form, all seed-derived, none of them new persistent state.
 
 **11.4.1 A district lattice instead of a uniform one (the core change).**
+
+> **AMENDED 2026-12-01 — see §12.** The "majors continuous across the whole settled area" lattice below is **superseded by §12** (a grid only in the residential fabric; the trunk classes are trees).
 Keep the 24-grid. Replace "every 24th line exists" with "every 24th *or 48th* line exists, and only some of
 them":
 
@@ -532,6 +538,8 @@ Width is a **rasterisation property of the class**, not new geometry:
   3× the pixels.
 
 **11.4.3 A ring ladder, not "2 rings".** `CollectorRings = 2` produces two rings at `1/3` and `2/3` of the core
+
+> **AMENDED 2026-12-01 — see §12.** The **ring ladder** below is **superseded by §12**: rings around a centre are exactly the "circle" the PO rejects. §12 replaces it with an acyclic trunk and a concentricity test that must show no recoverable centre.
 radius — 2,027 and 4,053 tiles from the centre (§11.5). Replace the *count* with a geometric **ladder** at
 `{1/20, 1/10, 0.2, 0.4, 0.6, 0.8}` of the core radius: **304, 608, 1,216, 2,432, 3,648, 4,864 tiles**, all
 3 tiles wide. The first one is inside a 768-tile view of the spawn; the last one *is* the city edge. This is what
@@ -692,3 +700,340 @@ the street field, whose cost is the Warp row above.
 5. **Acceptance the PO can check:** in a 768-tile view of the spawn, block pitch takes **at least three distinct
    values** and at least one ring/boulevard crosses the view at ≥ 2 tiles wide — a one-line assertion over the
    generated tiles, the same shape as this amendment's §11.3 table.
+
+---
+
+## 12. Amendment, 2026-12-01 — highways, boulevards, arterials: the network is a **tree with a length hierarchy**, and it has **no centre**
+
+**Card:** `t_136d4e0e` — *Design new road topology: highways, boulevards, arterials — no grid, no rings* (PO
+complaint relayed by tech-leader).
+**Supersedes:** §6 item 3 (road generation per region — the *ring collectors* and the *arterials radiating from the
+centre to landmarks*), §11.4.1's "majors continuous across the whole settled area" (a lattice, retired), and
+§11.4.3 (the six-rung ring ladder). §6 and §11 are kept verbatim above; where this section disagrees, this section
+wins. In `03-roads-rectilinear/README.md`, this section supersedes §6.1 where it recommends the *hierarchical
+jittered grid* as the primary generator (kept only as the residential-fabric local layer, §12.8).
+**Reads with:** `docs/research/world-generation/12-visual-target.md` — the acceptance picture: 2–4 inter-town trunk
+routes (not a lattice), a five-class width hierarchy, cardinal-only geometry, and "districts cross, they do not
+nest".
+**Status:** design of record. Part of it already ships (§12.14 says exactly which parts, so the implementation
+card implements the **delta**, not the whole).
+
+### 12.1 The ruling, in one paragraph
+
+**Delete the three interleaved full-span lattices and make the higher classes TREES.** Highways are a sparse
+*near-planar* graph over the settlements (a minimum spanning tree plus a couple of extra long, non-crossing links) —
+the fewest, longest, thickest, most continuous lines. Boulevards are a rare, prominent tree over **districts and
+landmarks** (settlement nuclei and Core/Civic/Port block-cluster centroids), *not* merely settlement-to-settlement
+pairs. Arterials, collectors and locals each carry **strictly fewer and strictly longer** bands than the class
+below, so the hierarchy lives in the **length distribution**, not only in the widths. **No class above Local may
+close a loop around any point**, and **no road class may be chosen by distance from any centre**, so a viewer cannot
+recover a city centre by following the roads. A grid is allowed **only inside the residential fabric**; the defect
+was a grid *everywhere* plus rings.
+
+### 12.2 The two defects, and why they are separable
+
+The PO's complaint has two independent halves, and each maps to one mechanism in the code:
+
+| Defect | Mechanism | Fix in this amendment |
+|---|---|---|
+| "ugly road grid" — a uniform lattice edge to edge | `RoadNetworkBuilder.BuildGrid` emits per-axis corridors at three pitches (local 96, collector 384, arterial 768–800), each jittered ±12 % — three interleaved lattices with noise, present in *every* window at *every* class | §12.6: keep a grid **only** in the residential fabric; the collector/arterial tiers become confined structures |
+| "still too circle looking" — concentric read | §6's recommendation (ring collectors + arterials radiating from the centre) and a land-use field banded by centre distance | §12.7: the trunk classes are **trees** (acyclic by construction), and the builder reads a land-use **class**, never a centre distance |
+
+They are separable because the first is a *grain* property of the settled area and the second is a *topology*
+property of the whole network. A change that only varies the grain still reads as a bullseye; a change that only
+removes the rings still reads as graph paper. This amendment does both.
+
+### 12.3 The five-class hierarchy
+
+Widths are the study's own table (`03-roads-rectilinear` §1) plus the appended highway class (`RoadClass.Highway`
+= 5, 40 tiles; appended so every existing class keeps its byte value). Hierarchy is expressed in the **length
+distribution**: each class up the ladder is **fewer bands and longer bands** than the class below it.
+
+| Class | Width (tiles) | Role | Bands | Median band length |
+|---|---|---|---|---|
+| `Lane` (0) | 2 | countryside lane / footway — the floor | — | not generated by pass 8 today |
+| `Local` (1) | 6 | residential-fabric grid | **most** | **shortest** (~1–2 × LocalPitch) |
+| `Collector` (2) | 12 | urban-fabric grid | fewer | longer (~1–2 × CollectorPitch) |
+| `Arterial` (3) | 20 | trunk connectors: settlement↔trunk-node, landmark↔trunk-node | fewer | longer |
+| `Boulevard` (4) | 32 + 8 median | district↔landmark tree (two carriageways, excepted median §5) | fewer | longer |
+| `Highway` (5) | 40 | settlement-to-settlement skeleton (MST + extra long links) | **fewest** | **longest** |
+
+The four invariants a test pins (§12.13): `medianLength` strictly increases up the ladder; `bandCount` strictly
+decreases up the ladder; the ladder above Local is acyclic; and every road tile lies on settled land.
+
+### 12.4 Highways — very few, long, settlement-to-settlement
+
+The highway graph is the **skeleton** of settlement connectivity, made sparse and near-planar:
+
+1. Take the `TrunkSettlementCount` largest settlements (deterministic order: rank desc, then id).
+2. Build a **minimum spanning tree** over them (Prim, Euclidean, tie-broken by node id — §3's determinism
+   contract), giving `TrunkSettlementCount − 1` edges.
+3. Sort the MST edges by length **descending**. The `HighwayCount` longest become `Highway`.
+4. Add `HighwayExtraLinks` extra links: the longest pairs of settlements **not** already in the tree that
+   (a) do not cross an existing highway edge in projection and (b) are at least as long as the shortest kept
+   highway edge. These are the "couple of extra long links" — they keep the graph *near-planar* (a tree plus a
+   bounded number of chords) rather than a mesh.
+5. Every remaining MST edge becomes an `Arterial` connector (§12.6).
+
+A highway edge is drawn as **one or two cardinal bands** (`RoadBand.Between`, the L-route of §12.11): never a
+staircase — wide classes never staircase (§7). No median: the highway reads as the single thickest, most continuous
+line. Result at 16 km with the defaults: **3 highway bands**, median length in the thousands of tiles.
+
+### 12.5 Boulevards — rare and prominent, between **districts and landmarks**
+
+Boulevards are *not* settlement pairs. Their endpoints are **landmarks**, extracted from what the world already
+knows:
+
+- **Nuclei.** Each settlement carries explicit `Settlement.Nuclei` (offset centres with weights, Harris–Ullman
+  multiple nuclei). Every nucleus of the primary (largest) settlement with `Weight ≥ LandmarkNucleusMinWeight` is a
+  landmark.
+- **District centroids.** Union-find the primary settlement's land-use `Blocks` whose `Zone` is `Core`, `Civic` or
+  `Port`; each connected cluster with ≥ `LandmarkClusterMinBlocks` blocks contributes its centroid as a landmark.
+  This is what makes a boulevard run "between districts".
+
+Then: build a **minimum spanning tree over the landmark set** (same deterministic Prim), keep the
+`BoulevardMax` longest edges whose length ≥ `BoulevardMinLengthTiles`, and draw each as a `Boulevard` with the
+planted median (`BoulevardMedianWidth = 8`, two carriageways — §5). The landmark tree is the rarest class above
+Local; the length floor keeps a boulevard a *prominent* line, not a stub. A boulevard whose endpoints coincide with
+a highway/arterial node merges into it (band union already makes the junction correct by construction).
+
+### 12.6 Arterials, collectors, locals — each fewer and longer than the class below
+
+- **Arterials (20).** Three sources, all *short connectors* so their median length stays below the boulevard
+  median: (a) the settlement-MST edges not promoted to highway; (b) for every settlement not on a highway edge,
+  the cardinal route to its nearest **trunk node** (a highway or boulevard endpoint); (c) for every landmark not on
+  a boulevard edge, the route to its nearest trunk node. Short, numerous connectors — more bands than boulevards,
+  shorter than boulevards.
+- **Collectors (12).** A grid, but **confined to settled land** (`Zones.IsUrban`): a corridor exists only over the
+  contiguous runs where the probe tile is urban (`SettledRuns`). This is the existing confined-grid mechanism with
+  the *urban* predicate; there is no arterial lattice (the arterial tier is the trunk connectors above).
+- **Locals (6).** A grid **confined to the residential fabric only** (`IsResidentialFabric`: `Hamlet`,
+  `ResidentialLow`, `ResidentialMid`, `ResidentialHigh`) at `LocalPitch = 96`. This is the one place a grid is
+  *wanted* (§12.8).
+
+Because locals are the fine residential grid and collectors the coarse urban grid, and both are confined to
+*classes* rather than to a radius, their extent follows the **crossing** district shapes (the land-use argmax),
+never a concentric band.
+
+### 12.7 No concentric structure — acyclicity plus decoupling
+
+Two rules, both testable, kill the ring/radial read.
+
+**(a) The trunk is a forest — no rings, by construction.** Highways form a tree (MST) plus a bounded number of
+non-crossing chords; boulevards form a tree over landmarks; arterials are leaf connectors. So the sub-graph of
+**all edges with class ≥ `Arterial` is acyclic**: `|E| = |V| − components`. The only cycles in the whole network
+are the rectangular cells of the confined collector/local **grids**, and those are bounded to settled districts.
+A viewer following any highway, boulevard or arterial walks a tree, and a tree has no centre. This is the explicit
+prohibition of "ring collectors" and "radial-fan arterials": neither can be generated, because neither is a tree
+edge.
+
+**(b) Road geometry is decoupled from any centre-distance field.** The builder's inputs are **only**: the
+settlement list (positions are seed-derived, not radially banded), the `LandUseModel` **class** at a probe tile
+(`ClassifyAt` returns a `Zone`), the seed, and the options. It must **not** read any distance-to-centre scalar.
+The land-use field itself is the **argmax of independent per-class score fields** (this study §2; the `LandUseModel`
+argmax), so its level sets *cross rather than nest* — the visual target's "districts cross, they do not nest". The
+legacy `MapGenerator` centre-distance bands (`CoreRadius` / `ResidentialRadius` / `IndustrialRadius`, §1 of this
+doc) are **not** an input to pass 8; a class is never selected by `|pos − centre|`. Concretely, the following are
+forbidden and are the things a reviewer greps for:
+
+- any closed loop generated *as a ring around a point* (excluded by (a));
+- any `if (distanceToCentre < r) class = …` in the road builder;
+- any radial fan of arterials from a single point (excluded by (a) — a fan is not a tree unless it is a star, and a
+  star of long arterials is excluded by the arterial length rule: arterials are short connectors).
+
+### 12.8 Residential districts MAY stay gridded — and should
+
+The study is explicit and this amendment keeps it: a regular grid inside the **residential fabric** is *desirable*
+(walkable blocks, legible frontage). The defect is a grid **everywhere** (nature included) plus rings. So the local
+grid is retained, confined to the residential zones, at `LocalPitch = 96` with the ±12 % jitter of §6.1. Nothing
+else is gridded: collectors exist only over settled land, and the trunk classes are trees.
+
+### 12.9 Determinism
+
+Every random draw is the positional hash `WorldRandom.Positional(seed, PassIds.RoadNetwork, salt, …)` over integer
+coordinates — no `Random`, no `Guid`, no `DateTime`, no float accumulation order (§3's contract). The new draws are
+the extra-link selection (`HighwayExtraLinks`) and any landmark tie-break; both must be `(seed, P8, salt, …)`. The
+MST, the landmark extraction and the trunk routing are pure functions of `(settlements, land use, seed, options)`,
+so **the same seed reproduces the network byte-identically**, across processes and chunk orders (the network is
+built once, before any chunk is sampled). `GeneratorVersion` bumps and the pipeline signature is re-pinned **with
+the old value recorded**, per the standing rule for a world-moving change.
+
+### 12.10 Cost budget (16 000², current baseline 14.1 s)
+
+| Phase | Cost | Note |
+|---|---|---|
+| Settlement MST (Prim, O(n²)) | negligible | n = `TrunkSettlementCount` ≤ ~10–40 |
+| Landmark extraction (union-find over `LandUseModel.Blocks`) | one O(blocks) pass | ~28 k blocks at 96-tile blocks |
+| Trunk routing (cardinal A*, coarse step ≈ world/320 ≈ 50 tiles) | the dominant new cost | ≤ ~S + L routes, each O(320²) node expansions worst case |
+| Collector/local grids | **cheaper than today** | confined to settled/residential runs instead of map-wide |
+
+Target: **≤ ~20 s** for a 16 000² generate (baseline 14.1 s); **flag if it exceeds ~25 s**. The grid confinement
+removes map-wide lattice work, which offsets the added routing; the routing is bounded by a coarse step so it does
+not grow with extent (§8-3 of this doc).
+
+### 12.11 Pseudocode
+
+```text
+RoadNetworkBuilder.Build(landUse, seed, options):
+    world  = landUse.Siting.Terrain.Grid.World
+    S      = landUse.Siting.Settlements                 # explicit records, seed-derived
+    bands  = []
+
+    # 1 ── HIGHWAYS: sparse near-planar graph over settlements ──────────────────
+    nodes  = SortByRankThenId(S)[0 : options.TrunkSettlementCount]
+    mst    = EuclideanPrimMST(nodes)                    # O(n^2), tie-break by node id
+    mst.Sort(by length desc)
+    kept   = mst[0 : options.HighwayCount]              # longest MST edges
+    extra  = LongestNonCrossingNonTreeEdges(nodes, mst, options.HighwayExtraLinks,
+                                            minLen = kept.last.Length)
+    for e in kept + extra:
+        Route(e.a, e.b, Highway, median: 0)             # L-route / single band, never a staircase
+    for e in mst[options.HighwayCount : ]:
+        Route(e.a, e.b, Arterial, median: 0)            # settlement connectors
+
+    # 2 ── LANDMARKS: districts + landmarks (NOT settlement pairs) ──────────────
+    primary = nodes[0]
+    L = {}
+    for nuc in primary.Nuclei where nuc.Weight >= options.LandmarkNucleusMinWeight:
+        L.add(primary.centre + nuc.offset)
+    for cluster in UnionFindClusters(landUse.Blocks, zone in {Core, Civic, Port},
+                                     inside = primary.belt):
+        if cluster.blockCount >= options.LandmarkClusterMinBlocks:
+            L.add(cluster.centroid)
+
+    # 3 ── BOULEVARDS: rare spanning tree over the landmark set ─────────────────
+    ltree = EuclideanPrimMST(L); ltree.Sort(by length desc)
+    for e in ltree[0 : options.BoulevardMax] where e.length >= options.BoulevardMinLengthTiles:
+        Route(e.a, e.b, Boulevard, median: options.BoulevardMedianWidth)
+
+    # 4 ── ARTERIALS: short connectors to the nearest trunk node ────────────────
+    trunk = endpoints of every Highway and Boulevard edge
+    for p in (S ∪ L) \ trunk:
+        Route(p, Nearest(trunk, p), Arterial, median: 0)
+
+    # 5 ── COLLECTORS: grid confined to settled land ────────────────────────────
+    GridBands(confine = Zones.IsUrban,              class = Collector, pitch = options.CollectorPitch)
+    # 6 ── LOCALS: grid confined to the residential fabric (the one wanted grid) ─
+    GridBands(confine = IsResidentialFabric,        class = Local,     pitch = options.LocalPitch)
+
+    bands = Clip(bands, world)
+    (junctions, vOf, hOf) = BuildJunctions(bands, world)     # unchanged (§4)
+    graph = BuildGraph(bands, junctions, vOf, hOf)           # unchanged (§3)
+    return RoadNetworkModel(world, graph, bands, junctions)
+
+# A cardinal L-route between two points: two bands sharing the corner (an exact
+# junction box), or a single band when already on one axis.  Wide classes use this;
+# only Local may staircase (§7).
+Route(x1,y1,x2,y2, cls, median):
+    if x1==x2 or y1==y2: TryAddBand(RoadBand.Between(x1,y1,x2,y2,cls,median)); return
+    TryAddBand(RoadBand.Between(x1,y1,x2,y1,cls,median))   # horizontal leg
+    TryAddBand(RoadBand.Between(x2,y1,x2,y2,cls,median))   # vertical leg
+
+# GridBands = the existing confined grid (§6.1): per-axis corridors at `pitch`, jittered
+# ±JitterPerMille, emitted only over contiguous runs where `confine(ClassifyAt(probe))`.
+```
+
+### 12.12 Parameter table
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `TrunkSettlementCount` | 10 | settlements in the highway/arterial skeleton |
+| `HighwayCount` | 2 | longest settlement-MST edges drawn as `Highway` |
+| `HighwayExtraLinks` | 1 | extra long non-crossing chords promoted to `Highway` |
+| `BoulevardMax` | 5 | max boulevard edges (landmark tree) |
+| `BoulevardMinLengthTiles` | 1200 | a kept boulevard must span at least this |
+| `BoulevardMedianWidth` | 8 | planted median, two carriageways (§5) |
+| `LandmarkNucleusMinWeight` | 0.5 | a nucleus is a landmark at/above this weight |
+| `LandmarkClusterMinBlocks` | 6 | a Core/Civic/Port cluster is a landmark at/above this |
+| `CollectorPitch` | 384 | urban-confined collector grid pitch |
+| `LocalPitch` | 96 | residential-confined local grid pitch |
+| `JitterPerMille` | 120 | ±12 % corridor jitter (§6.1), unchanged |
+| `MinClearanceTiles` | 4 | minimum free tiles between parallel bands (§2.4 d), unchanged |
+| `StaircaseCount` / `StaircaseStepMultiplier` | 3 / 2 | §7 staircase lanes for unserved settlements, unchanged |
+| `UrbanProbeStride` | 8 | coarse stride for the settled-run probe, unchanged |
+| `RingScoreMax` | 0.45 | metric: absolute cap on the concentricity score (§12.13) |
+| `RingStandoutMax` | 0.10 | metric: cap on (max − mean) concentricity across candidate centres |
+| `RingToleranceDeg` / `RMinTiles` | 20 / 512 | metric: angular tolerance and the inner radius it ignores |
+| `LocalLatticeAffinityMax` | 0.20 | metric: grid confinement outside the residential fabric |
+| `GenerateBudgetSeconds` | 20 | 16 000² budget (flag if > 25) |
+
+### 12.13 Acceptance metrics a test can assert
+
+All are pure functions of the generated `RoadNetworkModel`; no client needed. Seed 1 at 16 000² (or a stated
+smaller representative extent, saying so).
+
+**M1 — median segment length is monotone.** `median(band.Length)` strictly increases along
+`[Local, Collector, Arterial, Boulevard, Highway]`. Use the **median** (not the mean): a few long arterial
+connectors must not drag the arterial median above the boulevard median. *Threshold: strict `>`.*
+
+**M2 — class count is strictly decreasing.** `count(Local) > count(Collector) > count(Arterial) > count(Boulevard)
+> count(Highway)`. *Threshold: strict `>`, with the default budgets (`HighwayCount 2 + HighwayExtraLinks 1 = 3`
+highways, `BoulevardMax 5`).*
+
+**M3 — ring/concentricity detector.** For a candidate centre `c`, over road bands with midpoint radius
+`r = |m − c| ≥ RMinTiles` and bearing `β = atan2(m − c)`:
+
+```text
+ringMatch(s)   = 1 if angdist(axisAngle(s), β + 90°) ≤ RingToleranceDeg else 0
+radialMatch(s) = 1 if angdist(axisAngle(s), β)        ≤ RingToleranceDeg else 0
+Score(c)       = Σ_s max(ringMatch, radialMatch) · length(s)  /  Σ_s length(s)
+```
+
+`axisAngle` is the band's axis mod 180° (cardinal geometry ⇒ 0° or 90°; `angdist` is the mod-180 circular
+distance). Evaluate `Score(c)` over a 32×32 grid of candidate centres. An isotropic network scores ≈ 0.22 (the two
+±20° windows are disjoint); a ring *or* a radial fan scores toward 1.0 at its centre. **Thresholds:**
+`Smax = max_c Score(c) < RingScoreMax (0.45)` **and** `Smax − mean_c Score(c) < RingStandoutMax (0.10)`.
+
+**M4 — no recoverable centre.** M3's `Smax − mean_c Score(c) < 0.10` *is* the "no recoverable centre" check: no
+candidate centre scores materially better than a typical one, so maximising the concentricity score cannot locate a
+centre. Assert both M3 clauses together and name them `No_recoverable_centre`.
+
+**M5 — grid confined.** (a) ≥ 90 % of road tiles lie in urban zones (`Zones.IsUrban`); (b) in nature/non-urban
+zones the fraction of road tiles lying on the `LocalPitch` lattice (`x mod 96 ∈ {−1,0,1}` or `y mod 96 ∈ {−1,0,1}`)
+is `< LocalLatticeAffinityMax (0.20)` — i.e. no map-wide grid.
+
+**M6 — the trunk is acyclic (no rings).** Over the sub-graph of edges with class ≥ `Arterial`:
+`edgeCount == nodeCount − componentCount`. *Threshold: exact equality (a forest).*
+
+**M7 — highway connectivity.** The highway sub-graph is a single connected component, and every settlement in
+`TrunkSettlementCount` is within `HighwayMinLengthTiles` of a highway band.
+
+**M8 — determinism.** Same seed, two generator instances ⇒ identical band digest (class, bounds, median per band,
+in creation order).
+
+### 12.14 What already ships, and the delta
+
+`t_6991390f` / PR #215 (merged to `develop`) already landed the **shape** of this design in
+`Genelife.Domain/Map/Generation/Roads/RoadNetworkBuilder.cs`:
+
+- `RoadClass.Highway = 5`, 40 tiles (appended after `Boulevard`);
+- a **nearest-neighbour tree** over the top `TrunkSettlementCount` settlements, edges sorted by length — longest →
+  `Highway`, next → `Boulevard`, rest → `Arterial`;
+- collectors confined to `Zones.IsUrban`, locals confined to `IsResidentialFabric`;
+- no ring collectors and no radial arterials (the builder reads a land-use class, never a centre distance);
+- `RoadNetworkTests.The_width_hierarchy_is_monotone_and_confined_to_settled_land` asserting counts non-increasing
+  and **mean** length strictly increasing across the ladder.
+
+The **delta** this design adds, for the implementation and test cards:
+
+1. Highways become an MST **plus** `HighwayExtraLinks` extra long, non-crossing links (near-planar), not a bare
+   nearest-neighbour tree.
+2. Boulevards move from "the 2nd-longest settlement edges" to a **landmark tree** (settlement nuclei + Core/Civic/
+   Port cluster centroids) — *districts and landmarks*, per the card.
+3. Hierarchy is asserted on the **median** (M1), not the mean, and counts strictly decreasing across **all five**
+   classes (M2).
+4. The ring/concentricity detector and the no-recoverable-centre check (M3/M4) — not implemented.
+5. The grid-confinement check (M5) and the trunk-acyclicity check (M6) — not implemented.
+6. `GeneratorVersion` bump + signature re-pin with the old value recorded, on the implementing branch.
+
+### 12.15 Rejected alternatives
+
+| Rejected | Why |
+|---|---|
+| Keep the three-pitch jittered lattice and only vary the grain | the PO's "ugly grid" is a *grain* complaint and the "circle" is a *topology* complaint; a grain-only change leaves the bullseye, a topology-only change leaves the graph paper |
+| Boulevards as "the 2nd-longest settlement pairs" (#215's interim shape) | the card requires boulevards *between districts and landmarks*, not strung between settlements; a landmark tree also keeps them rare and intra-city |
+| Any closed ring (ring collector, distributor loop, orbital) | a ring is exactly the "circle" the PO rejects; a ring around a centre makes the centre recoverable |
+| Radial-fan arterials from the city centre | a fan makes the centre recoverable and re-creates the bullseye; arterials are *short connectors* in this design |
+| A global grid with class-by-distance bands | re-introduces the concentric read; the builder must read a land-use class, never a centre distance |
+| Removing the residential grid too | the study wants a grid in the residential fabric; the defect is a grid *everywhere*, not a grid *here* |
+| Non-rectilinear trunk geometry | wide classes never staircase (§7); the trunk stays cardinal (L-routes / cardinal A*) |
