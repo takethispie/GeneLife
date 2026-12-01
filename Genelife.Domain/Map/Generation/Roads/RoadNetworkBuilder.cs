@@ -73,6 +73,13 @@ public static class RoadNetworkBuilder
         BuildGrid(landUse, seed, options, world, bands, vertical, horizontal);
         BuildStaircases(landUse, seed, options, world, ordered, bands);
 
+        // Every street must reach the network. A district whose fabric grew up between two collector
+        // lines, with no collector through it, is otherwise an island of streets that lead nowhere —
+        // a road defect and, measured, the only thing that kept the window under W1's one-component
+        // rule. One Local access road per orphan district fixes it at the source, not by relaxing the
+        // check.
+        ConnectOrphans(bands, vertical, horizontal, world, options);
+
         bands = Clip(bands, world);
         var (junctions, vOf, hOf) = BuildJunctions(bands, world);
         var graph = BuildGraph(bands, junctions, vOf, hOf);
@@ -582,6 +589,20 @@ public static class RoadNetworkBuilder
                     AddNeighbourhoodStreet(landUse, options, world, bands, vertical, horizontal,
                         RoadOrientation.Horizontal, yPositions[k], width, x0, x1, seed, i, j, k + 1000, stride, clearance);
                 }
+
+                // A cell whose edge carries no collector would be an island of streets with no way
+                // out (W1). Every cell that HAS streets therefore also gets its own edge streets where
+                // the frame is missing — the cell boundary, drawn at local width. Adjacent cells share
+                // an edge, so this closes the fabric into one network without reintroducing a lattice:
+                // the edges it adds are the (uneven) cell boundaries, not a fixed pitch.
+                EnsureCellEdge(landUse, options, world, bands, vertical, horizontal,
+                    RoadOrientation.Vertical, x0, y0, y1, width, seed, i, j, 1, stride, clearance);
+                EnsureCellEdge(landUse, options, world, bands, vertical, horizontal,
+                    RoadOrientation.Vertical, x1, y0, y1, width, seed, i, j, 2, stride, clearance);
+                EnsureCellEdge(landUse, options, world, bands, vertical, horizontal,
+                    RoadOrientation.Horizontal, y0, x0, x1, width, seed, i, j, 3, stride, clearance);
+                EnsureCellEdge(landUse, options, world, bands, vertical, horizontal,
+                    RoadOrientation.Horizontal, y1, x0, x1, width, seed, i, j, 4, stride, clearance);
             }
         }
     }
@@ -610,6 +631,210 @@ public static class RoadNetworkBuilder
         }
 
         return positions;
+    }
+
+    /// <summary>
+    /// Draws a street along a cell edge <b>if the collector frame is not already there</b>. This is what
+    /// stops a neighbourhood surrounded by open land from being an isolated island of streets: its edge
+    /// street is shared with the cell next door, so the fabric closes into a single network.
+    /// </summary>
+    private static void EnsureCellEdge(
+        LandUseModel landUse,
+        RoadOptions options,
+        MapBounds world,
+        List<RoadBand> bands,
+        List<(int Pos, int Width)> vertical,
+        List<(int Pos, int Width)> horizontal,
+        RoadOrientation orientation,
+        int pos,
+        int alongFrom,
+        int alongTo,
+        int width,
+        ulong seed,
+        int cx,
+        int cy,
+        int edge,
+        int stride,
+        int clearance)
+    {
+        var occupied = orientation == RoadOrientation.Vertical ? vertical : horizontal;
+        foreach (var (otherPos, otherWidth) in occupied)
+        {
+            if (Math.Abs(pos - otherPos) < (width + otherWidth) / 2 + clearance)
+                return;   // the frame (or the neighbouring cell) already carries a street here
+        }
+
+        // The edge street is FORCED: it spans the cell edge whether or not the land-use mosaic
+        // happens to be urban along that exact line. The cell itself is residential (it passed the
+        // nine-sample test), and without an edge street the cell's fabric is an island — the defect
+        // W1 measures.
+        if (orientation == RoadOrientation.Vertical && !FitsRange(pos, width, world.MinX, world.MaxX))
+            return;
+        if (orientation == RoadOrientation.Horizontal && !FitsRange(pos, width, world.MinY, world.MaxY))
+            return;
+
+        occupied.Add((pos, width));
+        bands.Add(MakeBand(orientation, pos, width, RoadClass.Local, alongFrom, alongTo, world));
+    }
+
+    /// <summary>
+    /// Connects every disconnected piece of the network to the largest one with a short
+    /// <see cref="RoadClass.Local"/> access road. Components are found with the same crossing rule the
+    /// junction builder uses (a vertical and a horizontal band cross when each centreline lies inside
+    /// the other band). Each pass joins the orphan nearest the main component; at most
+    /// <c>maxPasses</c> passes, and each pass tries the next-nearest candidate if the first is refused
+    /// by the parallel-band clearance.
+    /// </summary>
+    private static void ConnectOrphans(
+        List<RoadBand> bands,
+        List<(int Pos, int Width)> vertical,
+        List<(int Pos, int Width)> horizontal,
+        MapBounds world,
+        RoadOptions options)
+    {
+        const int maxPasses = 24;
+        for (var pass = 0; pass < maxPasses; pass++)
+        {
+            var comp = Components(bands);
+            var sizes = new Dictionary<int, int>();
+            foreach (var c in comp)
+                sizes[c] = sizes.TryGetValue(c, out var n) ? n + 1 : 1;
+            if (sizes.Count <= 1)
+                return;
+
+            var main = -1;
+            var bestSize = 0;
+            foreach (var pair in sizes)
+            {
+                if (pair.Value > bestSize)
+                {
+                    bestSize = pair.Value;
+                    main = pair.Key;
+                }
+            }
+
+            var candidates = new List<(long Dist, int From, int To)>();
+            for (var a = 0; a < bands.Count; a++)
+            {
+                if (comp[a] == main)
+                    continue;
+                for (var b = 0; b < bands.Count; b++)
+                {
+                    if (comp[b] != main)
+                        continue;
+                    candidates.Add((BandDistanceSquared(bands[a], bands[b]), a, b));
+                }
+            }
+
+            if (candidates.Count == 0)
+                return;
+
+            candidates.Sort((x, y) => x.Dist != y.Dist ? x.Dist.CompareTo(y.Dist) : x.From != y.From ? x.From.CompareTo(y.From) : x.To.CompareTo(y.To));
+
+            var joined = false;
+            var tried = 0;
+            foreach (var candidate in candidates)
+            {
+                if (tried++ >= 64)
+                    break;
+
+                var orphan = bands[candidate.From];
+                var target = bands[candidate.To];
+                var (from, to) = NearestPoints(orphan, target);
+                if (from == to)
+                    continue;
+
+                var before = bands.Count;
+                // A 6-tile access lane can live with less elbow room than a trunk; two free tiles is
+                // the study's hard floor (§2.4 d).
+                Route(from, to, RoadClass.Local, 0, bands, vertical, horizontal, Math.Max(2, options.MinClearanceTiles / 2));
+                if (bands.Count > before)
+                {
+                    joined = true;
+                    break;
+                }
+            }
+
+            if (!joined)
+                return;   // nothing more can be reached without violating the clearance rules
+        }
+    }
+
+    /// <summary>Union-find over band crossings: the connected components of the drawn network.</summary>
+    private static int[] Components(List<RoadBand> bands)
+    {
+        var parent = new int[bands.Count];
+        for (var i = 0; i < parent.Length; i++)
+            parent[i] = i;
+
+        int Find(int i)
+        {
+            while (parent[i] != i)
+            {
+                parent[i] = parent[parent[i]];
+                i = parent[i];
+            }
+
+            return i;
+        }
+
+        for (var i = 0; i < bands.Count; i++)
+        {
+            for (var j = i + 1; j < bands.Count; j++)
+            {
+                if (!BandsCross(bands[i], bands[j]))
+                    continue;
+                var a = Find(i);
+                var b = Find(j);
+                if (a != b)
+                    parent[a] = b;
+            }
+        }
+
+        var roots = new int[bands.Count];
+        for (var i = 0; i < bands.Count; i++)
+            roots[i] = Find(i);
+        return roots;
+    }
+
+    /// <summary>Two bands meet when a vertical and a horizontal one cross, each centreline inside the other.</summary>
+    private static bool BandsCross(RoadBand a, RoadBand b)
+    {
+        if (a.Orientation == b.Orientation)
+            return false;
+
+        var v = a.Orientation == RoadOrientation.Vertical ? a : b;
+        var h = a.Orientation == RoadOrientation.Vertical ? b : a;
+        var vcx = (v.MinX + v.MaxX) / 2;
+        var hcy = (h.MinY + h.MaxY) / 2;
+        return v.MinY <= hcy && v.MaxY >= hcy && h.MinX <= vcx && h.MaxX >= vcx;
+    }
+
+    /// <summary>Squared distance between two band rectangles (0 when they touch).</summary>
+    private static long BandDistanceSquared(RoadBand a, RoadBand b)
+    {
+        var dx = Math.Max(0, Math.Max(a.MinX - b.MaxX, b.MinX - a.MaxX));
+        var dy = Math.Max(0, Math.Max(a.MinY - b.MaxY, b.MinY - a.MaxY));
+        return (long)dx * dx + (long)dy * dy;
+    }
+
+    /// <summary>The pair of points — one on each band's centreline — that a connector should join.</summary>
+    private static ((int X, int Y) From, (int X, int Y) To) NearestPoints(RoadBand from, RoadBand to)
+    {
+        var fcx = (from.MinX + from.MaxX) / 2;
+        var fcy = (from.MinY + from.MaxY) / 2;
+        var tcx = (to.MinX + to.MaxX) / 2;
+        var tcy = (to.MinY + to.MaxY) / 2;
+
+        // A point on each band's own centreline, as close to the other band as the band reaches.
+        var p = from.Orientation == RoadOrientation.Vertical
+            ? (fcx, Math.Clamp(tcy, from.MinY, from.MaxY))
+            : (Math.Clamp(tcx, from.MinX, from.MaxX), fcy);
+        var q = to.Orientation == RoadOrientation.Vertical
+            ? (tcx, Math.Clamp(p.Item2, to.MinY, to.MaxY))
+            : (Math.Clamp(p.Item1, to.MinX, to.MaxX), tcy);
+
+        return (p, q);
     }
 
     /// <summary>
