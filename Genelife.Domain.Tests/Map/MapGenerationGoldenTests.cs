@@ -199,9 +199,20 @@ public class MapGenerationGoldenTests
     /// the network read as a 40-tile highway, then nothing for kilometres, then a 6-tile local: a jump
     /// with no ladder in it. That is a distinct world rule, so the version (part of the spec) moves with
     /// it. The <b>previous signature — v11</b> was
-    /// <c>E1830D221BFED97C18EA98CABE4D9D240C9E5658F7A80F6AB8B463D2C4CBC5D6</c>. The legacy tile
-    /// digests above did not move: this is a pipeline-extent change, and below the product extent the
-    /// historical classifier is still the world.
+    /// <c>E1830D221BFED97C18EA98CABE4D9D240C9E5658F7A80F6AB8B463D2C4CBC5D6</c>.
+    /// </para>
+    /// <para>
+    /// It moved again to <b>13</b> for the land-use texture (<c>t_1b1372b8</c>): the zoning lattice is
+    /// 32 tiles instead of 96 (so a fill changes inside a 64-tile chunk instead of only at a block
+    /// edge), and the natural cover that colours unclaimed ground is resolved per tile through a
+    /// domain warp instead of sampled from the region biome. Both move the shipped land use, so the
+    /// version — part of the spec — moves with them. The <b>previous signature — v12</b> was
+    /// <c>93861073C73A40AF4DFB3BE0D15D136B023D47A2621133A26C8BABB6A5D3629A</c>. Note what that
+    /// shows: the hash covers the SPEC (version and generation params), not the road or land-use code,
+    /// so v12 and a land-use change at 12 hash the same — the version is the only thing that keeps two
+    /// different worlds apart, which is why it must move. The legacy tile digests above did not move:
+    /// this is a pipeline-extent change, and below the product extent the historical classifier is
+    /// still the world.
     /// </para>
     /// </summary>
     [Fact]
@@ -212,7 +223,7 @@ public class MapGenerationGoldenTests
             MapGenerationOptions.Default);
 
         Assert.Equal(
-            "93861073C73A40AF4DFB3BE0D15D136B023D47A2621133A26C8BABB6A5D3629A",
+            "B42968ABB035B01ED983C01F69BE33C10B456023DA58C91FC9FAA65ABAAEA813",
             map.CanonicalSignature);
     }
 

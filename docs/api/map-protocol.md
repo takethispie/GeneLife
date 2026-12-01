@@ -118,11 +118,19 @@ colour[cell] = manifest.palette.fills[cell.fill].rgb
 ```
 
 The fill is the generator's own `LandUsePalette.FillAt` for the chunk's **centre tile** — the
-pass-7 land-use zone, the terrain model's biome and material, and the palette's own positional
-noise — so the client invents nothing and the coarse raster and the eventual per-tile ground
-cannot disagree. The `< 3 %` water and `< 1 %` urban cells of the current production world
+pass-7 land-use zone, the terrain's **per-tile** natural cover and substrate (`NaturalCoverAt` /
+`NaturalSubstrateAt`, card t_1b1372b8), and the palette's own positional noise — so the client
+invents nothing and the coarse raster and the eventual per-tile ground cannot disagree. The
+`< 3 %` water and `< 1 %` urban cells of the current production world
 (16000², seed 1) do not vanish to a majority like the old dominant-terrain raster: **measured 43
 of 49 fills across 12 of 13 families**, against the overview's five classes.
+
+The cover is resolved at the tile, not read off the coarse biome region: a region's biome is a
+band of the climate field, and pass 4's temperature is a linear ramp, so a band edge is a straight
+line across the map. Sampling that edge into the raster is what made the whole canvas read as four
+axis-aligned rectangles (the defect card t_1b1372b8 fixed); the per-tile cover moves the edge with
+a domain warp, so the patch boundaries wander. Measured on the same world: adjacent 64-tile cells
+whose family differs **19.2 % → 28.1 %**, longest dead-straight boundary **2112 → 960 tiles**.
 
 The raster is **high-entropy** — the fill changes almost every chunk (the palette's grain is the
 same 64-tile wavelength as a chunk), so unlike the mostly-`Wild` overview it does not

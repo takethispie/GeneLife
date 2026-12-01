@@ -7,7 +7,8 @@ namespace Genelife.Map.Generation.Zoning;
 ///
 /// <para>
 /// Stage E is the argmax of the independent per-class fields, evaluated at each block centroid of the
-/// provisional 96-tile lattice (§8.1). Stage F is the §8.4 polish: a few iterated-conditional-modes
+/// zoning lattice (§8.1; 32 tiles — two blocks per 64-tile chunk, so the shipped map varies below the
+/// chunk it is sampled in). Stage F is the §8.4 polish: a few iterated-conditional-modes
 /// passes with a signed compatibility matrix (Harris–Ullman's "compatibility and incompatibility of
 /// land uses" in code) and a stochastic acceptance of worse moves, then a min-area merge. Stage G is
 /// the lattice itself, which is what actually ships.
@@ -23,6 +24,9 @@ namespace Genelife.Map.Generation.Zoning;
 /// </summary>
 public static class LandUseBuilder
 {
+    /// <summary>The number of classes in <see cref="Zone"/> — the width of the memoised score row.</summary>
+    private const int ZoneCount = (int)Zone.Quarry + 1;
+
     public static LandUseModel Build(SettlementSitingModel siting, ulong seed, ZoneOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(siting);
@@ -38,19 +42,45 @@ public static class LandUseBuilder
 
         var model = new LandUseModel(siting, options, seed, new Zone[blocksX * blocksY], blocksX, blocksY, minBlockX, minBlockY);
 
-        // Stage E — the field argmax at each block centroid.
+        // Stage E — the field argmax at each block centroid. The site context is the expensive part
+        // of a class score and does not depend on the class, so it is built once per block and the
+        // scores are memoised: the §8.4 relaxation below asks for the same class at the same block
+        // many times, and a fine lattice (the study's 24-tile sub-lattice) multiplies that by 16.
+        var contexts = new LandUseModel.SiteContext[model.Blocks.Length];
+        var scores = new float[model.Blocks.Length * ZoneCount];
+        Array.Fill(scores, float.NaN);
+
         for (var by = 0; by < blocksY; by++)
         {
             for (var bx = 0; bx < blocksX; bx++)
             {
                 var x = model.BlockCentreTileX(minBlockX + bx);
                 var y = model.BlockCentreTileY(minBlockY + by);
-                model.Blocks[by * blocksX + bx] = model.ClassifyPoint(x, y);
+                var index = by * blocksX + bx;
+
+                var ctx = model.ContextAt(x, y);
+                contexts[index] = ctx;
+
+                var candidates = model.Candidates(ctx);
+                var best = candidates[0];
+                var bestScore = double.NegativeInfinity;
+                foreach (var c in candidates)
+                {
+                    var score = model.ClassScore(c, ctx);
+                    scores[index * ZoneCount + (int)c] = (float)score;
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        best = c;
+                    }
+                }
+
+                model.Blocks[index] = best;
             }
         }
 
         // Stage F — §8.4 relaxation, then min-area merge.
-        Relax(model, options);
+        Relax(model, options, contexts, scores);
         MergeUndersized(model, options);
 
         return model;
@@ -58,7 +88,11 @@ public static class LandUseBuilder
 
     // ── §8.4 iterated conditional modes ──────────────────────────────────────
 
-    private static void Relax(LandUseModel model, ZoneOptions options)
+    private static void Relax(
+        LandUseModel model,
+        ZoneOptions options,
+        LandUseModel.SiteContext[] contexts,
+        float[] scores)
     {
         var bx = model.BlocksX;
         var by = model.BlocksY;
@@ -82,15 +116,12 @@ public static class LandUseBuilder
                     if (y > 0) AddUnique(candidates, ref n, model.Blocks[index - bx]);
                     if (y < by - 1) AddUnique(candidates, ref n, model.Blocks[index + bx]);
 
-                    var tileX = model.BlockCentreTileX(model.MinBlockX + x);
-                    var tileY = model.BlockCentreTileY(model.MinBlockY + y);
-
                     var best = current;
-                    var bestEnergy = Energy(model, current, x, y, bx, by, index, lambda, tileX, tileY);
+                    var bestEnergy = Energy(model, current, x, y, bx, by, index, lambda, contexts, scores);
 
                     for (var c = 1; c < n; c++)
                     {
-                        var e = Energy(model, candidates[c], x, y, bx, by, index, lambda, tileX, tileY);
+                        var e = Energy(model, candidates[c], x, y, bx, by, index, lambda, contexts, scores);
                         if (e < bestEnergy)
                         {
                             bestEnergy = e;
@@ -116,7 +147,16 @@ public static class LandUseBuilder
     }
 
     private static double Energy(
-        LandUseModel model, Zone c, int x, int y, int bx, int by, int index, double lambda, int tileX, int tileY)
+        LandUseModel model,
+        Zone c,
+        int x,
+        int y,
+        int bx,
+        int by,
+        int index,
+        double lambda,
+        LandUseModel.SiteContext[] contexts,
+        float[] scores)
     {
         var pair = 0;
         if (x > 0) pair += Compat(c, model.Blocks[index - 1]);
@@ -124,7 +164,15 @@ public static class LandUseBuilder
         if (y > 0) pair += Compat(c, model.Blocks[index - bx]);
         if (y < by - 1) pair += Compat(c, model.Blocks[index + bx]);
 
-        return -pair + lambda * (1.0 - model.ClassScoreAt(c, tileX, tileY));
+        var slot = index * ZoneCount + (int)c;
+        var field = scores[slot];
+        if (float.IsNaN(field))
+        {
+            field = (float)model.ClassScore(c, contexts[index]);
+            scores[slot] = field;
+        }
+
+        return -pair + lambda * (1.0 - field);
     }
 
     private static void AddUnique(Zone[] buffer, ref int count, Zone zone)
@@ -141,10 +189,9 @@ public static class LandUseBuilder
 
     /// <summary>
     /// §8.4 min-area merge: every connected component below the class minimum (§7) is absorbed into
-    /// the adjacent class with the highest compatibility. <see cref="ZoneOptions.BlockTiles"/> = 96
-    /// means a single block is 9 216 tiles — larger than every §7 minimum — so at this provisional
-    /// lattice the merge can only ever act on an isolated single block of a class whose §7 minimum
-    /// exceeds a block; in practice it is a safety net and the relaxation does the coherence work.
+    /// the adjacent class with the highest compatibility. At <see cref="ZoneOptions.BlockTiles"/> = 32
+    /// a single block is 1 024 tiles — below most §7 minima — so the merge is a live step at this
+    /// lattice (at the old 96-tile lattice it could only ever act on a single isolated block).
     /// </summary>
     private static void MergeUndersized(LandUseModel model, ZoneOptions options)
     {

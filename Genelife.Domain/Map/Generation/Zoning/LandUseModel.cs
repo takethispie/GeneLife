@@ -21,8 +21,11 @@ namespace Genelife.Map.Generation.Zoning;
 ///
 /// <para>
 /// The solution is at block resolution (§8.1): the fields are continuous, but the map that ships
-/// is quantised to the provisional 96-tile lattice, then relaxed (§8.4). The chunk tier samples
-/// this model per tile, so the shipped map cannot depend on chunk size or chunk order.
+/// is quantised to the zoning lattice — 32 tiles, two blocks per 64-tile chunk, so the shipped map
+/// can vary <i>inside</i> the chunk the client streams it in — then relaxed (§8.4). The chunk tier
+/// samples this model per tile, so the shipped map cannot depend on chunk size or chunk order. The
+/// 69 % of the map the argmax leaves as <see cref="Zone.Nature"/> takes its colour from the terrain's
+/// per-tile natural cover (<c>TerrainModel.NaturalCoverAt</c>), not from the coarse region biome.
 /// </para>
 /// </summary>
 public sealed class LandUseModel
@@ -118,6 +121,17 @@ public sealed class LandUseModel
     /// <summary>The score of one class's own field at a tile — the quantity the argmax consumes.</summary>
     public double ClassScoreAt(Zone zone, int tileX, int tileY) => ClassScore(zone, BuildContext(tileX, tileY));
 
+    /// <summary>
+    /// The site context at a tile, for a caller that evaluates several classes at one coordinate
+    /// (<see cref="LandUseBuilder"/> caches it per lattice block: it is the expensive part, and it
+    /// does not depend on the class).
+    /// </summary>
+    internal SiteContext ContextAt(int tileX, int tileY) => BuildContext(tileX, tileY);
+
+    /// <summary>The candidate set a context competes in — the block's argmax domain.</summary>
+    internal Zone[] Candidates(in SiteContext ctx) => ctx.Urban ? AllowedUrban(ctx.Dominant) : Zones.Rural;
+
+
     private Zone Argmax(SiteContext ctx)
     {
         var candidates = ctx.Urban ? AllowedUrban(ctx.Dominant) : Zones.Rural;
@@ -138,7 +152,7 @@ public sealed class LandUseModel
         return best;
     }
 
-    private readonly record struct SiteContext(
+    internal readonly record struct SiteContext(
         int X,
         int Y,
         double Intensity,
@@ -164,10 +178,10 @@ public sealed class LandUseModel
         var falloff = Options.WaterAffinityFalloffTiles;
         var water = 1000 * falloff / (falloff + Math.Min(waterTiles, 100_000));
 
-        var material = Terrain.MaterialAt(x, y);
+        var material = Terrain.NaturalSubstrateAt(x, y);
         var rock = material is MaterialId.Rock or MaterialId.Scree ? 1000 : 0;
 
-        var biome = Terrain.BiomeAt(x, y);
+        var biome = Terrain.NaturalCoverAt(x, y);
         var forest = biome is BiomeId.BorealForest or BiomeId.TemperateForest ? 1000 : 0;
         var grass = biome is BiomeId.Grassland or BiomeId.Savanna ? 1000 : 0;
         var dry = biome is BiomeId.Desert or BiomeId.Steppe or BiomeId.Shrubland or BiomeId.DryGrass ? 1000 : 0;
@@ -182,7 +196,7 @@ public sealed class LandUseModel
         return new SiteContext(x, y, intensity, urban, dominant, flat, water, rock, forest, grass, dry);
     }
 
-    private double ClassScore(Zone zone, SiteContext ctx)
+    internal double ClassScore(Zone zone, SiteContext ctx)
     {
         var p = ZoneClassProfile.For(zone);
 

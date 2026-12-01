@@ -79,6 +79,34 @@ public sealed record TerrainOptions
     /// <summary>Continentality cooling amplitude, tenths of a degree.</summary>
     public int ContinentalityDeciC { get; init; } = 4;
 
+    // ── Pass 5: natural cover resolved at a tile ────────────────────────────
+
+    /// <summary>
+    /// Amplitude of the natural-cover domain warp, in tiles: how far a band edge may be displaced
+    /// from its straight contour. At 16 km, a few hundred tiles is a lobe the eye reads as an
+    /// organic patch edge; a warp of the map size would merely tilt the bands.
+    /// </summary>
+    public int NaturalCoverWarpTiles { get; init; } = 700;
+
+    /// <summary>Octaves of the natural-cover warp; two is a smooth lobe with a ragged edge.</summary>
+    public int NaturalCoverNoiseOctaves { get; init; } = 2;
+
+    /// <summary>Wavelength of the tile-scale raggedness added along a warped band edge, in tiles.</summary>
+    public int NaturalCoverJitterWavelengthTiles { get; init; } = 90;
+
+    /// <summary>
+    /// Amplitude of the substrate (material) warp, in tiles. Smaller than the cover warp on purpose:
+    /// a massif should keep its shape and only its edge should raggle.
+    /// </summary>
+    public int NaturalSubstrateWarpTiles { get; init; } = 300;
+
+    /// <summary>
+    /// Value jitter added on top of the warp, per mille of the <c>0..255</c> percentile range —
+    /// tile-scale raggedness along the edge the warp already moved. The Whittaker bands are ~51
+    /// percentile units wide, so ~30 (≈8 units) roughens an edge without punching holes inside a band.
+    /// </summary>
+    public int NaturalCoverJitterPerMille { get; init; } = 30;
+
     /// <summary>Moisture units carried by the wind at the map edge (arbitrary but fixed).</summary>
     public int MoistureBase { get; init; } = 1000;
 
