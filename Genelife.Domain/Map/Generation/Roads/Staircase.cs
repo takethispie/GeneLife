@@ -33,6 +33,19 @@ public sealed record RoadOptions
     /// <summary>The closest two collector centrelines may be, in tiles.</summary>
     public int CollectorPitchMinTiles { get; init; } = 260;
 
+    /// <summary>
+    /// The MEAN distance between ARTERIAL centrelines, in tiles. <c>visual-target.html</c>'s "What the
+    /// numbers mean" table puts collector spacing at 384 m and arterial spacing at <b>768-800 m</b>, so
+    /// this is the collector pitch doubled: the arterial tier is the corridor frame two steps out.
+    /// <para>
+    /// Without it the ladder has a hole: the arterial tier existed only as the long settlement
+    /// connectors of §12.6, which measured eleven bands over the whole 16000² world — one every ~4.8 km.
+    /// Nothing therefore sat between a 6-tile local and a 40-tile highway inside a city, which is why
+    /// the network read as "a few wide dark bands of uniform weight" at city zoom.
+    /// </para>
+    /// </summary>
+    public int ArterialPitch { get; init; } = 768;
+
     /// <summary>§6.1: jitter each corridor position by ±this per-mille of its pitch.</summary>
     public int JitterPerMille { get; init; } = 120;
 

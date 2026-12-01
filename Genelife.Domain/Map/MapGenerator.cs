@@ -91,7 +91,7 @@ public sealed class MapGenerator
     /// the version. The legacy tile digests below are untouched (the legacy classifier is
     /// the world below the product extent).
     /// </summary>
-    public const int GeneratorVersion = 11;
+    public const int GeneratorVersion = 12;
 
     public GeneratedMap Generate(MapOptions options, MapGenerationOptions? generationOptions = null)
     {
