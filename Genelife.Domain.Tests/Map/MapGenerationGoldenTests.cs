@@ -59,6 +59,18 @@ namespace Genelife.UnitTests.Map;
 /// asserted. The lot layer still comes from the historic <c>BuildLots</c>/<c>AssignZones</c>
 /// path because P6 (lots and zoning) is unimplemented.
 /// </para>
+///
+/// <para>
+/// They were re-pinned back to their <b>pre-#209</b> values by <c>t_122f4227</c> (still
+/// <see cref="MapGenerator"/> version 7). The pipeline's road network is settlement-confined
+/// and 16 km-calibrated, so below the product extent it cannot give the legacy lot layer
+/// (kept until P6) frontage on the lot lattice — a lot is buildable only when one of its
+/// edges is a road, and 128² seed 31 has no road tiles at all. Below the product extent the
+/// historical classifier is therefore the world, byte-for-byte the world before the
+/// cut-over, and every digest below is the one this file pinned before #209. At the product
+/// extent the pipeline world is unchanged, which is why
+/// <see cref="Product_world_is_generated_lazily"/> keeps its #209 value.
+/// </para>
 /// </summary>
 public class MapGenerationGoldenTests
 {
@@ -86,7 +98,7 @@ public class MapGenerationGoldenTests
             MapGenerationOptions.Default);
 
         Assert.Equal(
-            "028975D510BABD173861975512A4647123326A7BFBE280065FC36060E6FF2C42",
+            "48EBA3C6E233BD9DB4399018EC82AC2C2BCD914B83ACD98828F08D85310DFDF0",
             TileDigest(map));
         Assert.Equal(100, map.Lots.Count);
         Assert.Equal(9, map.SpawnPoints.Count);
@@ -100,7 +112,7 @@ public class MapGenerationGoldenTests
             new MapGenerationOptions { RoadSpacing = 10, WaterFraction = 0.01f });
 
         Assert.Equal(
-            "991D707E909D9C322E5E414AB240421AAB05EEC6E1CD62573D9AFFC0107791DD",
+            "0C280B38F3638C81B6588EB7F0F6D8FC9A3B8B4D413EE09B8EE9CC13C6705DE1",
             TileDigest(map));
         Assert.Equal(36, map.Lots.Count);
         Assert.Equal(9, map.SpawnPoints.Count);
@@ -112,7 +124,7 @@ public class MapGenerationGoldenTests
         var map = new MapGenerator().Generate(new MapOptions { Seed = 42, Width = 64, Height = 64 });
 
         Assert.Equal(
-            "B6ACD688BD3ABD6926E0D826DE836D48EB5D6556562A3C88E333400FA621E412",
+            "2B38CDFC7BA52704819554067828B11F66902095AE03F97BBD066D8A0C173ADA",
             TileDigest(map));
         Assert.Equal(4, map.Lots.Count);
     }
@@ -125,7 +137,7 @@ public class MapGenerationGoldenTests
             new MapGenerationOptions { WaterFraction = 0f, RoadSpacing = 8 });
 
         Assert.Equal(
-            "5A648D8015900D89664E00E125DF179636301A2D8FA191C1AA2BD9358EA53A69",
+            "F6DF1780B97A0235A0CA0D80B809E6F5E77D85E7A370E7CB189A89D63A68C25E",
             TileDigest(map));
         Assert.Equal(9, map.Lots.Count);
     }

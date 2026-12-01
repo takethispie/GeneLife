@@ -124,6 +124,56 @@ public sealed class RoadNetworkModel
 
     public bool IsRoadAt(int x, int y) => ClassAt(x, y) is not null;
 
+    /// <summary>
+    /// Whether any band or junction box overlaps <paramref name="region"/>. It deliberately
+    /// ignores the median exception and the band union — a band merely overlapping the region is
+    /// enough — so it is a cheap over-approximation of "a road tile may touch this region", with
+    /// no tile reads. The lot placement search uses it to rule out a lot that cannot have road
+    /// frontage in O(bands in the bucket) instead of reading ~200 footprint tiles: without it a
+    /// product-extent population generation takes 344 s instead of a few seconds.
+    /// </summary>
+    public bool AnyRoadIn(MapBounds region)
+    {
+        if (region.Area <= 0 || !region.Intersects(Bounds))
+            return false;
+
+        var cxMin = Math.Clamp((region.MinX - Bounds.MinX) >> ChunkShift, 0, chunkCols - 1);
+        var cxMax = Math.Clamp((region.MaxX - Bounds.MinX) >> ChunkShift, 0, chunkCols - 1);
+        var cyMin = Math.Clamp((region.MinY - Bounds.MinY) >> ChunkShift, 0, chunkRows - 1);
+        var cyMax = Math.Clamp((region.MaxY - Bounds.MinY) >> ChunkShift, 0, chunkRows - 1);
+
+        for (var cy = cyMin; cy <= cyMax; cy++)
+        {
+            for (var cx = cxMin; cx <= cxMax; cx++)
+            {
+                var key = cy * chunkCols + cx;
+                if (bandsByChunk.TryGetValue(key, out var bands))
+                {
+                    for (var i = 0; i < bands.Count; i++)
+                        if (Overlaps(Bands[bands[i]], region))
+                            return true;
+                }
+
+                if (junctionsByChunk.TryGetValue(key, out var boxes))
+                {
+                    for (var i = 0; i < boxes.Count; i++)
+                        if (Overlaps(Junctions[boxes[i]], region))
+                            return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool Overlaps(RoadBand band, MapBounds region) =>
+        band.MinX <= region.MaxX && band.MaxX >= region.MinX &&
+        band.MinY <= region.MaxY && band.MaxY >= region.MinY;
+
+    private static bool Overlaps(JunctionBox box, MapBounds region) =>
+        box.MinX <= region.MaxX && box.MaxX >= region.MinX &&
+        box.MinY <= region.MaxY && box.MaxY >= region.MinY;
+
     /// <summary>Renders the region into a dense mask by projecting every tile through <see cref="ClassAt"/>.</summary>
     public RoadMask Render(MapBounds region)
     {

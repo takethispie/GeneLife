@@ -52,12 +52,17 @@ public class MapGeneratorPipelineTests
     }
 
     [Fact]
-    public void Generated_world_carries_the_pipeline_road_model_and_not_the_legacy_one()
+    public void Below_the_product_extent_the_historical_classifier_is_the_world()
     {
-        var map = new MapGenerator().Generate(new MapOptions { Width = 128, Height = 128, Seed = 12 });
+        var options = new MapOptions { Width = 128, Height = 128, Seed = 12 };
+        var map = new MapGenerator().Generate(options);
 
-        Assert.NotNull(map.PipelineRoads);
-        Assert.Null(map.RoadNetwork);
+        // Below the product extent the pipeline cannot serve the legacy lot layer's frontage
+        // contract, so the historical classifier is the world: the legacy tiered lattice is
+        // present and the pipeline's road model is not (see MapGenerator.Generate).
+        Assert.True(MapGenerator.UsesLotContract(options));
+        Assert.Null(map.PipelineRoads);
+        Assert.NotNull(map.RoadNetwork);
         Assert.Equal(128 * 128, map.Tiles.Count);
     }
 }

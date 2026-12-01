@@ -20,6 +20,17 @@ public sealed class WorldMap
     private IReadOnlyList<MapLot> lotsById = Array.Empty<MapLot>();
     private readonly List<(MapZone Zone, int Start, int Count)> lotZoneRanges = new();
 
+    /// <summary>
+    /// Lots that have a road tile anywhere on their own perimeter. A lot with none can never
+    /// satisfy <c>HasRoadAccess</c>, so <see cref="TryChooseAnchor"/> and
+    /// <see cref="FindAvailableLot"/> skip it in O(1) instead of reading the ~200 footprint
+    /// tiles first. The pipeline world gives few lots frontage (its roads are
+    /// settlement-confined), so without this pre-filter a product-extent population generation
+    /// scans every lot of the zone and reads its footprint — measured 344 s for 5 000 genoses
+    /// versus 5 s when the first candidate fits.
+    /// </summary>
+    private readonly HashSet<LotId> frontageLots = new();
+
     public MapOptions Options { get; private set; } = MapOptions.Default;
     public GeneratedMap? Layout { get; private set; }
     public int Version { get; private set; } = 1;
@@ -39,6 +50,21 @@ public sealed class WorldMap
         occupiedBy.Clear();
         reserved.Clear();
         lots.Clear();
+
+        // Precompute the lots that can have road frontage at all (see frontageLots). The
+        // pipeline world answers this from its road model (no tile reads, so a product-extent
+        // world costs O(lots) rectangle checks); the legacy world reads the cheap perimeter of
+        // its small lattice worlds.
+        frontageLots.Clear();
+        var pipelineRoads = layout.PipelineRoads;
+        foreach (var lot in layout.Lots)
+        {
+            var canHaveFrontage = pipelineRoads is not null
+                ? pipelineRoads.AnyRoadIn(ExpandByOne(lot.Bounds))
+                : HasPerimeterRoad(lot);
+            if (canHaveFrontage)
+                frontageLots.Add(lot.Id);
+        }
 
         lotsById = layout.Lots;
         lotZoneRanges.Clear();
@@ -395,7 +421,7 @@ public sealed class WorldMap
         var preferred = ZoneFor(kind);
         foreach (var lot in LotsInPlacementOrder(preferred))
         {
-            if (lot.IsReserved || !lot.CanFit(footprint))
+            if (lot.IsReserved || !lot.CanFit(footprint) || !frontageLots.Contains(lot.Id))
                 continue;
 
             if (TryLotAnchors(lot, kind, footprint, string.Empty, out _, out _, out _))
@@ -416,7 +442,7 @@ public sealed class WorldMap
         var preferred = ZoneFor(kind);
         foreach (var candidate in LotsInPlacementOrder(preferred))
         {
-            if (candidate.IsReserved || !candidate.CanFit(footprint))
+            if (candidate.IsReserved || !candidate.CanFit(footprint) || !frontageLots.Contains(candidate.Id))
                 continue;
 
             if (TryLotAnchors(candidate, kind, footprint, district, out var candidateAnchor, out var placedLot, out var candidateMessage))
@@ -561,6 +587,33 @@ public sealed class WorldMap
         else
             reserved.Remove(tile);
     }
+
+    /// <summary>
+    /// Whether the lot has a road tile anywhere on its own perimeter — the union of the tiles
+    /// <see cref="HasRoadAccess"/> examines at the lot's four corner anchors. A lot without one
+    /// can never be placed on, so <see cref="frontageLots"/> removes it up front. Used for the
+    /// legacy lattice world (below the product extent), whose tile reads are cheap.
+    /// </summary>
+    private bool HasPerimeterRoad(MapLot lot)
+    {
+        var bounds = lot.Bounds;
+        for (var x = bounds.MinX - 1; x <= bounds.MaxX + 1; x++)
+        {
+            if (IsRoad(new TileCoord(x, bounds.MinY - 1)) || IsRoad(new TileCoord(x, bounds.MaxY + 1)))
+                return true;
+        }
+
+        for (var y = bounds.MinY - 1; y <= bounds.MaxY + 1; y++)
+        {
+            if (IsRoad(new TileCoord(bounds.MinX - 1, y)) || IsRoad(new TileCoord(bounds.MaxX + 1, y)))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static MapBounds ExpandByOne(MapBounds bounds) =>
+        new(bounds.MinX - 1, bounds.MinY - 1, bounds.MaxX + 1, bounds.MaxY + 1);
 
     private bool HasRoadAccess(Footprint footprint, TileCoord anchor)
     {
