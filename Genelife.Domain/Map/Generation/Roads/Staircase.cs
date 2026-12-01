@@ -17,12 +17,6 @@ public sealed record RoadOptions
     /// <summary>§8 Scheme B: collector pitch.</summary>
     public int CollectorPitch { get; init; } = 384;
 
-    /// <summary>
-    /// §8 Scheme B / README §3 resolution: intra-urban arterial pitch 768–800 (the 1536 trunk tier
-    /// is inter-town and is not built as a lattice).
-    /// </summary>
-    public int ArterialPitch { get; init; } = 800;
-
     /// <summary>§6.1: jitter each corridor position by ±this per-mille of its pitch.</summary>
     public int JitterPerMille { get; init; } = 120;
 
@@ -32,15 +26,26 @@ public sealed record RoadOptions
     /// </summary>
     public int MinClearanceTiles { get; init; } = 4;
 
-    /// <summary>How many inter-settlement boulevards to build (§5); 2–4 inter-town routes at 16 km (README §9.4).</summary>
-    public int BoulevardCount { get; init; } = 3;
+    /// <summary>How many of the longest settlement-MST edges are drawn as <see cref="RoadClass.Highway"/> (§12.4).</summary>
+    public int HighwayCount { get; init; } = 2;
 
     /// <summary>
-    /// How many of the longest trunk routes are <see cref="RoadClass.Highway"/> — the motorway tier.
-    /// Very few and very long: they are the lines that read first at a glance and tie the settlements
-    /// together, so the count is small (the visual target's 2–4 inter-town trunk routes).
+    /// §12.4 step 4: extra long, non-crossing settlement-pair links kept as chords on top of the MST,
+    /// so the highway graph is near-planar (a tree plus a bounded number of chords) rather than a mesh.
     /// </summary>
-    public int HighwayCount { get; init; } = 2;
+    public int HighwayExtraLinks { get; init; } = 1;
+
+    /// <summary>§12.5: at most this many boulevard edges (the longest landmark-tree edges).</summary>
+    public int BoulevardMax { get; init; } = 5;
+
+    /// <summary>§12.5: a kept boulevard must span at least this many tiles — a boulevard is a prominent line, not a stub.</summary>
+    public int BoulevardMinLengthTiles { get; init; } = 1200;
+
+    /// <summary>§12.5: a settlement nucleus is a landmark at or above this weight.</summary>
+    public float LandmarkNucleusMinWeight { get; init; } = 0.5f;
+
+    /// <summary>§12.5: a Core / Civic / Port block cluster is a landmark at or above this many blocks.</summary>
+    public int LandmarkClusterMinBlocks { get; init; } = 6;
 
     /// <summary>
     /// How many of the largest settlements the trunk routes connect. The trunk network is a tree over
