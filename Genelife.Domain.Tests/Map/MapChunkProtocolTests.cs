@@ -3,6 +3,7 @@ using Genelife.Api.DTOs;
 using Genelife.Api.Services;
 using Genelife.Housing;
 using Genelife.Map;
+using Genelife.Map.Generation.Palette;
 
 namespace Genelife.UnitTests.Map;
 
@@ -72,6 +73,66 @@ public class MapChunkProtocolTests
         Assert.Equal(bounds.MaxX, manifest.MaxX);
         Assert.Equal(bounds.MaxY, manifest.MaxY);
         Assert.Equal(engine.MapContext.Generated.CanonicalSignature, manifest.SpecHash);
+    }
+
+    [Fact]
+    public void Manifest_publishes_the_generators_land_use_palette()
+    {
+        using var engine = NewEngine();
+        var manifest = engine.BuildMapManifest();
+
+        var palette = manifest.Palette;
+        Assert.NotNull(palette);
+        Assert.Equal(MapPaletteSnapshot.Version, palette.Version);
+
+        // The manifest carries the generator's OWN table, fill for fill — not a second copy.
+        var all = LandUsePalette.All;
+        Assert.Equal(all.Count, palette.FillCount);
+        Assert.Equal(all.Count, palette.Fills.Count);
+
+        for (var i = 0; i < all.Count; i++)
+        {
+            var fill = all[i];
+            var wire = palette.Fills[i];
+            Assert.Equal(i, wire.Index);
+            Assert.Equal(fill.Family.ToString(), wire.Family);
+            Assert.Equal(fill.Variant, wire.Variant);
+            Assert.Equal(fill.Name, wire.Name);
+            Assert.Equal(fill.Hex, wire.Hex);
+            Assert.Equal(fill.Rgb, wire.Rgb);
+        }
+
+        // No colour cap: the shipped palette is the visual target's 49 fills, and nothing here
+        // clamps growth — a larger table would ride through unchanged.
+        Assert.Equal(49, palette.FillCount);
+    }
+
+    [Fact]
+    public void Manifest_serialises_the_palette_with_its_wire_names()
+    {
+        using var engine = NewEngine();
+        var json = JsonSerializer.Serialize(
+            engine.BuildMapManifest(),
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+
+        // The client binds these exact camelCase keys; a rename breaks it silently.
+        Assert.Contains("\"palette\"", json);
+        Assert.Contains("\"fillCount\":49", json);
+        Assert.Contains("\"family\":\"Water\"", json);
+        Assert.Contains("\"hex\":\"#17517a\"", json);
+        Assert.Contains("\"rgb\":", json);
+    }
+
+    [Fact]
+    public void Manifest_still_carries_the_palette_before_a_world_exists()
+    {
+        // The client renders its own placeholder city before (or without) a world; it still needs
+        // the generator's colours, so an empty manifest publishes the palette too.
+        using var engine = new SimulationEngine();
+        var manifest = engine.BuildMapManifest();
+        Assert.False(manifest.HasMap);
+        Assert.NotNull(manifest.Palette);
+        Assert.Equal(49, manifest.Palette!.FillCount);
     }
 
     [Fact]
