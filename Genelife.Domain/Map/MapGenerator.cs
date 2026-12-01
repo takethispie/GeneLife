@@ -81,8 +81,17 @@ public sealed class MapGenerator
     /// next value — two different road rules must never share a signature. The legacy
     /// tile digests below are untouched (the legacy classifier is the world below the
     /// product extent); the pipeline spec signature moves with the version.
+    /// <br/>
+    /// <b>11</b> — the district grid stops being one world-spanning lattice (<c>t_6991390f</c>):
+    /// the collector frame's spacing now varies corridor to corridor instead of holding one
+    /// pitch across the map, and the residential fabric is planned per cell — its own block
+    /// size, its own offsets, its own street extents, some streets dead-ending — instead of
+    /// one 96-tile lattice in phase across the world. This is the "ugly road grid" the PO
+    /// reported, so the pipeline world moves on purpose and the spec signature moves with
+    /// the version. The legacy tile digests below are untouched (the legacy classifier is
+    /// the world below the product extent).
     /// </summary>
-    public const int GeneratorVersion = 10;
+    public const int GeneratorVersion = 11;
 
     public GeneratedMap Generate(MapOptions options, MapGenerationOptions? generationOptions = null)
     {

@@ -73,6 +73,13 @@ public static class RoadNetworkBuilder
         BuildGrid(landUse, seed, options, world, bands, vertical, horizontal);
         BuildStaircases(landUse, seed, options, world, ordered, bands);
 
+        // Every street must reach the network. A district whose fabric grew up between two collector
+        // lines, with no collector through it, is otherwise an island of streets that lead nowhere —
+        // a road defect and, measured, the only thing that kept the window under W1's one-component
+        // rule. One Local access road per orphan district fixes it at the source, not by relaxing the
+        // check.
+        ConnectOrphans(bands, vertical, horizontal, world, options);
+
         bands = Clip(bands, world);
         var (junctions, vOf, hOf) = BuildJunctions(bands, world);
         var graph = BuildGraph(bands, junctions, vOf, hOf);
@@ -373,7 +380,7 @@ public static class RoadNetworkBuilder
         }
     }
 
-    // ── the district grid: collectors everywhere settled, locals in residential ─
+    // ── the district grid: collectors over settled land, locals as neighbourhood plans ─
 
     private static void BuildGrid(
         LandUseModel landUse,
@@ -384,53 +391,520 @@ public static class RoadNetworkBuilder
         List<(int Pos, int Width)> vertical,
         List<(int Pos, int Width)> horizontal)
     {
-        // Two confined layers. There is no arterial lattice and no ring: the arterial tier is the
-        // trunk connectors above, and collectors exist only over settled land.
-        var layers = new (int Pitch, int Offset, RoadClass Class, ushort Salt, Func<Zone, bool> Confine)[]
-        {
-            (options.CollectorPitch, options.CollectorPitch / 2, RoadClass.Collector, JitterCollector, Zones.IsUrban),
-            (options.LocalPitch, options.LocalPitch / 2, RoadClass.Local, JitterLocal, IsResidentialFabric)
-        };
+        // There is no arterial lattice and no ring: the arterial tier is the trunk connectors above,
+        // and the collector frame exists only over settled land.
+        //
+        // The frame's spacing VARIES from corridor to corridor, and that is deliberate. A single pitch
+        // held across the whole map is a lattice however much each line is jittered — the eye reads the
+        // repetition, not the noise. Real arterial spacing differs by district, so the generator walks
+        // the axis and draws the next corridor at a distance drawn from a distribution around
+        // <see cref="RoadOptions.CollectorPitch"/>.
+        var xs = CorridorPositions(seed, options, world.MinX, world.MaxX, CorridorPitchX, 0);
+        var ys = CorridorPositions(seed, options, world.MinY, world.MaxY, CorridorPitchY, 1);
 
-        foreach (var (pitch, offset, roadClass, salt, confine) in layers)
-        {
-            var width = RoadWidths.Of(roadClass);
+        foreach (var x in xs)
+            DrawCorridor(landUse, options, world, bands, vertical, x, RoadOrientation.Vertical, RoadClass.Collector, Zones.IsUrban);
 
-            // Corridor positions run across the world's own coordinate range (bounds are centred, so
-            // they start negative). The half-pitch offset interleaves the layers so a local never
-            // lands exactly on a collector line.
-            for (var c = world.MinX + offset; c <= world.MaxX; c += pitch)
+        foreach (var y in ys)
+            DrawCorridor(landUse, options, world, bands, horizontal, y, RoadOrientation.Horizontal, RoadClass.Collector, Zones.IsUrban);
+
+        // Locals are NOT one world-spanning lattice. §12.8 keeps a grid in the residential districts,
+        // but a single uniform-pitch lattice at every district is exactly what made the city read as
+        // "an ugly grid": the same 96-tile pitch, in phase across the whole map, so every street ran in
+        // a dead straight line for kilometres and every block was the same size. Each cell of the
+        // (already uneven) collector frame now subdivides on its own terms — its own block size, its own
+        // offsets, its own street extents — so neighbouring districts do not line up, block sizes vary,
+        // and no lattice is legible across the city. A grid inside a district is still a grid.
+        BuildNeighbourhoods(landUse, seed, options, world, xs, ys, bands, vertical, horizontal);
+    }
+
+    private const ushort CorridorPitchX = 0x31;
+    private const ushort CorridorPitchY = 0x32;
+
+    /// <summary>
+    /// The corridor centrelines of one axis: the first at half a pitch from the edge, then each next one
+    /// at a distance drawn around <see cref="RoadOptions.CollectorPitch"/> (±
+    /// <see cref="RoadOptions.CollectorPitchVariationPerMille"/>) with a small positional jitter. The
+    /// result is a frame whose cells are 300-500 tiles across rather than a perfect 384-tile lattice.
+    /// </summary>
+    private static List<int> CorridorPositions(ulong seed, RoadOptions options, int min, int max, ushort salt, int axis)
+    {
+        var positions = new List<int>();
+        var pitch = options.CollectorPitch;
+        var jitterRange = pitch * options.JitterPerMille / 1000.0;
+        var variation = options.CollectorPitchVariationPerMille / 1000.0;
+        var pos = min + pitch / 2;
+        var index = 0;
+        while (pos <= max - pitch / 2)
+        {
+            var jitter = (int)Math.Round(
+                (WorldRandom.Positional01(seed, PassIds.RoadNetwork, salt, axis, index) - 0.5) * 2.0 * jitterRange);
+            positions.Add(pos + jitter);
+
+            var step = pitch * (1.0 + (WorldRandom.Positional01(seed, PassIds.RoadNetwork, salt, axis + 2, index) - 0.5) * 2.0 * variation);
+            pos += Math.Max(options.CollectorPitchMinTiles, (int)Math.Round(step));
+            index++;
+        }
+
+        return positions;
+    }
+
+    /// <summary>
+    /// Draws one corridor at <paramref name="pos"/>, clipped to the land <paramref name="confine"/>
+    /// accepts. Skips a corridor that would leave a slot narrower than
+    /// <see cref="RoadOptions.MinClearanceTiles"/> against an already-placed parallel band.
+    /// </summary>
+    private static void DrawCorridor(
+        LandUseModel landUse,
+        RoadOptions options,
+        MapBounds world,
+        List<RoadBand> bands,
+        List<(int Pos, int Width)> occupied,
+        int pos,
+        RoadOrientation orientation,
+        RoadClass roadClass,
+        Func<Zone, bool> confine)
+    {
+        var width = RoadWidths.Of(roadClass);
+        if (orientation == RoadOrientation.Vertical && !FitsRange(pos, width, world.MinX, world.MaxX))
+            return;
+        if (orientation == RoadOrientation.Horizontal && !FitsRange(pos, width, world.MinY, world.MaxY))
+            return;
+
+        if (TooClose(pos, width, occupied, options.MinClearanceTiles))
+            return;
+
+        var runs = SettledRuns(landUse, orientation, pos, confine, options.UrbanProbeStride, world);
+        if (runs.Count == 0)
+            return;
+
+        occupied.Add((pos, width));
+        foreach (var (start, end) in runs)
+            bands.Add(MakeBand(orientation, pos, width, roadClass, start, end, world));
+    }
+
+    // ── local streets: one plan per cell, not one lattice per world ──────────
+
+    private const ushort NeighbourhoodOpen = 0x21;
+    private const ushort NeighbourhoodBlocks = 0x22;
+    private const ushort NeighbourhoodLine = 0x23;
+    private const ushort NeighbourhoodSpan = 0x24;
+    private const ushort NeighbourhoodSkip = 0x25;
+
+    /// <summary>
+    /// The residential street fabric of §12.8, planned per <b>cell</b> — the area framed by four
+    /// collector centrelines. Each cell draws: whether it has streets at all (parks, yards and civic
+    /// blocks do not), its own target block size (a dense core tight, the fringe loose), the offset of
+    /// every internal street, and the extent of every internal street (most run collector to collector
+    /// so blocks close; some die part way). Nothing is shared between cells, so no street lines up with
+    /// a street in the next district and no lattice is legible across the city.
+    ///
+    /// <para>
+    /// Determinism: every draw is <see cref="WorldRandom.Positional01"/> keyed by the cell index, so
+    /// the fabric is a pure function of <c>(land use, seed, options)</c>.
+    /// </para>
+    /// </summary>
+    private static void BuildNeighbourhoods(
+        LandUseModel landUse,
+        ulong seed,
+        RoadOptions options,
+        MapBounds world,
+        List<int> xs,
+        List<int> ys,
+        List<RoadBand> bands,
+        List<(int Pos, int Width)> vertical,
+        List<(int Pos, int Width)> horizontal)
+    {
+        var width = RoadWidths.Of(RoadClass.Local);
+        var clearance = options.MinClearanceTiles;
+        var stride = options.UrbanProbeStride;
+
+        for (var j = 0; j + 1 < ys.Count; j++)
+        {
+            for (var i = 0; i + 1 < xs.Count; i++)
             {
-                var jitterRange = (int)Math.Round(pitch * options.JitterPerMille / 1000.0);
+                var x0 = xs[i];
+                var x1 = xs[i + 1];
+                var y0 = ys[j];
+                var y1 = ys[j + 1];
+                var cellW = x1 - x0;
+                var cellH = y1 - y0;
+                if (cellW < 96 || cellH < 96)
+                    continue;
 
-                foreach (var (orientation, occupied) in new[]
-                         {
-                             (RoadOrientation.Vertical, vertical),
-                             (RoadOrientation.Horizontal, horizontal)
-                         })
+                // Is this cell residential at all? Nine samples keep a park, a factory or a civic
+                // block from sprouting a street grid, and pick the dominant density class.
+                var hits = 0;
+                var densest = Zone.Hamlet;
+                for (var s = 0; s < 9; s++)
                 {
-                    var axis = orientation == RoadOrientation.Vertical ? 0 : 1;
-                    var draw = (int)Math.Round(
-                        (WorldRandom.Positional01(seed, PassIds.RoadNetwork, salt, axis, c) - 0.5) * 2.0 * jitterRange);
-                    var pos = c + draw;
-                    if (orientation == RoadOrientation.Vertical && !FitsRange(pos, width, world.MinX, world.MaxX))
+                    var sx = x0 + cellW * (1 + s % 3) / 4;
+                    var sy = y0 + cellH * (1 + s / 3) / 4;
+                    var zone = landUse.ClassifyAt(sx, sy);
+                    if (!IsResidentialFabric(zone))
                         continue;
-                    if (orientation == RoadOrientation.Horizontal && !FitsRange(pos, width, world.MinY, world.MaxY))
-                        continue;
-
-                    if (TooClose(pos, width, occupied, options.MinClearanceTiles))
-                        continue;
-
-                    var runs = SettledRuns(landUse, orientation, pos, confine, options.UrbanProbeStride, world);
-                    if (runs.Count == 0)
-                        continue;
-
-                    occupied.Add((pos, width));
-                    foreach (var (start, end) in runs)
-                        bands.Add(MakeBand(orientation, pos, width, roadClass, start, end, world));
+                    hits++;
+                    if (zone > densest)
+                        densest = zone;
                 }
+
+                if (hits < 3)
+                    continue;
+
+                var open = WorldRandom.Positional01(seed, PassIds.RoadNetwork, NeighbourhoodOpen, i, j);
+                if (open > options.NeighbourhoodOpenPerMille / 1000.0)
+                    continue;
+
+                // Blocks of roughly 70-190 tiles, tightest in the high-density fabric: this is the
+                // residential grid §12.8 keeps, sized per cell instead of one pitch for the whole world.
+                var density = densest switch
+                {
+                    Zone.ResidentialHigh => 0.70,
+                    Zone.ResidentialMid => 0.85,
+                    Zone.ResidentialLow => 1.00,
+                    _ => 1.20
+                };
+                var blockTarget = options.LocalPitch * density
+                                  * (0.80 + 0.40 * WorldRandom.Positional01(seed, PassIds.RoadNetwork, NeighbourhoodBlocks, i, j));
+
+                // Lines are placed gap by gap, each gap drawn around the target, so block WIDTHS vary
+                // inside a cell as well as between cells — a district of identical square blocks is
+                // graph paper, not a town.
+                var xPositions = CellLines(seed, x0, x1, blockTarget, i, j, 0);
+                for (var k = 0; k < xPositions.Count; k++)
+                {
+                    if (WorldRandom.Positional01(seed, PassIds.RoadNetwork, NeighbourhoodSkip, i * 16 + k, j) < options.NeighbourhoodSkipPerMille / 1000.0)
+                        continue;
+
+                    AddNeighbourhoodStreet(landUse, options, world, bands, vertical, horizontal,
+                        RoadOrientation.Vertical, xPositions[k], width, y0, y1, seed, i, j, k, stride, clearance);
+                }
+
+                var yPositions = CellLines(seed, y0, y1, blockTarget, i, j, 1);
+                for (var k = 0; k < yPositions.Count; k++)
+                {
+                    if (WorldRandom.Positional01(seed, PassIds.RoadNetwork, NeighbourhoodSkip, i, j * 16 + k) < options.NeighbourhoodSkipPerMille / 1000.0)
+                        continue;
+
+                    AddNeighbourhoodStreet(landUse, options, world, bands, vertical, horizontal,
+                        RoadOrientation.Horizontal, yPositions[k], width, x0, x1, seed, i, j, k + 1000, stride, clearance);
+                }
+
+                // A cell whose edge carries no collector would be an island of streets with no way
+                // out (W1). Every cell that HAS streets therefore also gets its own edge streets where
+                // the frame is missing — the cell boundary, drawn at local width. Adjacent cells share
+                // an edge, so this closes the fabric into one network without reintroducing a lattice:
+                // the edges it adds are the (uneven) cell boundaries, not a fixed pitch.
+                EnsureCellEdge(landUse, options, world, bands, vertical, horizontal,
+                    RoadOrientation.Vertical, x0, y0, y1, width, seed, i, j, 1, stride, clearance);
+                EnsureCellEdge(landUse, options, world, bands, vertical, horizontal,
+                    RoadOrientation.Vertical, x1, y0, y1, width, seed, i, j, 2, stride, clearance);
+                EnsureCellEdge(landUse, options, world, bands, vertical, horizontal,
+                    RoadOrientation.Horizontal, y0, x0, x1, width, seed, i, j, 3, stride, clearance);
+                EnsureCellEdge(landUse, options, world, bands, vertical, horizontal,
+                    RoadOrientation.Horizontal, y1, x0, x1, width, seed, i, j, 4, stride, clearance);
             }
         }
+    }
+
+    /// <summary>
+    /// The internal street lines of one axis of a cell, placed gap by gap: each gap is a fresh draw
+    /// around <paramref name="blockTarget"/>, so the block widths inside a cell vary too. Stops short of
+    /// the far side by at least 45 tiles, so a line never lands on the collector frame.
+    /// </summary>
+    private static List<int> CellLines(ulong seed, int from, int to, double blockTarget, int i, int j, int axis)
+    {
+        var positions = new List<int>();
+        var pos = from;
+        var k = 0;
+        var minGap = Math.Max(45, (int)(blockTarget * 0.70));
+        while (true)
+        {
+            var gap = blockTarget * (0.70 + 0.60 * WorldRandom.Positional01(seed, PassIds.RoadNetwork, NeighbourhoodLine, i * 16 + k, j * 2 + axis));
+            var step = Math.Max(minGap, (int)Math.Round(gap));
+            pos += step;
+            if (pos > to - minGap)
+                break;
+
+            positions.Add(pos);
+            k++;
+        }
+
+        return positions;
+    }
+
+    /// <summary>
+    /// Draws a street along a cell edge <b>if the collector frame is not already there</b>. This is what
+    /// stops a neighbourhood surrounded by open land from being an isolated island of streets: its edge
+    /// street is shared with the cell next door, so the fabric closes into a single network.
+    /// </summary>
+    private static void EnsureCellEdge(
+        LandUseModel landUse,
+        RoadOptions options,
+        MapBounds world,
+        List<RoadBand> bands,
+        List<(int Pos, int Width)> vertical,
+        List<(int Pos, int Width)> horizontal,
+        RoadOrientation orientation,
+        int pos,
+        int alongFrom,
+        int alongTo,
+        int width,
+        ulong seed,
+        int cx,
+        int cy,
+        int edge,
+        int stride,
+        int clearance)
+    {
+        var occupied = orientation == RoadOrientation.Vertical ? vertical : horizontal;
+        foreach (var (otherPos, otherWidth) in occupied)
+        {
+            if (Math.Abs(pos - otherPos) < (width + otherWidth) / 2 + clearance)
+                return;   // the frame (or the neighbouring cell) already carries a street here
+        }
+
+        // The edge street is FORCED: it spans the cell edge whether or not the land-use mosaic
+        // happens to be urban along that exact line. The cell itself is residential (it passed the
+        // nine-sample test), and without an edge street the cell's fabric is an island — the defect
+        // W1 measures.
+        if (orientation == RoadOrientation.Vertical && !FitsRange(pos, width, world.MinX, world.MaxX))
+            return;
+        if (orientation == RoadOrientation.Horizontal && !FitsRange(pos, width, world.MinY, world.MaxY))
+            return;
+
+        occupied.Add((pos, width));
+        bands.Add(MakeBand(orientation, pos, width, RoadClass.Local, alongFrom, alongTo, world));
+    }
+
+    /// <summary>
+    /// Connects every disconnected piece of the network to the largest one with a short
+    /// <see cref="RoadClass.Local"/> access road. Components are found with the same crossing rule the
+    /// junction builder uses (a vertical and a horizontal band cross when each centreline lies inside
+    /// the other band). Each pass joins the orphan nearest the main component; at most
+    /// <c>maxPasses</c> passes, and each pass tries the next-nearest candidate if the first is refused
+    /// by the parallel-band clearance.
+    /// </summary>
+    private static void ConnectOrphans(
+        List<RoadBand> bands,
+        List<(int Pos, int Width)> vertical,
+        List<(int Pos, int Width)> horizontal,
+        MapBounds world,
+        RoadOptions options)
+    {
+        const int maxPasses = 24;
+        for (var pass = 0; pass < maxPasses; pass++)
+        {
+            var comp = Components(bands);
+            var sizes = new Dictionary<int, int>();
+            foreach (var c in comp)
+                sizes[c] = sizes.TryGetValue(c, out var n) ? n + 1 : 1;
+            if (sizes.Count <= 1)
+                return;
+
+            var main = -1;
+            var bestSize = 0;
+            foreach (var pair in sizes)
+            {
+                if (pair.Value > bestSize)
+                {
+                    bestSize = pair.Value;
+                    main = pair.Key;
+                }
+            }
+
+            var candidates = new List<(long Dist, int From, int To)>();
+            for (var a = 0; a < bands.Count; a++)
+            {
+                if (comp[a] == main)
+                    continue;
+                for (var b = 0; b < bands.Count; b++)
+                {
+                    if (comp[b] != main)
+                        continue;
+                    candidates.Add((BandDistanceSquared(bands[a], bands[b]), a, b));
+                }
+            }
+
+            if (candidates.Count == 0)
+                return;
+
+            candidates.Sort((x, y) => x.Dist != y.Dist ? x.Dist.CompareTo(y.Dist) : x.From != y.From ? x.From.CompareTo(y.From) : x.To.CompareTo(y.To));
+
+            var joined = false;
+            var tried = 0;
+            foreach (var candidate in candidates)
+            {
+                if (tried++ >= 64)
+                    break;
+
+                var orphan = bands[candidate.From];
+                var target = bands[candidate.To];
+                var (from, to) = NearestPoints(orphan, target);
+                if (from == to)
+                    continue;
+
+                var before = bands.Count;
+                // A 6-tile access lane can live with less elbow room than a trunk; two free tiles is
+                // the study's hard floor (§2.4 d).
+                Route(from, to, RoadClass.Local, 0, bands, vertical, horizontal, Math.Max(2, options.MinClearanceTiles / 2));
+                if (bands.Count > before)
+                {
+                    joined = true;
+                    break;
+                }
+            }
+
+            if (!joined)
+                return;   // nothing more can be reached without violating the clearance rules
+        }
+    }
+
+    /// <summary>Union-find over band crossings: the connected components of the drawn network.</summary>
+    private static int[] Components(List<RoadBand> bands)
+    {
+        var parent = new int[bands.Count];
+        for (var i = 0; i < parent.Length; i++)
+            parent[i] = i;
+
+        int Find(int i)
+        {
+            while (parent[i] != i)
+            {
+                parent[i] = parent[parent[i]];
+                i = parent[i];
+            }
+
+            return i;
+        }
+
+        for (var i = 0; i < bands.Count; i++)
+        {
+            for (var j = i + 1; j < bands.Count; j++)
+            {
+                if (!BandsCross(bands[i], bands[j]))
+                    continue;
+                var a = Find(i);
+                var b = Find(j);
+                if (a != b)
+                    parent[a] = b;
+            }
+        }
+
+        var roots = new int[bands.Count];
+        for (var i = 0; i < bands.Count; i++)
+            roots[i] = Find(i);
+        return roots;
+    }
+
+    /// <summary>Two bands meet when a vertical and a horizontal one cross, each centreline inside the other.</summary>
+    private static bool BandsCross(RoadBand a, RoadBand b)
+    {
+        if (a.Orientation == b.Orientation)
+            return false;
+
+        var v = a.Orientation == RoadOrientation.Vertical ? a : b;
+        var h = a.Orientation == RoadOrientation.Vertical ? b : a;
+        var vcx = (v.MinX + v.MaxX) / 2;
+        var hcy = (h.MinY + h.MaxY) / 2;
+        return v.MinY <= hcy && v.MaxY >= hcy && h.MinX <= vcx && h.MaxX >= vcx;
+    }
+
+    /// <summary>Squared distance between two band rectangles (0 when they touch).</summary>
+    private static long BandDistanceSquared(RoadBand a, RoadBand b)
+    {
+        var dx = Math.Max(0, Math.Max(a.MinX - b.MaxX, b.MinX - a.MaxX));
+        var dy = Math.Max(0, Math.Max(a.MinY - b.MaxY, b.MinY - a.MaxY));
+        return (long)dx * dx + (long)dy * dy;
+    }
+
+    /// <summary>The pair of points — one on each band's centreline — that a connector should join.</summary>
+    private static ((int X, int Y) From, (int X, int Y) To) NearestPoints(RoadBand from, RoadBand to)
+    {
+        var fcx = (from.MinX + from.MaxX) / 2;
+        var fcy = (from.MinY + from.MaxY) / 2;
+        var tcx = (to.MinX + to.MaxX) / 2;
+        var tcy = (to.MinY + to.MaxY) / 2;
+
+        // A point on each band's own centreline, as close to the other band as the band reaches.
+        var p = from.Orientation == RoadOrientation.Vertical
+            ? (fcx, Math.Clamp(tcy, from.MinY, from.MaxY))
+            : (Math.Clamp(tcx, from.MinX, from.MaxX), fcy);
+        var q = to.Orientation == RoadOrientation.Vertical
+            ? (tcx, Math.Clamp(p.Item2, to.MinY, to.MaxY))
+            : (Math.Clamp(p.Item1, to.MinX, to.MaxX), tcy);
+
+        return (p, q);
+    }
+
+    /// <summary>
+    /// One internal street of a cell. Most run the whole cell and join the collector frame at both ends
+    /// (that is what closes a block); a minority reach one edge and die part way, which is what keeps a
+    /// district from reading as graph paper.
+    /// </summary>
+    private static void AddNeighbourhoodStreet(
+        LandUseModel landUse,
+        RoadOptions options,
+        MapBounds world,
+        List<RoadBand> bands,
+        List<(int Pos, int Width)> vertical,
+        List<(int Pos, int Width)> horizontal,
+        RoadOrientation orientation,
+        int pos,
+        int width,
+        int alongFrom,
+        int alongTo,
+        ulong seed,
+        int cx,
+        int cy,
+        int line,
+        int stride,
+        int clearance)
+    {
+        if (orientation == RoadOrientation.Vertical && !FitsRange(pos, width, world.MinX, world.MaxX))
+            return;
+        if (orientation == RoadOrientation.Horizontal && !FitsRange(pos, width, world.MinY, world.MaxY))
+            return;
+
+        var occupied = orientation == RoadOrientation.Vertical ? vertical : horizontal;
+        if (TooClose(pos, width, occupied, clearance))
+            return;
+
+        var span = alongTo - alongFrom;
+        var draw = WorldRandom.Positional01(seed, PassIds.RoadNetwork, NeighbourhoodSpan, cx * 16 + line, cy);
+        int start;
+        int end;
+        if (draw < 0.82)
+        {
+            start = alongFrom;
+            end = alongTo;
+        }
+        else if (draw < 0.91)
+        {
+            start = alongFrom;
+            end = alongFrom + (int)(span * (0.55 + 0.35 * (draw - 0.82) / 0.09));
+        }
+        else
+        {
+            start = alongTo - (int)(span * (0.55 + 0.35 * (draw - 0.91) / 0.09));
+            end = alongTo;
+        }
+
+        var runs = SettledRuns(landUse, orientation, pos, Zones.IsUrban, stride, world, start, end);
+        var added = false;
+        var reach = options.NeighbourhoodReachTiles;   // a run this close to the cell edge is snapped onto it
+        foreach (var (runStart, runEnd) in runs)
+        {
+            var lo = runStart - start <= reach ? start : runStart;
+            var hi = end - runEnd <= reach ? end : runEnd;
+            if (hi - lo < options.NeighbourhoodMinRunTiles)
+                continue;
+            bands.Add(MakeBand(orientation, pos, width, RoadClass.Local, lo, hi, world));
+            added = true;
+        }
+
+        if (added)
+            occupied.Add((pos, width));
     }
 
     /// <summary>Contiguous runs (along the perpendicular axis) where the corridor passes through land the predicate accepts.</summary>
@@ -440,11 +914,25 @@ public static class RoadNetworkBuilder
         int pos,
         Func<Zone, bool> confine,
         int stride,
-        MapBounds world)
+        MapBounds world) =>
+        SettledRuns(landUse, orientation, pos, confine, stride, world,
+            orientation == RoadOrientation.Vertical ? world.MinY : world.MinX,
+            orientation == RoadOrientation.Vertical ? world.MaxY : world.MaxX);
+
+    /// <summary>Contiguous runs of accepted land, restricted to <paramref name="alongMin"/>..<paramref name="alongMax"/>.</summary>
+    private static List<(int Start, int End)> SettledRuns(
+        LandUseModel landUse,
+        RoadOrientation orientation,
+        int pos,
+        Func<Zone, bool> confine,
+        int stride,
+        MapBounds world,
+        int alongMin,
+        int alongMax)
     {
         var runs = new List<(int Start, int End)>();
-        var min = orientation == RoadOrientation.Vertical ? world.MinY : world.MinX;
-        var max = orientation == RoadOrientation.Vertical ? world.MaxY : world.MaxX;
+        var min = Math.Max(alongMin, orientation == RoadOrientation.Vertical ? world.MinY : world.MinX);
+        var max = Math.Min(alongMax, orientation == RoadOrientation.Vertical ? world.MaxY : world.MaxX);
         var step = Math.Max(1, stride);
 
         var runStart = int.MinValue;
@@ -468,6 +956,30 @@ public static class RoadNetworkBuilder
 
         if (runStart != int.MinValue)
             runs.Add((runStart, max));
+
+        // Bridge the small non-urban gaps the land-use mosaic leaves inside settled land: a street
+        // does not stop at a 16-tile park, and bridging is what keeps the network one component
+        // instead of a scatter of isolated strips (W1).
+        var merge = Math.Max(1, stride) * 2;
+        if (runs.Count > 1)
+        {
+            var merged = new List<(int Start, int End)>(runs.Count);
+            var (curStart, curEnd) = runs[0];
+            for (var i = 1; i < runs.Count; i++)
+            {
+                if (runs[i].Start - curEnd <= merge)
+                {
+                    curEnd = runs[i].End;
+                    continue;
+                }
+
+                merged.Add((curStart, curEnd));
+                (curStart, curEnd) = runs[i];
+            }
+
+            merged.Add((curStart, curEnd));
+            return merged;
+        }
 
         return runs;
     }
