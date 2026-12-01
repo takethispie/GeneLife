@@ -95,6 +95,12 @@ public sealed record TerrainOptions
     public int NaturalCoverJitterWavelengthTiles { get; init; } = 90;
 
     /// <summary>
+    /// Amplitude of the substrate (material) warp, in tiles. Smaller than the cover warp on purpose:
+    /// a massif should keep its shape and only its edge should raggle.
+    /// </summary>
+    public int NaturalSubstrateWarpTiles { get; init; } = 300;
+
+    /// <summary>
     /// Value jitter added on top of the warp, per mille of the <c>0..255</c> percentile range —
     /// tile-scale raggedness along the edge the warp already moved. The Whittaker bands are ~51
     /// percentile units wide, so ~30 (≈8 units) roughens an edge without punching holes inside a band.
