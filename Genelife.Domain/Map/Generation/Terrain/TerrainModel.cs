@@ -164,12 +164,14 @@ public sealed class TerrainModel
     /// </summary>
     public BiomeId NaturalCoverAt(int tileX, int tileY)
     {
-        var region = BiomeAt(tileX, tileY);
-        switch (region)
+        // Water bodies are cell data and a river is a line, not a contour: keep the region map's
+        // answer. Cliff and alpine are deliberately NOT special-cased here — their family comes from
+        // the (warped) substrate, because the alpine/snow thresholds sit on pass 1's linear relief
+        // ramp and would otherwise hand back a straight contour again.
+        switch (BiomeAt(tileX, tileY))
         {
             case BiomeId.Lake or BiomeId.River or BiomeId.Marsh:
-            case BiomeId.Cliff or BiomeId.Alpine:
-                return region;
+                return BiomeAt(tileX, tileY);
         }
 
         var warpX = (NaturalCoverNoise(tileX, tileY, 0x51E0, Options.NaturalCoverWarpTiles) - 0.5) * 2.0 * Options.NaturalCoverWarpTiles;
@@ -238,6 +240,28 @@ public sealed class TerrainModel
 
     public MaterialId MaterialAt(int tileX, int tileY) =>
         (MaterialId)Material[Grid.CellOfTile(tileX, tileY)];
+
+    /// <summary>
+    /// The substrate <b>at a tile</b>: <see cref="MaterialAt"/> sampled through the same kind of
+    /// domain warp as <see cref="NaturalCoverAt"/>. Pass 1's relief is a ramp from the anchored map
+    /// edge, so a threshold on it (the alpine line, the snow line) is a straight contour parallel to
+    /// that edge — and the material is derived from exactly those thresholds. Warping the sample
+    /// point is what turns a massif's straight cut into a ragged outcrop edge without moving where
+    /// the massif is.
+    /// </summary>
+    public MaterialId NaturalSubstrateAt(int tileX, int tileY)
+    {
+        var warp = Options.NaturalSubstrateWarpTiles;
+        if (warp <= 0)
+            return MaterialAt(tileX, tileY);
+
+        var warpX = (NaturalCoverNoise(tileX, tileY, 0x51E4, warp) - 0.5) * 2.0 * warp;
+        var warpY = (NaturalCoverNoise(tileX, tileY, 0x51E5, warp) - 0.5) * 2.0 * warp;
+        var world = Grid.World;
+        return MaterialAt(
+            Math.Clamp((int)Math.Round(tileX + warpX), world.MinX, world.MaxX),
+            Math.Clamp((int)Math.Round(tileY + warpY), world.MinY, world.MaxY));
+    }
 
     /// <summary>True when the tile's coarse cell is a river, lake or marsh.</summary>
     public bool IsWaterAt(int tileX, int tileY) => WaterAt(tileX, tileY) != WaterClass.Dry;

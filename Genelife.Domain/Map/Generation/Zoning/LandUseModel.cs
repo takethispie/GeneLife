@@ -178,7 +178,7 @@ public sealed class LandUseModel
         var falloff = Options.WaterAffinityFalloffTiles;
         var water = 1000 * falloff / (falloff + Math.Min(waterTiles, 100_000));
 
-        var material = Terrain.MaterialAt(x, y);
+        var material = Terrain.NaturalSubstrateAt(x, y);
         var rock = material is MaterialId.Rock or MaterialId.Scree ? 1000 : 0;
 
         var biome = Terrain.NaturalCoverAt(x, y);

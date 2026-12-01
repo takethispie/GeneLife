@@ -52,8 +52,8 @@ public sealed class LandUseField
     /// </summary>
     public BiomeId NaturalCoverAt(int x, int y) => terrain.NaturalCoverAt(x, y);
 
-    /// <summary>The tile's material overlay, sampled from the terrain model.</summary>
-    public MaterialId MaterialAt(int x, int y) => terrain.MaterialAt(x, y);
+    /// <summary>The tile's substrate — warped per tile (<see cref="TerrainModel.NaturalSubstrateAt"/>), not the nearest cell's.</summary>
+    public MaterialId MaterialAt(int x, int y) => terrain.NaturalSubstrateAt(x, y);
 
     /// <summary>The one palette fill a tile is drawn with — one tile, one colour.</summary>
     public PaletteFill FillAt(int x, int y) =>
