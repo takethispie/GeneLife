@@ -5,27 +5,36 @@ using SettlementRecord = Genelife.Map.Generation.Settlement.Settlement;
 namespace Genelife.Map.Generation.Roads;
 
 /// <summary>
-/// Pass 8 — the hierarchical road network of
-/// <c>docs/research/world-generation/03-roads-rectilinear/README.md</c> §6, §8.
+/// Pass 8 — the road network of a real city, not a lattice.
 ///
 /// <para>
-/// The generator is §6.1's <b>hierarchical jittered grid</b>: per-axis corridor lists at three pitches
-/// (Scheme B — local 96, collector 384, arterial 768–800), each line jittered by ±12 % of its pitch
-/// and emitted only where it runs through settled land, so the network is confined to the settlements
-/// and the countryside stays roadless (a §7 measurement). Corridors are drawn as <b>bands</b> (§2.1),
-/// never as thickened centre lines — band union is what makes junctions correct by construction.
+/// The study's §6.1 <b>hierarchical jittered grid</b> was three interleaved full-span lattices with
+/// noise on them; a viewer read graph paper, not a city, and no line was more important than another.
+/// This generator is instead built the way a city reads, in order of prominence:
 /// </para>
+/// <list type="number">
+/// <item><description><b>Highways</b> (<see cref="RoadClass.Highway"/>) — a very few, very long routes
+/// that tie the settlements together: the thickest, most continuous lines on the map.</description></item>
+/// <item><description><b>Boulevards</b> (<see cref="RoadClass.Boulevard"/>, two carriageways with an
+/// excepted median, §5) — the next-longest trunk routes, rare and prominent.</description></item>
+/// <item><description><b>Arterials</b> — the remaining trunk routes: each strictly shorter than the
+/// boulevard above it.</description></item>
+/// <item><description><b>Collectors</b> — a district grid, confined to settled land.</description></item>
+/// <item><description><b>Locals</b> — a fine grid <b>only inside the residential fabric</b>: a grid in
+/// the residential districts is desirable; a grid everywhere is not.</description></item>
+/// </list>
 ///
 /// <para>
-/// On top of the grid: inter-settlement <b>boulevards</b> (§5, two carriageways with an excepted
-/// median) and oblique-intent <b>staircase lanes</b> (§7). Every random draw is the positional hash
-/// <c>Hash(seed, P8, purpose, axis, position)</c>, so the network is a pure function of
-/// <c>(land use, seed, options)</c> and reproduces byte-identically.
+/// The trunk network is a <b>tree over the largest settlements</b> (nearest-neighbour growth), so it is
+/// long-range and connected <i>without</i> being a lattice and <i>without</i> a centre — a viewer cannot
+/// find a city by following the roads, and there are no rings. District streets are drawn as
+/// <b>bands</b> (§2.1), never as thickened centre lines; band union is what makes junctions correct by
+/// construction. Every random draw is the positional hash <c>Hash(seed, P8, purpose, axis, position)</c>,
+/// so the network is a pure function of <c>(land use, seed, options)</c>.
 /// </para>
 /// </summary>
 public static class RoadNetworkBuilder
 {
-    private const ushort JitterArterial = 0x10;
     private const ushort JitterCollector = 0x11;
     private const ushort JitterLocal = 0x12;
 
@@ -36,10 +45,17 @@ public static class RoadNetworkBuilder
 
         var world = landUse.Siting.Terrain.Grid.World;
         var bands = new List<RoadBand>();
+        var ordered = OrderBySize(landUse.Siting.Settlements);
 
-        BuildGrid(landUse, seed, options, world, bands);
-        BuildBoulevards(landUse, seed, options, world, bands);
-        BuildStaircases(landUse, seed, options, world, bands);
+        // Parallel same-orientation bands already placed, so a new corridor cannot sit close enough to
+        // leave a 1-tile slot between two parallel bands (§2.4 d). Shared by the trunk routes and the
+        // district grid, so a grid corridor never lands a tile away from a trunk band.
+        var vertical = new List<(int Pos, int Width)>();
+        var horizontal = new List<(int Pos, int Width)>();
+
+        BuildTrunkRoutes(landUse, seed, options, world, ordered, bands, vertical, horizontal);
+        BuildGrid(landUse, seed, options, world, bands, vertical, horizontal);
+        BuildStaircases(landUse, seed, options, world, ordered, bands);
 
         bands = Clip(bands, world);
         var (junctions, vOf, hOf) = BuildJunctions(bands, world);
@@ -48,34 +64,149 @@ public static class RoadNetworkBuilder
         return new RoadNetworkModel(world, graph, bands, junctions);
     }
 
-    // ── §6.1 hierarchical jittered grid ──────────────────────────────────────
+    // ── the trunk network: a tree over the largest settlements ───────────────
+
+    /// <summary>
+    /// Grows a tree over the <see cref="RoadOptions.TrunkSettlementCount"/> largest settlements, always
+    /// adding the settlement nearest to the tree so far. The edges are long-range connectors, not a
+    /// lattice: sorting them by length gives the prominence order — the longest are the
+    /// <see cref="RoadClass.Highway"/> routes, the next the <see cref="RoadClass.Boulevard"/> routes,
+    /// the rest <see cref="RoadClass.Arterial"/>.
+    /// </summary>
+    private static void BuildTrunkRoutes(
+        LandUseModel landUse,
+        ulong seed,
+        RoadOptions options,
+        MapBounds world,
+        SettlementRecord[] ordered,
+        List<RoadBand> bands,
+        List<(int Pos, int Width)> vertical,
+        List<(int Pos, int Width)> horizontal)
+    {
+        var count = Math.Min(options.TrunkSettlementCount, ordered.Length);
+        if (count < 2)
+            return;
+
+        var inTree = new bool[count];
+        inTree[0] = true;
+        var tree = new List<int> { 0 };
+        var edges = new List<(int A, int B, long Length)>(count - 1);
+
+        for (var n = 1; n < count; n++)
+        {
+            long best = long.MaxValue;
+            var from = -1;
+            var to = -1;
+            for (var i = 0; i < tree.Count; i++)
+            {
+                var a = ordered[tree[i]];
+                for (var j = 0; j < count; j++)
+                {
+                    if (inTree[j])
+                        continue;
+                    var b = ordered[j];
+                    var d = Math.Abs((long)a.X - b.X) + Math.Abs((long)a.Y - b.Y);
+                    if (d < best)
+                    {
+                        best = d;
+                        from = tree[i];
+                        to = j;
+                    }
+                }
+            }
+
+            if (to < 0)
+                break;
+
+            inTree[to] = true;
+            tree.Add(to);
+            edges.Add((from, to, best));
+        }
+
+        // Prominence by length: the longest routes are the highways, then the boulevards, then arterials.
+        edges.Sort((x, y) => y.Length.CompareTo(x.Length));
+        var highways = Math.Min(options.HighwayCount, edges.Count);
+        var boulevards = Math.Min(options.BoulevardCount, Math.Max(0, edges.Count - highways));
+
+        for (var i = 0; i < edges.Count; i++)
+        {
+            var (a, b, _) = edges[i];
+            var roadClass = i < highways ? RoadClass.Highway
+                : i < highways + boulevards ? RoadClass.Boulevard
+                : RoadClass.Arterial;
+            var median = roadClass == RoadClass.Boulevard ? options.BoulevardMedianWidth : 0;
+            Route(ordered[a].X, ordered[a].Y, ordered[b].X, ordered[b].Y, roadClass, median, bands, vertical, horizontal, options.MinClearanceTiles);
+        }
+    }
+
+    /// <summary>
+    /// A cardinal L-route between two points: two bands that share the corner, so the corner is an
+    /// exact junction box. A route already on one axis is a single straight band.
+    /// </summary>
+    private static void Route(
+        int x1, int y1, int x2, int y2,
+        RoadClass roadClass, int median,
+        List<RoadBand> bands,
+        List<(int Pos, int Width)> vertical,
+        List<(int Pos, int Width)> horizontal,
+        int clearance)
+    {
+        if (x1 == x2 || y1 == y2)
+        {
+            TryAddBand(RoadBand.Between(x1, y1, x2, y2, roadClass, median), roadClass, bands,
+                x1 == x2 ? vertical : horizontal, clearance);
+            return;
+        }
+
+        TryAddBand(RoadBand.Between(x1, y1, x2, y1, roadClass, median), roadClass, bands, horizontal, clearance);
+        TryAddBand(RoadBand.Between(x2, y1, x2, y2, roadClass, median), roadClass, bands, vertical, clearance);
+    }
+
+    private static bool TryAddBand(
+        RoadBand band,
+        RoadClass roadClass,
+        List<RoadBand> bands,
+        List<(int Pos, int Width)> occupied,
+        int clearance)
+    {
+        var width = RoadWidths.Of(roadClass);
+        var pos = band.Orientation == RoadOrientation.Vertical
+            ? (band.MinX + band.MaxX) / 2
+            : (band.MinY + band.MaxY) / 2;
+
+        if (TooClose(pos, width, occupied, clearance))
+            return false;
+
+        occupied.Add((pos, width));
+        bands.Add(band);
+        return true;
+    }
+
+    // ── the district grid: collectors everywhere settled, locals in residential ─
 
     private static void BuildGrid(
         LandUseModel landUse,
         ulong seed,
         RoadOptions options,
         MapBounds world,
-        List<RoadBand> bands)
+        List<RoadBand> bands,
+        List<(int Pos, int Width)> vertical,
+        List<(int Pos, int Width)> horizontal)
     {
-        var layers = new (int Pitch, int Offset, RoadClass Class, ushort Salt)[]
+        // Two confined layers. There is no arterial lattice: the arterial tier is the trunk routes.
+        var layers = new (int Pitch, int Offset, RoadClass Class, ushort Salt, Func<Zone, bool> Confine)[]
         {
-            (options.ArterialPitch, options.ArterialPitch / 2, RoadClass.Arterial, JitterArterial),
-            (options.CollectorPitch, options.CollectorPitch / 2, RoadClass.Collector, JitterCollector),
-            (options.LocalPitch, options.LocalPitch / 2, RoadClass.Local, JitterLocal)
+            (options.CollectorPitch, options.CollectorPitch / 2, RoadClass.Collector, JitterCollector, Zones.IsUrban),
+            (options.LocalPitch, options.LocalPitch / 2, RoadClass.Local, JitterLocal, IsResidentialFabric)
         };
 
-        // Per-axis corridors already emitted, so a new one cannot sit close enough to leave a 1-tile
-        // slot between two parallel bands (§2.4 d): centre distance must exceed (wA+wB)/2 + clearance.
-        var vertical = new List<(int Pos, int Width)>();
-        var horizontal = new List<(int Pos, int Width)>();
-
-        foreach (var (pitch, offset, roadClass, salt) in layers)
+        foreach (var (pitch, offset, roadClass, salt, confine) in layers)
         {
             var width = RoadWidths.Of(roadClass);
 
             // Corridor positions run across the world's own coordinate range (bounds are centred, so
-            // they start negative). The half-pitch offset interleaves the layers so a collector never
-            // lands exactly on a local line.
+            // they start negative). The half-pitch offset interleaves the layers so a local never
+            // lands exactly on a collector line.
             for (var c = world.MinX + offset; c <= world.MaxX; c += pitch)
             {
                 var jitterRange = (int)Math.Round(pitch * options.JitterPerMille / 1000.0);
@@ -98,7 +229,7 @@ public static class RoadNetworkBuilder
                     if (TooClose(pos, width, occupied, options.MinClearanceTiles))
                         continue;
 
-                    var runs = UrbanRuns(landUse, orientation, pos, options, world);
+                    var runs = SettledRuns(landUse, orientation, pos, confine, options.UrbanProbeStride, world);
                     if (runs.Count == 0)
                         continue;
 
@@ -110,27 +241,28 @@ public static class RoadNetworkBuilder
         }
     }
 
-    /// <summary>Contiguous runs (along the perpendicular axis) where the corridor passes through settled land.</summary>
-    private static List<(int Start, int End)> UrbanRuns(
+    /// <summary>Contiguous runs (along the perpendicular axis) where the corridor passes through land the predicate accepts.</summary>
+    private static List<(int Start, int End)> SettledRuns(
         LandUseModel landUse,
         RoadOrientation orientation,
         int pos,
-        RoadOptions options,
+        Func<Zone, bool> confine,
+        int stride,
         MapBounds world)
     {
         var runs = new List<(int Start, int End)>();
         var min = orientation == RoadOrientation.Vertical ? world.MinY : world.MinX;
         var max = orientation == RoadOrientation.Vertical ? world.MaxY : world.MaxX;
-        var stride = Math.Max(1, options.UrbanProbeStride);
+        var step = Math.Max(1, stride);
 
         var runStart = int.MinValue;
-        for (var a = min; a <= max; a += stride)
+        for (var a = min; a <= max; a += step)
         {
-            var urban = orientation == RoadOrientation.Vertical
-                ? Zones.IsUrban(landUse.ClassifyAt(pos, a))
-                : Zones.IsUrban(landUse.ClassifyAt(a, pos));
+            var zone = orientation == RoadOrientation.Vertical
+                ? landUse.ClassifyAt(pos, a)
+                : landUse.ClassifyAt(a, pos);
 
-            if (urban)
+            if (confine(zone))
             {
                 if (runStart == int.MinValue)
                     runStart = a;
@@ -148,60 +280,12 @@ public static class RoadNetworkBuilder
         return runs;
     }
 
-    // ── §5 boulevards: two carriageways plus an excepted median ───────────────
-
-    private static void BuildBoulevards(
-        LandUseModel landUse,
-        ulong seed,
-        RoadOptions options,
-        MapBounds world,
-        List<RoadBand> bands)
-    {
-        var settlements = landUse.Siting.Settlements;
-        if (settlements.Length < 2 || options.BoulevardCount <= 0)
-            return;
-
-        var ordered = OrderBySize(settlements);
-        var city = ordered[0];
-        var count = Math.Min(options.BoulevardCount, ordered.Length - 1);
-
-        for (var i = 1; i <= count; i++)
-        {
-            var town = ordered[i];
-
-            // An L-route in two cardinal bands (a real boulevard is not diagonal, §2.1). The corner is
-            // a perpendicular pair, so it becomes an exact junction box with the median reopened.
-            var midX = town.X;
-            var midY = city.Y;
-            if (midX == city.X || midY == town.Y)
-            {
-                // Already axis-aligned; a single straight band.
-                if (midX != city.X)
-                    bands.Add(RoadBand.Between(city.X, city.Y, midX, midY, RoadClass.Boulevard, 8));
-                else
-                    bands.Add(RoadBand.Between(town.X, town.Y, town.X, city.Y, RoadClass.Boulevard, 8));
-                continue;
-            }
-
-            bands.Add(RoadBand.Between(city.X, city.Y, midX, midY, RoadClass.Boulevard, 8));
-            bands.Add(RoadBand.Between(midX, midY, midX, town.Y, RoadClass.Boulevard, 8));
-        }
-    }
-
-    /// <summary>Sorts settlements largest-first, ties broken by coordinate — a deterministic total order.</summary>
-    private static SettlementRecord[] OrderBySize(SettlementRecord[] settlements)
-    {
-        var copy = (SettlementRecord[])settlements.Clone();
-        Array.Sort(copy, (a, b) =>
-        {
-            var byRadius = b.Radius.CompareTo(a.Radius);
-            if (byRadius != 0)
-                return byRadius;
-            var byY = a.Y.CompareTo(b.Y);
-            return byY != 0 ? byY : a.X.CompareTo(b.X);
-        });
-        return copy;
-    }
+    /// <summary>
+    /// The residential fabric: a grid here is desirable (§8, the study's own residential lattice). The
+    /// hamlet class is included because it is the smallest residential settlement.
+    /// </summary>
+    private static bool IsResidentialFabric(Zone zone) =>
+        zone is Zone.Hamlet or Zone.ResidentialLow or Zone.ResidentialMid or Zone.ResidentialHigh;
 
     // ── §7 oblique intent as a staircase of cardinal runs ────────────────────
 
@@ -210,15 +294,14 @@ public static class RoadNetworkBuilder
         ulong seed,
         RoadOptions options,
         MapBounds world,
+        SettlementRecord[] ordered,
         List<RoadBand> bands)
     {
-        var settlements = landUse.Siting.Settlements;
-        if (settlements.Length < 2 || options.StaircaseCount <= 0)
+        if (ordered.Length < 2 || options.StaircaseCount <= 0)
             return;
 
-        var ordered = OrderBySize(settlements);
-        // Skip the settlements already served by a boulevard; give the next few a staircase lane.
-        var start = Math.Min(ordered.Length - 1, options.BoulevardCount + 1);
+        // Skip the settlements already served by a trunk route; give the next few a staircase lane.
+        var start = Math.Min(ordered.Length - 1, options.TrunkSettlementCount);
         var count = Math.Min(options.StaircaseCount, ordered.Length - start);
 
         for (var i = 0; i < count; i++)
@@ -234,7 +317,7 @@ public static class RoadNetworkBuilder
         }
     }
 
-    /// <summary>The nearest point on an existing band's centreline — where a staircase merges into the grid.</summary>
+    /// <summary>The nearest point on an existing band's centreline — where a staircase merges into the network.</summary>
     private static (int X, int Y)? FindGridTarget(List<RoadBand> bands, int x, int y)
     {
         long best = long.MaxValue;
@@ -259,6 +342,21 @@ public static class RoadNetworkBuilder
     }
 
     // ── geometry helpers ─────────────────────────────────────────────────────
+
+    /// <summary>Sorts settlements largest-first, ties broken by coordinate — a deterministic total order.</summary>
+    private static SettlementRecord[] OrderBySize(SettlementRecord[] settlements)
+    {
+        var copy = (SettlementRecord[])settlements.Clone();
+        Array.Sort(copy, (a, b) =>
+        {
+            var byRadius = b.Radius.CompareTo(a.Radius);
+            if (byRadius != 0)
+                return byRadius;
+            var byY = a.Y.CompareTo(b.Y);
+            return byY != 0 ? byY : a.X.CompareTo(b.X);
+        });
+        return copy;
+    }
 
     private static RoadBand MakeBand(
         RoadOrientation orientation,

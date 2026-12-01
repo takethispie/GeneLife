@@ -124,10 +124,11 @@ public class SpatialZoneTests
     {
         // The spec string carries the zone-floor options and GeneratorVersion is 8 (5 when zoning
         // went spatial, 6 when the road network became tiered, 7 when production cut over to the
-        // world-generation pass pipeline, 8 when P6 projected the pipeline's argmax onto the lots),
+        // world-generation pass pipeline, 8 when P6 projected the pipeline's argmax onto the lots,
+        // 9 when the road network was rebuilt as a hierarchy instead of a jittered lattice),
         // so a world generated under an older rule can never share a signature with one generated
         // under the current rule (clients purge on it).
-        Assert.Equal(8, MapGenerator.GeneratorVersion);
+        Assert.Equal(9, MapGenerator.GeneratorVersion);
 
         var signature = new MapGenerator()
             .Generate(new MapOptions { Width = 256, Height = 256 }, MapGenerationOptions.Default)

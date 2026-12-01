@@ -26,7 +26,14 @@ public enum RoadClass : byte
     Arterial = 3,
 
     /// <summary>Boulevard / parkway, 32 tiles — two carriageways plus an excepted median (§5).</summary>
-    Boulevard = 4
+    Boulevard = 4,
+
+    /// <summary>
+    /// Inter-settlement highway, 40 tiles — the <b>thickest, most continuous</b> class: very few,
+    /// very long, tying the settlements together. Appended after <see cref="Boulevard"/> so every
+    /// existing class keeps its byte value.
+    /// </summary>
+    Highway = 5
 }
 
 /// <summary>
@@ -39,7 +46,7 @@ public enum RoadClass : byte
 public static class RoadWidths
 {
     /// <summary>Tiles; indexed by <see cref="RoadClass"/>. All even — see §2.3.</summary>
-    public static readonly int[] Tiles = [2, 6, 12, 20, 32];
+    public static readonly int[] Tiles = [2, 6, 12, 20, 32, 40];
 
     /// <summary>The width in tiles of one class.</summary>
     public static int Of(RoadClass roadClass) => Tiles[(int)roadClass];
@@ -70,6 +77,7 @@ public static class RoadWidths
         RoadClass.Collector => 'c',
         RoadClass.Arterial => 'A',
         RoadClass.Boulevard => 'B',
+        RoadClass.Highway => 'H',
         _ => '?'
     };
 }

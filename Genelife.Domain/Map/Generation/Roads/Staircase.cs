@@ -35,6 +35,23 @@ public sealed record RoadOptions
     /// <summary>How many inter-settlement boulevards to build (§5); 2–4 inter-town routes at 16 km (README §9.4).</summary>
     public int BoulevardCount { get; init; } = 3;
 
+    /// <summary>
+    /// How many of the longest trunk routes are <see cref="RoadClass.Highway"/> — the motorway tier.
+    /// Very few and very long: they are the lines that read first at a glance and tie the settlements
+    /// together, so the count is small (the visual target's 2–4 inter-town trunk routes).
+    /// </summary>
+    public int HighwayCount { get; init; } = 2;
+
+    /// <summary>
+    /// How many of the largest settlements the trunk routes connect. The trunk network is a tree over
+    /// these (nearest-neighbour growth), so it is long-range and connected without being a lattice and
+    /// without a centre. Everything smaller keeps only its district streets.
+    /// </summary>
+    public int TrunkSettlementCount { get; init; } = 10;
+
+    /// <summary>The planted median width of a boulevard, in tiles (§5: 12 + 8 + 12).</summary>
+    public int BoulevardMedianWidth { get; init; } = 8;
+
     /// <summary>How many oblique-intent staircase lanes to build (§7), for the settlements still unserved.</summary>
     public int StaircaseCount { get; init; } = 3;
 

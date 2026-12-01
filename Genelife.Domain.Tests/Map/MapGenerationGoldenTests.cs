@@ -158,6 +158,16 @@ public class MapGenerationGoldenTests
     /// the world even though the tile digests above are untouched by it — the same
     /// relationship version 5 had to version 4.
     /// </para>
+    ///
+    /// <para>
+    /// It moved to <b>9</b> for the road-hierarchy rewrite (<c>t_6991390f</c>): the
+    /// three interleaved lattices are replaced by trunk routes plus confined district
+    /// streets, so the pipeline world's tiles move and the version — which is part of
+    /// the spec — moves with them. The old value was
+    /// <c>468BE72C2696699A51A84EB4F908CB6D326306BE5F74C5BD7491A6CE77476324</c> (version 8).
+    /// The legacy tile digests above did not move: below the product extent the
+    /// historical classifier is still the world.
+    /// </para>
     /// </summary>
     [Fact]
     public void Signature_is_a_pure_function_of_the_generator_spec()
@@ -167,7 +177,7 @@ public class MapGenerationGoldenTests
             MapGenerationOptions.Default);
 
         Assert.Equal(
-            "468BE72C2696699A51A84EB4F908CB6D326306BE5F74C5BD7491A6CE77476324",
+            "6350A45B2E45DEBCE2B0A688F0D126F986D8483B59EF05AC7C7FA2265D9E3041",
             map.CanonicalSignature);
     }
 

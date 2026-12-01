@@ -62,8 +62,17 @@ public sealed class MapGenerator
     /// plus a per-class floor, replacing the concentric centre-distance ring rule. The
     /// terrain does not move (the tile digests are unchanged), but the lots' zones and
     /// the signature do — the same relationship version 5 had to version 4.
+    /// <br/>
+    /// <b>9</b> — the road network reads as a hierarchy, not a lattice. The three
+    /// interleaved full-span lattices (§6.1's "hierarchical jittered grid") are replaced
+    /// by a trunk network — highways, boulevards and arterials as a tree over the largest
+    /// settlements — over district streets: collectors everywhere settled, and locals only
+    /// inside the residential fabric. At the product extent the tiles therefore move (the
+    /// roads are the world), so the pipeline signature moves with the version; the legacy
+    /// tile digests below are untouched because the legacy classifier is the world below
+    /// the product extent.
     /// </summary>
-    public const int GeneratorVersion = 8;
+    public const int GeneratorVersion = 9;
 
     public GeneratedMap Generate(MapOptions options, MapGenerationOptions? generationOptions = null)
     {

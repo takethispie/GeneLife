@@ -124,11 +124,28 @@ public class RoadNetworkTests
     [Fact]
     public void The_width_hierarchy_is_monotone_and_confined_to_settled_land()
     {
-        var counts = Window.RoadTileCountByClass();
-        // Locals majority, then collector, arterial, boulevard — a real hierarchy, not a flat weave.
-        Assert.True(counts[(int)RoadClass.Local] >= counts[(int)RoadClass.Collector]);
-        Assert.True(counts[(int)RoadClass.Collector] >= counts[(int)RoadClass.Arterial]);
-        Assert.True(counts[(int)RoadClass.Arterial] >= counts[(int)RoadClass.Boulevard]);
+        // Hierarchy is the DISTRIBUTION OF LENGTHS, not a per-window tile count. The old assertion
+        // compared tile areas inside one window, which only the pre-hierarchy three-lattice shape
+        // could satisfy (every lattice was present in every window at every class). Measured over the
+        // whole network instead: each class is FEWER bands and LONGER bands than the class below it —
+        // locals the most and the shortest, highways the fewest and the longest.
+        var ladder = new[] { RoadClass.Local, RoadClass.Collector, RoadClass.Arterial, RoadClass.Boulevard, RoadClass.Highway };
+        var counts = ladder.Select(c => Roads.Bands.Count(b => b.Class == c)).ToArray();
+        var means = ladder
+            .Select(c => Roads.Bands.Where(b => b.Class == c).Select(b => (double)b.Length).DefaultIfEmpty(0).Average())
+            .ToArray();
+
+        Assert.True(counts[0] > 0 && counts[1] > 0 && counts[2] > 0, "the network must carry locals, collectors and arterials");
+        for (var i = 1; i < ladder.Length; i++)
+        {
+            Assert.True(counts[i] <= counts[i - 1],
+                $"{ladder[i]} has {counts[i]} bands, not fewer than {ladder[i - 1]} ({counts[i - 1]})");
+            Assert.True(means[i] > means[i - 1],
+                $"{ladder[i]} mean length {means[i]:F0} is not longer than {ladder[i - 1]} ({means[i - 1]:F0})");
+        }
+
+        Assert.True(counts[0] > counts[1] && counts[1] > counts[2],
+            "locals, collectors and arterials must be strictly fewer as the class rises");
 
         var inside = 0;
         var sampled = 0;
