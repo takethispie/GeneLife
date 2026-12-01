@@ -191,6 +191,18 @@ public class MapGenerationGoldenTests
     /// digests above did not move: this is a pipeline-extent change, and below the product extent the
     /// historical classifier is still the world.
     /// </para>
+    /// <para>
+    /// It moved again to <b>12</b> for the artery tier (<c>t_d8192baa</c>): the corridor frame now has a
+    /// SECOND, wider pass at the target's own arterial interval (768 m = two collector gaps), drawn over
+    /// settled land before the collectors. Before it, arterials existed only as the long settlement
+    /// connectors of §12.6 — eleven bands across a 425 km² world, i.e. one every 4.8 km — so at city zoom
+    /// the network read as a 40-tile highway, then nothing for kilometres, then a 6-tile local: a jump
+    /// with no ladder in it. That is a distinct world rule, so the version (part of the spec) moves with
+    /// it. The <b>previous signature — v11</b> was
+    /// <c>E1830D221BFED97C18EA98CABE4D9D240C9E5658F7A80F6AB8B463D2C4CBC5D6</c>. The legacy tile
+    /// digests above did not move: this is a pipeline-extent change, and below the product extent the
+    /// historical classifier is still the world.
+    /// </para>
     /// </summary>
     [Fact]
     public void Signature_is_a_pure_function_of_the_generator_spec()
@@ -200,7 +212,7 @@ public class MapGenerationGoldenTests
             MapGenerationOptions.Default);
 
         Assert.Equal(
-            "E1830D221BFED97C18EA98CABE4D9D240C9E5658F7A80F6AB8B463D2C4CBC5D6",
+            "93861073C73A40AF4DFB3BE0D15D136B023D47A2621133A26C8BABB6A5D3629A",
             map.CanonicalSignature);
     }
 

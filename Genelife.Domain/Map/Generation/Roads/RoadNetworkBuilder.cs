@@ -399,8 +399,25 @@ public static class RoadNetworkBuilder
         // repetition, not the noise. Real arterial spacing differs by district, so the generator walks
         // the axis and draws the next corridor at a distance drawn from a distribution around
         // <see cref="RoadOptions.CollectorPitch"/>.
-        var xs = CorridorPositions(seed, options, world.MinX, world.MaxX, CorridorPitchX, 0);
-        var ys = CorridorPositions(seed, options, world.MinY, world.MaxY, CorridorPitchY, 1);
+        var xs = CorridorPositions(seed, options, world.MinX, world.MaxX, CorridorPitchX, 0, options.CollectorPitch);
+        var ys = CorridorPositions(seed, options, world.MinY, world.MaxY, CorridorPitchY, 1, options.CollectorPitch);
+
+        // The ARTERIAL tier. The target (visual-target.html) puts arterial spacing at 768-800 m — two
+        // collector gaps — and its "True scale" panel puts a 20 m arterial and a 32 m boulevard inside a
+        // single 1 km square, next to the 6 m locals and the 12 m collector. Measured on a fresh
+        // 16000^2 world before this pass, the arterial tier was ELEVEN bands over 425 km^2: one every
+        // ~4.8 km, so no city-scale frame could contain it and the ladder read as
+        // highway(40) → nothing for kilometres → local(6). These corridors are drawn at the target's
+        // own interval, are confined to settled land like the collector frame, and are drawn FIRST so
+        // the narrower collector pass yields to them.
+        var axs = CorridorPositions(seed, options, world.MinX, world.MaxX, ArterialPitchX, 0, options.ArterialPitch);
+        var ays = CorridorPositions(seed, options, world.MinY, world.MaxY, ArterialPitchY, 1, options.ArterialPitch);
+
+        foreach (var x in axs)
+            DrawCorridor(landUse, options, world, bands, vertical, x, RoadOrientation.Vertical, RoadClass.Arterial, Zones.IsUrban);
+
+        foreach (var y in ays)
+            DrawCorridor(landUse, options, world, bands, horizontal, y, RoadOrientation.Horizontal, RoadClass.Arterial, Zones.IsUrban);
 
         foreach (var x in xs)
             DrawCorridor(landUse, options, world, bands, vertical, x, RoadOrientation.Vertical, RoadClass.Collector, Zones.IsUrban);
@@ -420,17 +437,18 @@ public static class RoadNetworkBuilder
 
     private const ushort CorridorPitchX = 0x31;
     private const ushort CorridorPitchY = 0x32;
+    private const ushort ArterialPitchX = 0x41;
+    private const ushort ArterialPitchY = 0x42;
 
     /// <summary>
     /// The corridor centrelines of one axis: the first at half a pitch from the edge, then each next one
-    /// at a distance drawn around <see cref="RoadOptions.CollectorPitch"/> (±
+    /// at a distance drawn around <paramref name="pitch"/> (±
     /// <see cref="RoadOptions.CollectorPitchVariationPerMille"/>) with a small positional jitter. The
     /// result is a frame whose cells are 300-500 tiles across rather than a perfect 384-tile lattice.
     /// </summary>
-    private static List<int> CorridorPositions(ulong seed, RoadOptions options, int min, int max, ushort salt, int axis)
+    private static List<int> CorridorPositions(ulong seed, RoadOptions options, int min, int max, ushort salt, int axis, int pitch)
     {
         var positions = new List<int>();
-        var pitch = options.CollectorPitch;
         var jitterRange = pitch * options.JitterPerMille / 1000.0;
         var variation = options.CollectorPitchVariationPerMille / 1000.0;
         var pos = min + pitch / 2;
