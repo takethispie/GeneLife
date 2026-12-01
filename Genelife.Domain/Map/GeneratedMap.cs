@@ -1,3 +1,4 @@
+using Genelife.Map.Generation.Palette;
 using Genelife.Map.Generation.Roads;
 
 namespace Genelife.Map;
@@ -41,4 +42,20 @@ public sealed class GeneratedMap
     /// this is the only supported way to read the generated world.
     /// </summary>
     public TileFlags FlagsAt(TileCoord tile) => Tiles[tile];
+
+    /// <summary>
+    /// The world's per-tile <b>land use</b>, as the generator's own palette fill — the ground
+    /// colour the visual target's ~50-fill map is drawn with. Non-null for every world this
+    /// generator produces (the zone is pass 7's argmax land use; the biome and material come
+    /// from the terrain model), and read O(1) per tile by the API's land-use raster
+    /// (<c>GET /api/map/landuse</c>) so the server never re-derives the palette on the wire.
+    ///
+    /// <para>
+    /// It is a view over models the world already owns — for a product world those are
+    /// retained by the chunk renderer anyway — so it holds no per-tile array and adds no
+    /// generation cost. <c>null</c> only for a world built without a land-use model, which the
+    /// current generator never produces.
+    /// </para>
+    /// </summary>
+    public LandUseField? LandUse { get; init; }
 }

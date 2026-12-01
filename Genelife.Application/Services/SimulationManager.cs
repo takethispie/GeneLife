@@ -554,6 +554,8 @@ public class SimulationManager : IHostedService, IDisposable
 
     public MapOverview? GetMapOverview() => engine.BuildMapOverview();
 
+    public MapLandUse? GetMapLandUse() => engine.BuildMapLandUse();
+
     public MapHealthStatus GetMapHealth() => engine.BuildMapHealth();
 
     public IReadOnlyList<Genelife.Application.Systems.MapMetricsSnapshot> GetMapMetrics() => engine.MapMetricsHistory;

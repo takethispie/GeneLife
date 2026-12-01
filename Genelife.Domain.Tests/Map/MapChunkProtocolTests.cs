@@ -171,6 +171,7 @@ public class MapChunkProtocolTests
         Assert.False(manifest.HasMap);
         Assert.Null(engine.BuildMapChunks(0, 0, 0, 0));
         Assert.Null(engine.BuildMapOverview());
+        Assert.Null(engine.BuildMapLandUse());
     }
 
     [Fact]
@@ -356,5 +357,124 @@ public class MapChunkProtocolTests
 
         var nonWild = overview.Cells.Where(r => r.Class != "Wild").Sum(r => (long)r.Length);
         Assert.True(nonWild > 0, "the whole overview collapsed to empty country");
+    }
+
+    // ── the land-use raster (whole-world ground colour) ──────────────────────
+
+    [Fact]
+    public void LandUse_raster_covers_every_chunk_and_carries_the_manifest_spec_and_version()
+    {
+        using var engine = NewEngine();
+        var manifest = engine.BuildMapManifest();
+        var landUse = engine.BuildMapLandUse()!;
+
+        Assert.Equal(manifest.SpecHash, landUse.SpecHash);
+        Assert.Equal(MapChunkProtocol.LandUseEncodingVersion, landUse.LandUseEncodingVersion);
+        Assert.Equal(MapChunkProtocol.ChunkSize, landUse.ChunkSize);
+        Assert.Equal(manifest.ChunksPerSideX, landUse.Columns);
+        Assert.Equal(manifest.ChunksPerSideY, landUse.Rows);
+
+        var cells = new Dictionary<(int Cx, int Cy), int>();
+        foreach (var run in landUse.Cells)
+        {
+            Assert.InRange(run.Length, 1, landUse.Columns);
+            for (var offset = 0; offset < run.Length; offset++)
+                cells[(run.Start + offset, run.Row)] = run.Fill;
+        }
+
+        // The raster covers the chunk grid exactly — every cell present, none twice.
+        Assert.Equal(landUse.Columns * landUse.Rows, cells.Count);
+
+        // Every fill is a valid index into the manifest's OWN palette table.
+        var fillCount = manifest.Palette!.FillCount;
+        foreach (var fill in cells.Values)
+            Assert.InRange(fill, 0, fillCount - 1);
+    }
+
+    /// <summary>
+    /// Every cell's published fill must be the generator's own palette fill for its chunk's
+    /// centre tile — recomputed here independently through <see cref="LandUsePalette.FillAt"/> +
+    /// <see cref="LandUsePalette.IndexOf"/>, so a client that resolves the index against the
+    /// manifest palette paints exactly the generator's ground.
+    /// </summary>
+    [Fact]
+    public void LandUse_fill_matches_the_generators_palette_at_the_cell_centre()
+    {
+        using var engine = NewEngine();
+        var layout = engine.MapContext!.Map.Layout!;
+        var bounds = engine.MapContext.Options.Bounds;
+        var field = layout.LandUse!;
+        var landUse = engine.BuildMapLandUse()!;
+
+        var cells = new Dictionary<(int Cx, int Cy), int>();
+        foreach (var run in landUse.Cells)
+            for (var offset = 0; offset < run.Length; offset++)
+                cells[(run.Start + offset, run.Row)] = run.Fill;
+
+        for (var cy = 0; cy < landUse.Rows; cy++)
+        {
+            for (var cx = 0; cx < landUse.Columns; cx++)
+            {
+                var (minX, minY, maxX, maxY) = MapChunkProtocol.ChunkTileBounds(
+                    cx, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY);
+                var centreX = (minX + maxX) / 2;
+                var centreY = (minY + maxY) / 2;
+
+                var expected = LandUsePalette.IndexOf(LandUsePalette.FillAt(
+                    field.Seed,
+                    centreX,
+                    centreY,
+                    field.ZoneAt(centreX, centreY),
+                    field.BiomeAt(centreX, centreY),
+                    field.MaterialAt(centreX, centreY)));
+
+                Assert.Equal(expected, cells[(cx, cy)]);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The ground is a land-use raster, not one flat colour: it carries more than one fill and
+    /// breaks into more than one run per row. (Richness at the product extent — tens of fills
+    /// across the palette — is measured by the harness <c>tools/measure-t_ec774323</c>, which
+    /// drives the 16000² world this suite's 256² scaffold cannot represent.)
+    /// </summary>
+    [Fact]
+    public void LandUse_carries_palette_variety_not_one_flat_colour()
+    {
+        using var engine = NewEngine();
+        var landUse = engine.BuildMapLandUse()!;
+
+        var distinct = landUse.Cells.Select(r => r.Fill).Distinct().Count();
+        Assert.True(distinct >= 2,
+            $"the whole-world ground collapsed to one flat colour ({distinct} distinct fill)");
+
+        // More than one run per row — the ground is not one flat colour per row.
+        Assert.True(landUse.Cells.Count > landUse.Rows,
+            $"expected more than one run per row, got {landUse.Cells.Count} runs for {landUse.Rows} rows");
+    }
+
+    [Fact]
+    public void LandUse_is_stable_across_calls()
+    {
+        using var engine = NewEngine();
+        var first = JsonSerializer.Serialize(engine.BuildMapLandUse());
+        var second = JsonSerializer.Serialize(engine.BuildMapLandUse());
+        Assert.Equal(first, second);
+    }
+
+    [Fact]
+    public void LandUse_serialises_with_its_wire_names()
+    {
+        using var engine = NewEngine();
+        var json = JsonSerializer.Serialize(
+            engine.BuildMapLandUse(),
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+
+        // The client binds these exact camelCase keys; a rename breaks it silently.
+        Assert.Contains("\"landUseEncodingVersion\":", json);
+        Assert.Contains("\"cells\":", json);
+        Assert.Contains("\"fill\":", json);
+        Assert.Contains($"\"landUseEncodingVersion\":{MapChunkProtocol.LandUseEncodingVersion}", json);
     }
 }

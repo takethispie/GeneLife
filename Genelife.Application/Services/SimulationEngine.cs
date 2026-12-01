@@ -63,6 +63,10 @@ public class SimulationEngine : IDisposable
     // computed once per world and reused until the spec hash changes.
     private MapOverview? cachedMapOverview;
     private string? cachedMapOverviewSpecHash;
+    // The land-use raster is likewise a pure function of the generator spec (static terrain +
+    // the pass-7 land-use model), so it too is computed once per world.
+    private MapLandUse? cachedMapLandUse;
+    private string? cachedMapLandUseSpecHash;
     private SimulationClock clock = SimulationClock.Default;
     private EmploymentIndex? employmentIndex;
     private RelationshipOptions relationshipOptions = RelationshipOptions.Default;
@@ -3536,6 +3540,103 @@ private readonly NetworkIdRegistry networkIds = new();
 
         var rect = new MapBounds(chunk.MinX, chunk.MinY, chunk.MaxX, chunk.MaxY);
         return ChunkTerrain.Classify(ChunkTerrain.BuiltTiles(layout, rect), rect.Area);
+    }
+
+    /// <summary>
+    /// The coarse land-use raster: one land-use <b>fill index</b> per chunk, in row-major RLE —
+    /// the whole-world GROUND COLOUR, as opposed to the overview's built-density class. Derived
+    /// from the immutable generated terrain and the pass-7 land-use model, so it is stable for a
+    /// given spec hash and computed once per world.
+    ///
+    /// <para>
+    /// Like the overview it is built OUTSIDE the world write lock (it reads only static terrain),
+    /// so a map-open request never stalls the tick loop; each cell samples the fill of its chunk's
+    /// centre tile through the generator's OWN palette
+    /// (<see cref="Genelife.Map.Generation.Palette.LandUsePalette.FillAt"/>), so the client
+    /// colours the world with the generator's colours and invents nothing.
+    /// </para>
+    /// </summary>
+    public MapLandUse? BuildMapLandUse()
+    {
+        GeneratedMap? layout;
+        MapOptions options;
+        string specHash;
+
+        // Capture the immutable terrain under a short shared lock; the build itself must NOT
+        // hold the world lock, because the tick loop needs it (see Tick).
+        using (ReadLock())
+        {
+            if (mapContext is null)
+                return null;
+
+            specHash = mapContext.Generated.CanonicalSignature;
+            if (cachedMapLandUse is not null && cachedMapLandUseSpecHash == specHash)
+                return cachedMapLandUse;
+
+            layout = mapContext.Map.Layout;
+            options = mapContext.Options;
+        }
+
+        var field = layout?.LandUse;
+        if (field is null)
+            return null;
+
+        var bounds = options.Bounds;
+        var columns = MapChunkProtocol.ChunksPerSide(options.Width);
+        var rows = MapChunkProtocol.ChunksPerSide(options.Height);
+
+        var landUse = new MapLandUse
+        {
+            SpecHash = specHash,
+            LandUseEncodingVersion = MapChunkProtocol.LandUseEncodingVersion,
+            ChunkSize = MapChunkProtocol.ChunkSize,
+            Width = options.Width,
+            Height = options.Height,
+            Columns = columns,
+            Rows = rows
+        };
+
+        for (var cy = 0; cy < rows; cy++)
+        {
+            var runStart = 0;
+            var runFill = CellFill(field, MapChunkProtocol.ChunkTileBounds(0, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
+
+            for (var cx = 1; cx < columns; cx++)
+            {
+                var cellFill = CellFill(field, MapChunkProtocol.ChunkTileBounds(cx, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
+                if (cellFill == runFill)
+                    continue;
+
+                landUse.Cells.Add(new MapLandUseRun { Row = cy, Start = runStart, Length = cx - runStart, Fill = runFill });
+                runStart = cx;
+                runFill = cellFill;
+            }
+
+            landUse.Cells.Add(new MapLandUseRun { Row = cy, Start = runStart, Length = columns - runStart, Fill = runFill });
+        }
+
+        using (WriteLock())
+        {
+            // Publish only if the world was not regenerated while we built.
+            if (mapContext is not null && mapContext.Generated.CanonicalSignature == specHash)
+            {
+                cachedMapLandUse = landUse;
+                cachedMapLandUseSpecHash = specHash;
+            }
+        }
+
+        return landUse;
+    }
+
+    /// <summary>
+    /// One chunk's land-use fill index — the generator's own fill for the chunk's centre tile
+    /// (O(1) per cell, so the whole raster is O(chunks)).
+    /// </summary>
+    private static int CellFill(Genelife.Map.Generation.Palette.LandUseField field, (int MinX, int MinY, int MaxX, int MaxY) chunk)
+    {
+        var centreX = (chunk.MinX + chunk.MaxX) / 2;
+        var centreY = (chunk.MinY + chunk.MaxY) / 2;
+        return field.FillIndexAt(centreX, centreY);
     }
 
 

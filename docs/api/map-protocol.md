@@ -1,14 +1,15 @@
-# The map protocol - manifest, chunks and overview
+# The map protocol - manifest, chunks, overview and land use
 
-The world map is served over three idempotent HTTP GET endpoints. Nothing viewport-shaped is
+The world map is served over four idempotent HTTP GET endpoints. Nothing viewport-shaped is
 streamed as pixels: the server publishes the **world** and the **rule** for what to draw; the
 client owns the pixels.
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/map/manifest` | `MapManifest` - the world extent, the tile-encoding version, the chunk grid and the zoom-tier thresholds. Fetched once per session. |
+| `GET /api/map/manifest` | `MapManifest` - the world extent, the tile-encoding version, the chunk grid, the zoom-tier thresholds and the generator's land-use **palette**. Fetched once per session. |
 | `GET /api/map/chunks?cxMin&cyMin&cxMax&cyMax[&specHash]` | `MapChunkBatch` - the RLE tiles (and the buildings) for one viewport's chunk rect. |
 | `GET /api/map/overview[?specHash]` | `MapOverview` - the coarse whole-world raster, one built-density class per chunk (Tier A, encoding v2). |
+| `GET /api/map/landuse[?specHash]` | `MapLandUse` - the coarse whole-world **land-use** raster, one palette fill index per chunk (Tier A ground colour, encoding v1). |
 
 The shared constants and the chunk<->tile transform live in
 `Genelife.Contracts/Dtos/MapChunkProtocol.cs`; the wire DTOs live in
@@ -27,6 +28,7 @@ The shared constants and the chunk<->tile transform live in
 | `minX`, `minY`, `maxX`, `maxY` | tiles | Inclusive world bounds (origin-centred, so `minX` is negative). |
 | `chunksPerSideX`, `chunksPerSideY` | chunks | Chunk-grid dimensions. |
 | `zoomTiers` | object | The zoom-tier thresholds - see below. |
+| `palette` | object | The generator's land-use palette: 49 fills (`index`, `family`, `variant`, `name`, `hex`, `rgb`). The client's colour authority — the ground is coloured from this table, never a client-side copy. `null` only against a pre-palette server, which the client renders as a stated no-data fallback. |
 
 ## Zoom-tier thresholds (`zoomTiers`)
 
@@ -96,3 +98,37 @@ speckles roadless nature at ~2%, which cannot form a distinguishable class at th
 A client that does not recognise `overviewEncodingVersion` refuses the raster cleanly. The chunk
 payload is unchanged by this version, so a client's chunk cache is **not** purged by it — only the
 overview needs re-fetching.
+
+## `MapLandUse` and its encoding version
+
+The overview publishes a built-**density** class — *where the town is*. It is not a land-use
+class, so a client rendering it cannot show the visual target's ~50-fill organic ground
+(`docs/research/world-generation/visual-target.png`): at whole-world zoom the cartogram is five
+classes, mostly `Wild`. `GET /api/map/landuse` is the missing channel — the generator's own
+**land use** (*what the ground is*), on the **same grid** as the overview (one cell per 64-tile
+chunk, row-major RLE, fetched once when the map opens, stable for a `specHash`), so a client
+indexes the two rasters identically.
+
+**Encoding v1 (`landUseEncodingVersion`, `MapChunkProtocol.LandUseEncodingVersion`).** Each cell
+carries `fill`, the **0-based index into the manifest's palette** (`MapManifest.palette.fills`,
+published since t_41e218e0 / PR #210):
+
+```
+colour[cell] = manifest.palette.fills[cell.fill].rgb
+```
+
+The fill is the generator's own `LandUsePalette.FillAt` for the chunk's **centre tile** — the
+pass-7 land-use zone, the terrain model's biome and material, and the palette's own positional
+noise — so the client invents nothing and the coarse raster and the eventual per-tile ground
+cannot disagree. The `< 3 %` water and `< 1 %` urban cells of the current production world
+(16000², seed 1) do not vanish to a majority like the old dominant-terrain raster: **measured 43
+of 49 fills across 12 of 13 families**, against the overview's five classes.
+
+The raster is **high-entropy** — the fill changes almost every chunk (the palette's grain is the
+same 64-tile wavelength as a chunk), so unlike the mostly-`Wild` overview it does not
+run-length-compress: measured **~1.6 MB** of JSON for the 250×250 grid, fetched once per session
+(still 0.0002 % of the per-tile payload option 3 would re-ship, which stays rejected). A client
+that does not recognise `landUseEncodingVersion` refuses the raster cleanly. Independent of
+`overviewEncodingVersion` and `tileEncodingVersion`: neither a client's cartogram nor its chunk
+cache is purged by this channel. Failure semantics match the overview (`409` no-map, `409`
+`spec-mismatch`).

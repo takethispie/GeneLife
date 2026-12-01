@@ -230,6 +230,40 @@ public static class MapEndpoints
             : Results.Ok(overview);
     }
 
+    /// <summary>
+    /// The coarse world land-use raster (one palette fill index per chunk) — the whole-world
+    /// GROUND COLOUR, as opposed to the overview's built-density class. Fetched once when the
+    /// map opens, on its own endpoint, and stable for a given spec hash.
+    ///
+    /// A cell's <c>fill</c> is the 0-based index into the manifest's palette
+    /// (<c>MapManifest.palette.fills</c>), so a client colours the ground with the generator's
+    /// own ~50-fill palette instead of inventing classes. The built-density overview is
+    /// unchanged, so this new channel purges no client cache.
+    /// </summary>
+    [WolverineGet("/api/map/landuse")]
+    [Authorize(Policy = AuthPolicies.Player)]
+    public static IResult GetLandUse(string? specHash, SimulationManager simulationManager)
+    {
+        var manifest = simulationManager.GetMapManifest();
+        if (!manifest.HasMap)
+            return Results.Conflict(new { code = "no-map", message = "No map is loaded." });
+
+        if (specHash is not null && !string.Equals(specHash, manifest.SpecHash, StringComparison.OrdinalIgnoreCase))
+        {
+            return Results.Conflict(new
+            {
+                code = "spec-mismatch",
+                message = "The world was regenerated; re-fetch the manifest.",
+                specHash = manifest.SpecHash
+            });
+        }
+
+        var landUse = simulationManager.GetMapLandUse();
+        return landUse is null
+            ? Results.Conflict(new { code = "no-map", message = "No map is loaded." })
+            : Results.Ok(landUse);
+    }
+
     [WolverineGet("/api/map/buildings")]
     public static List<MapBuildingStatus> GetBuildings(SimulationManager simulationManager) =>
         simulationManager.GetMapStatus().BuildingList;
