@@ -181,6 +181,16 @@ public class MapGenerationGoldenTests
     /// digests above did not move: the road change is a pipeline-extent change, and below the
     /// product extent the historical classifier is still the world.
     /// </para>
+    /// <para>
+    /// It moved again to <b>11</b> for the end of the world-spanning district lattice (<c>t_6991390f</c>):
+    /// the collector frame's spacing now varies corridor to corridor, and the residential fabric is a
+    /// per-cell plan (its own block size, offsets and street extents) instead of one 96-tile lattice held
+    /// in phase across the map. That is a distinct world rule again, so the version — part of the spec —
+    /// moves with it. The <b>previous signature — v10</b> was
+    /// <c>130EDDFAE2707209F083DAE3007DF38883B819E91BFE687737E576B9CD8B597F</c>. The legacy tile
+    /// digests above did not move: this is a pipeline-extent change, and below the product extent the
+    /// historical classifier is still the world.
+    /// </para>
     /// </summary>
     [Fact]
     public void Signature_is_a_pure_function_of_the_generator_spec()
@@ -190,7 +200,7 @@ public class MapGenerationGoldenTests
             MapGenerationOptions.Default);
 
         Assert.Equal(
-            "130EDDFAE2707209F083DAE3007DF38883B819E91BFE687737E576B9CD8B597F",
+            "E1830D221BFED97C18EA98CABE4D9D240C9E5658F7A80F6AB8B463D2C4CBC5D6",
             map.CanonicalSignature);
     }
 

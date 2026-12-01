@@ -11,11 +11,27 @@ public sealed record RoadOptions
 {
     public static RoadOptions Default { get; } = new();
 
-    /// <summary>§8 Scheme B: local block pitch, blocks ≈ 90 tiles.</summary>
+    /// <summary>
+    /// §8 Scheme B: local block pitch, blocks ≈ 90 tiles. <b>The reference block size</b> since the
+    /// neighbourhood rewrite: a district's actual blocks are 70-190 tiles, sized per cell from this
+    /// value scaled by the land-use density class, because one global pitch held in phase across the
+    /// world is exactly the lattice this card removes.
+    /// </summary>
     public int LocalPitch { get; init; } = 96;
 
-    /// <summary>§8 Scheme B: collector pitch.</summary>
+    /// <summary>§8 Scheme B: collector pitch. The MEAN distance between collector centrelines — see
+    /// <see cref="CollectorPitchVariationPerMille"/>, which is what keeps the frame from being a lattice.</summary>
     public int CollectorPitch { get; init; } = 384;
+
+    /// <summary>
+    /// How far each collector gap may differ from <see cref="CollectorPitch"/>, per-mille either way
+    /// (280 = the next corridor is 384 ± 108 tiles away). A frame with a single pitch is a lattice no
+    /// matter how each line is jittered; a frame with varying gaps is a city.
+    /// </summary>
+    public int CollectorPitchVariationPerMille { get; init; } = 280;
+
+    /// <summary>The closest two collector centrelines may be, in tiles.</summary>
+    public int CollectorPitchMinTiles { get; init; } = 260;
 
     /// <summary>§6.1: jitter each corridor position by ±this per-mille of its pitch.</summary>
     public int JitterPerMille { get; init; } = 120;
@@ -65,6 +81,29 @@ public sealed record RoadOptions
 
     /// <summary>Coarse stride (tiles) used to test whether a corridor passes through settled land.</summary>
     public int UrbanProbeStride { get; init; } = 8;
+
+    /// <summary>
+    /// Per-mille chance that a residential cell carries no streets at all — a park, a yard, a civic or
+    /// industrial block occupying the whole cell. 180 keeps the fabric dominant while leaving the holes
+    /// that stop it reading as graph paper.
+    /// </summary>
+    public int NeighbourhoodOpenPerMille { get; init; } = 820;
+
+    /// <summary>
+    /// Per-mille chance that one internal street of a cell is left out, so a district has blocks of two
+    /// or three times the base size rather than one uniform block size.
+    /// </summary>
+    public int NeighbourhoodSkipPerMille { get; init; } = 120;
+
+    /// <summary>A street shorter than this many tiles is a stub, not a street; it is not drawn.</summary>
+    public int NeighbourhoodMinRunTiles { get; init; } = 40;
+
+    /// <summary>
+    /// How far (tiles) a street may reach across non-urban land to meet the collector frame at the cell
+    /// edge. This is what stops a small settlement sitting inside a cell from being an isolated island
+    /// of streets with no way out — and it is why the network stays one component (W1).
+    /// </summary>
+    public int NeighbourhoodReachTiles { get; init; } = 160;
 }
 
 /// <summary>
