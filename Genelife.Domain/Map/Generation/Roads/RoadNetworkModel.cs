@@ -124,6 +124,56 @@ public sealed class RoadNetworkModel
 
     public bool IsRoadAt(int x, int y) => ClassAt(x, y) is not null;
 
+    /// <summary>
+    /// Whether any band or junction box overlaps <paramref name="region"/>. It deliberately
+    /// ignores the median exception and the band union — a band merely overlapping the region is
+    /// enough — so it is a cheap over-approximation of "a road tile may touch this region", with
+    /// no tile reads. The lot placement search uses it to rule out a lot that cannot have road
+    /// frontage in O(bands in the bucket) instead of reading ~200 footprint tiles: without it a
+    /// product-extent population generation takes 344 s instead of a few seconds.
+    /// </summary>
+    public bool AnyRoadIn(MapBounds region)
+    {
+        if (region.Area <= 0 || !region.Intersects(Bounds))
+            return false;
+
+        var cxMin = Math.Clamp((region.MinX - Bounds.MinX) >> ChunkShift, 0, chunkCols - 1);
+        var cxMax = Math.Clamp((region.MaxX - Bounds.MinX) >> ChunkShift, 0, chunkCols - 1);
+        var cyMin = Math.Clamp((region.MinY - Bounds.MinY) >> ChunkShift, 0, chunkRows - 1);
+        var cyMax = Math.Clamp((region.MaxY - Bounds.MinY) >> ChunkShift, 0, chunkRows - 1);
+
+        for (var cy = cyMin; cy <= cyMax; cy++)
+        {
+            for (var cx = cxMin; cx <= cxMax; cx++)
+            {
+                var key = cy * chunkCols + cx;
+                if (bandsByChunk.TryGetValue(key, out var bands))
+                {
+                    for (var i = 0; i < bands.Count; i++)
+                        if (Overlaps(Bands[bands[i]], region))
+                            return true;
+                }
+
+                if (junctionsByChunk.TryGetValue(key, out var boxes))
+                {
+                    for (var i = 0; i < boxes.Count; i++)
+                        if (Overlaps(Junctions[boxes[i]], region))
+                            return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool Overlaps(RoadBand band, MapBounds region) =>
+        band.MinX <= region.MaxX && band.MaxX >= region.MinX &&
+        band.MinY <= region.MaxY && band.MaxY >= region.MinY;
+
+    private static bool Overlaps(JunctionBox box, MapBounds region) =>
+        box.MinX <= region.MaxX && box.MaxX >= region.MinX &&
+        box.MinY <= region.MaxY && box.MaxY >= region.MinY;
+
     /// <summary>Renders the region into a dense mask by projecting every tile through <see cref="ClassAt"/>.</summary>
     public RoadMask Render(MapBounds region)
     {
@@ -142,6 +192,73 @@ public sealed class RoadNetworkModel
 
     /// <summary>Renders the whole world extent — used by the measurement harness on a bounded world.</summary>
     public RoadMask RenderWorld() => Render(Bounds);
+
+    /// <summary>
+    /// An upper bound on the number of road tiles in <paramref name="region"/>: the sum of the
+    /// areas of every band and junction box clipped to the region. Bands and boxes are
+    /// axis-aligned rectangles, so each clip is O(1); the union is not counted twice, so the
+    /// sum is a bound rather than the exact footprint. The bucket index keeps the cost to the
+    /// rectangles overlapping the region's buckets, not the whole world.
+    ///
+    /// <para>
+    /// This is the pipeline's replacement for the legacy lattice's closed-form per-chunk count:
+    /// <see cref="Genelife.Map.ChunkTerrain"/> uses it to keep the first map overview O(chunks)
+    /// instead of re-introducing the O(world area) scan that stalled the tick loop.
+    /// </para>
+    /// </summary>
+    public long BuiltUpperBound(MapBounds region)
+    {
+        if (region.Area <= 0 || !region.Intersects(Bounds))
+            return 0;
+
+        long total = 0;
+        foreach (var index in BucketIndices(bandsByChunk, region))
+            total += ClipArea(Bands[index], region);
+        foreach (var index in BucketIndices(junctionsByChunk, region))
+            total += ClipArea(Junctions[index], region);
+        return total;
+    }
+
+    private static long ClipArea(RoadBand band, MapBounds region)
+    {
+        var minX = Math.Max(band.MinX, region.MinX);
+        var maxX = Math.Min(band.MaxX, region.MaxX);
+        var minY = Math.Max(band.MinY, region.MinY);
+        var maxY = Math.Min(band.MaxY, region.MaxY);
+        return minX > maxX || minY > maxY ? 0 : (long)(maxX - minX + 1) * (maxY - minY + 1);
+    }
+
+    private static long ClipArea(JunctionBox box, MapBounds region)
+    {
+        var minX = Math.Max(box.MinX, region.MinX);
+        var maxX = Math.Min(box.MaxX, region.MaxX);
+        var minY = Math.Max(box.MinY, region.MinY);
+        var maxY = Math.Min(box.MaxY, region.MaxY);
+        return minX > maxX || minY > maxY ? 0 : (long)(maxX - minX + 1) * (maxY - minY + 1);
+    }
+
+    private IEnumerable<int> BucketIndices(Dictionary<int, List<int>> map, MapBounds region)
+    {
+        var cxMin = Math.Clamp((region.MinX - Bounds.MinX) >> ChunkShift, 0, chunkCols - 1);
+        var cxMax = Math.Clamp((region.MaxX - Bounds.MinX) >> ChunkShift, 0, chunkCols - 1);
+        var cyMin = Math.Clamp((region.MinY - Bounds.MinY) >> ChunkShift, 0, chunkRows - 1);
+        var cyMax = Math.Clamp((region.MaxY - Bounds.MinY) >> ChunkShift, 0, chunkRows - 1);
+
+        var seen = new HashSet<int>();
+        for (var cy = cyMin; cy <= cyMax; cy++)
+        {
+            for (var cx = cxMin; cx <= cxMax; cx++)
+            {
+                if (!map.TryGetValue(cy * chunkCols + cx, out var list))
+                    continue;
+                foreach (var index in list)
+                {
+                    if (seen.Add(index))
+                        yield return index;
+                }
+            }
+        }
+    }
 
     private bool MedianExcluded(List<int> candidates, int x, int y)
     {

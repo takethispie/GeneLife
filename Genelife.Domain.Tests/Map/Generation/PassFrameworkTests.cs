@@ -46,19 +46,76 @@ public class PassFrameworkTests
     }
 
     [Fact]
-    public void Pipeline_output_matches_the_live_generator_tile_for_tile()
+    public void Production_product_extent_tiles_are_the_pipeline_composition()
     {
-        var map = new MapGenerator().Generate(new MapOptions { Width = 256, Height = 256 }, MapGenerationOptions.Default);
-        var render = DeterminismHarness.Render(Context256(), PinnedPipeline, 32, ChunkOrder.RowMajor);
+        // At the product extent the pipeline world IS the world: the legacy lot contract is
+        // absent (see MapGenerator.UsesLotContract), so the tile contract is exactly the
+        // pipeline's raster layer plus the road bit - the same projection the game reads.
+        var options = MapOptions.Default;
+        var generation = MapGenerationOptions.Default;
+        var map = new MapGenerator().Generate(options, generation);
 
-        // Both directions of the claim: the digest, and the first differing tile
-        // if one ever drifts (a digest alone cannot tell a reader where).
-        Assert.Equal(LazyDigest(map), render.Surface.Sha256Hex());
+        Assert.False(MapGenerator.UsesLotContract(options));
+        Assert.Null(map.RoadNetwork);
+        Assert.NotNull(map.PipelineRoads);
 
-        var bounds = map.Options.Bounds;
-        for (var y = bounds.MinY; y <= bounds.MaxY; y++)
-        for (var x = bounds.MinX; x <= bounds.MaxX; x++)
-            Assert.Equal((byte)map.FlagsAt(new TileCoord(x, y)), render.Surface[x, y]);
+        var context = PassContext.ForProductWorld(
+            options, generation, MapGenerator.ResolveTerrainOptions(options));
+        var pipeline = MapGenerator.CreatePipeline();
+
+        // The product extent is 16000² and a whole-world render is minutes of work in Debug,
+        // so compare a bounded region around the origin - the world the client spawns into.
+        var region = new MapBounds(-128, -128, 127, 127);
+        var layers = pipeline.Execute(context, region);
+        var raster = layers.Read(LayerIds.RasterTiles);
+        var road = layers.Read(LayerIds.Road);
+
+        for (var y = region.MinY; y <= region.MaxY; y++)
+        for (var x = region.MinX; x <= region.MaxX; x++)
+        {
+            var value = (byte)raster[x, y];
+            if (road[x, y] != 0)
+                value |= (byte)TileFlags.Road;
+
+            Assert.Equal((byte)map.FlagsAt(new TileCoord(x, y)), value);
+        }
+    }
+
+    [Fact]
+    public void Below_the_product_extent_the_world_carries_the_legacy_lot_contract()
+    {
+        // Below the product extent the 16 km-calibrated pipeline cannot give the legacy lot
+        // layer (kept until P6) frontage on its lattice, so both road models are present and
+        // the lot-lattice roads are laid. This is the case PassFrameworkTests cannot render
+        // by composing the pipeline alone.
+        var options = new MapOptions { Width = 256, Height = 256 };
+        var map = new MapGenerator().Generate(options, MapGenerationOptions.Default);
+
+        Assert.True(MapGenerator.UsesLotContract(options));
+        Assert.NotNull(map.RoadNetwork);
+        Assert.Null(map.PipelineRoads);
+
+        // Buildings site on a lot only when one of its edges is a road; the legacy world
+        // gives essentially every lot lattice frontage.
+        Assert.True(map.Lots.Count > 0);
+        var withFrontage = map.Lots.Count(lot => HasLegacyFrontage(map, lot));
+        Assert.True(withFrontage > map.Lots.Count * 3 / 4,
+            $"only {withFrontage}/{map.Lots.Count} lots have legacy frontage");
+    }
+
+    private static bool HasLegacyFrontage(GeneratedMap map, MapLot lot)
+    {
+        var network = map.RoadNetwork!;
+        var b = lot.Bounds;
+        for (var x = b.MinX; x <= b.MaxX; x++)
+            if (network.IsLatticeRoad(x, b.MinY - 1) || network.IsSegmentRoad(x, b.MinY - 1) ||
+                network.IsLatticeRoad(x, b.MaxY + 1) || network.IsSegmentRoad(x, b.MaxY + 1))
+                return true;
+        for (var y = b.MinY; y <= b.MaxY; y++)
+            if (network.IsLatticeRoad(b.MinX - 1, y) || network.IsSegmentRoad(b.MinX - 1, y) ||
+                network.IsLatticeRoad(b.MaxX + 1, y) || network.IsSegmentRoad(b.MaxX + 1, y))
+                return true;
+        return false;
     }
 
     [Theory]

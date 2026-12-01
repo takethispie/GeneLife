@@ -56,10 +56,12 @@ public class ChunkTerrainTests
         var layout = new MapGenerator().Generate(options, MapGenerationOptions.Default);
         var bounds = options.Bounds;
 
-        var roadColumn = new MapBounds(0, bounds.MinY, 0, bounds.MaxY); // x=0 is on the 24-grid
+        var roadTile = FindRoadTile(layout);
+        Assert.NotNull(roadTile);
+        var roadCell = new MapBounds(roadTile.Value.X, roadTile.Value.Y, roadTile.Value.X, roadTile.Value.Y);
         var rects = new[]
         {
-            roadColumn,
+            roadCell,
             new MapBounds(-3, -3, 3, 3),                                              // inside the no-water centre
             new MapBounds(bounds.MaxX, bounds.MaxY, bounds.MaxX + 8, bounds.MaxY + 8) // wholly outside
         };
@@ -71,9 +73,9 @@ public class ChunkTerrainTests
             Assert.True(expected == actual, $"{rect}: scan={expected} fast={actual}");
         }
 
-        // With the whole 1-tile column on the road grid, land cannot be the majority,
-        // so this proves the fallback is really exercised (not silently short-cut).
-        Assert.Equal("Road", ChunkTerrain.Dominant(layout, roadColumn));
+        // A single pipeline road tile is road by definition, so this proves the fallback
+        // is really exercised (not silently short-cut) on the pipeline's road model.
+        Assert.Equal("Road", ChunkTerrain.Dominant(layout, roadCell));
     }
 
     [Theory]
@@ -89,7 +91,6 @@ public class ChunkTerrainTests
         var generation = new MapGenerationOptions { RoadSpacing = roadSpacing, WaterFraction = waterFraction };
         var layout = new MapGenerator().Generate(options, generation);
         var bounds = options.Bounds;
-        var network = layout.RoadNetwork!;
 
         var columns = MapChunkProtocol.ChunksPerSide(width);
         var rows = MapChunkProtocol.ChunksPerSide(height);
@@ -107,14 +108,21 @@ public class ChunkTerrainTests
                 {
                     for (var x = minX; x <= maxX; x++)
                     {
-                        if (network.IsLatticeRoad(x, y) || network.IsSegmentRoad(x, y))
+                        if ((layout.FlagsAt(new TileCoord(x, y)) & TileFlags.Road) != 0)
                             exact++;
                     }
                 }
 
                 var approx = ChunkTerrain.BuiltTiles(layout, rect);
-                Assert.True(Math.Abs(approx - exact) <= 0.10 * rect.Area,
-                    $"chunk ({cx},{cy}): built {approx} vs exact {exact} (delta {Math.Abs(approx - exact)} of {rect.Area})");
+                // The fast path is a density summary, not an exact footprint. The pipeline's
+                // bound sums clipped band and junction areas, so a crossing is counted more
+                // than once (the 30% over-count allowance); the legacy lattice's closed form
+                // can miss a few tiles where a chunk straddles a region boundary (the 10%
+                // under-count allowance, the tolerance the historical test used).
+                Assert.True(approx >= exact - 0.10 * rect.Area,
+                    $"chunk ({cx},{cy}): built {approx} is far below the exact road count {exact}");
+                Assert.True(approx - exact <= 0.30 * rect.Area,
+                    $"chunk ({cx},{cy}): built {approx} vs exact {exact} (over-count {approx - exact} of {rect.Area})");
             }
         }
     }
@@ -133,6 +141,21 @@ public class ChunkTerrainTests
         Assert.Equal("Sparse", ChunkTerrain.Classify(160, 4096));   // 3.9%
         Assert.Equal("Settled", ChunkTerrain.Classify(300, 4096));  // 7.3%
         Assert.Equal("Dense", ChunkTerrain.Classify(500, 4096));    // 12.2%
+    }
+
+    private static TileCoord? FindRoadTile(GeneratedMap layout)
+    {
+        var bounds = layout.Options.Bounds;
+        for (var y = bounds.MinY; y <= bounds.MaxY; y++)
+        {
+            for (var x = bounds.MinX; x <= bounds.MaxX; x++)
+            {
+                if ((layout.FlagsAt(new TileCoord(x, y)) & TileFlags.Road) != 0)
+                    return new TileCoord(x, y);
+            }
+        }
+
+        return null;
     }
 
     private static string BruteForceDominant(GeneratedMap layout, int minX, int minY, int maxX, int maxY)
