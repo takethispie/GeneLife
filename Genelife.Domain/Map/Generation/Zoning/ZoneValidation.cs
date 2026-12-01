@@ -300,8 +300,8 @@ public static class ZoneValidation
 
         var world = model.Siting.Terrain.Grid.World;
 
-        // The shipped map is quantised to the provisional 96-tile block lattice (§8.1), so it has no
-        // boundary detail below 96 tiles and §14's 4/8/16/32-tile boxes would be degenerate on it. §14's
+        // The shipped map is quantised to the zoning block lattice (§8.1; 32 tiles), so it has no
+        // boundary detail below 32 tiles and §14's 4/8/16-tile boxes would be degenerate on it. §14's
         // target is a property of the urban MASK, so box-count the continuous field mask at tile
         // resolution — the same mask the blocks are the quantisation of.
         const int step = 1;
