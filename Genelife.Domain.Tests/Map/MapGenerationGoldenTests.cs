@@ -224,7 +224,7 @@ public class MapGenerationGoldenTests
             MapGenerationOptions.Default);
 
         Assert.Equal(
-            "PLACEHOLDER_SIGNATURE",
+            "B42968ABB035B01ED983C01F69BE33C10B456023DA58C91FC9FAA65ABAAEA813",
             map.CanonicalSignature);
     }
 
