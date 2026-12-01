@@ -1,30 +1,29 @@
 using Genelife.Map;
+using Genelife.Map.Generation;
+using Genelife.Map.Generation.Lots;
+using Genelife.Map.Generation.Zoning;
 
 namespace Genelife.UnitTests.Map;
 
 /// <summary>
-/// The zoning change of <c>docs/research/road-network-zoning.md</c> §6.1: a lot's
-/// <see cref="MapZone"/> is now a pure, spatial function of the lot's centre —
-/// centre-distance rings jittered by the coarse hash — instead of a quota over the
-/// lot index. These tests pin the properties the road-network card depends on:
-/// every class is expressible, the assignment is deterministic, and it is genuinely
-/// spatial (commerce/civic cluster in the core, wilderness/industrial at the edge).
+/// The P6 lot-zoning contract
+/// (<c>docs/research/world-generation/04-minecraft-style-pipeline/README.md</c> §4): a lot's
+/// <see cref="MapZone"/> is the <b>projection of the world-generation pipeline's argmax land
+/// use</b> plus a class floor — where the settlement graph put the lot, not how far it is from
+/// the world centre. The concentric centre-distance ring rule these tests used to pin is gone;
+/// what they pin now is that the projection is faithful, deterministic, and still keeps the map
+/// buildable.
 /// </summary>
 public class SpatialZoneTests
 {
-    private static double CentreDistance(MapLot lot, MapBounds bounds)
+    private static LandUseModel LandUse(MapOptions options)
     {
-        // Mirror MapGenerator.AssignZones exactly: integer lot centre, half-extent,
-        // and the origin-centred half-tile offset, so a lot on a band edge lands on
-        // the same side here as in the generator.
-        var centreX = (bounds.MinX + bounds.MaxX) / 2.0;
-        var centreY = (bounds.MinY + bounds.MaxY) / 2.0;
-        var cx = (lot.Bounds.MinX + lot.Bounds.MaxX) / 2;
-        var cy = (lot.Bounds.MinY + lot.Bounds.MaxY) / 2;
-        var nx = (cx - centreX) / (bounds.Width / 2.0);
-        var ny = (cy - centreY) / (bounds.Height / 2.0);
-        return Math.Sqrt(nx * nx + ny * ny);
+        var terrainOptions = MapGenerator.ResolveTerrainOptions(options);
+        return PassContext.ForProductWorld(options, MapGenerationOptions.Default, terrainOptions).LandUse!;
     }
+
+    private static (int X, int Y) Centre(MapLot lot) =>
+        ((lot.Bounds.MinX + lot.Bounds.MaxX) / 2, (lot.Bounds.MinY + lot.Bounds.MaxY) / 2);
 
     [Fact]
     public void All_eight_zone_classes_are_representable()
@@ -52,9 +51,9 @@ public class SpatialZoneTests
     [Fact]
     public void Zone_is_spatial_not_a_lot_index_quota()
     {
-        // The old rule was a contiguous quota over the lot index, so the first N
-        // lots shared a single zone. A spatial rule scatters several zones across
-        // any sufficiently large run of the list.
+        // The old rule was a contiguous quota over the lot index, so the first N lots shared a
+        // single zone. The projection reads the pipeline's fields, which cross, so a run of the
+        // list spans several zones.
         var map = new MapGenerator().Generate(new MapOptions { Seed = 5, Width = 1024, Height = 1024 });
 
         var distinctInFirstHundred = map.Lots.Take(100).Select(l => l.Zone).Distinct().Count();
@@ -64,49 +63,77 @@ public class SpatialZoneTests
     }
 
     [Fact]
-    public void Distance_decides_the_ring_not_the_lot_index()
+    public void The_floor_never_invents_or_removes_countryside()
     {
-        // The ring order runs Commerce/Civic/Education -> ... -> Industrial/Wilderness
-        // from the centre out, so the mean centre-distance of the downtown classes must
-        // be clearly smaller than that of the edge classes.
-        var map = new MapGenerator().Generate(new MapOptions { Seed = 2, Width = 4096, Height = 4096 });
-        var bounds = map.Options.Bounds;
+        // The class floor re-scores settled lots against the map's design proportions; it never
+        // takes a lot from the pipeline's rural fabric (and never makes one). A lot the pipeline's
+        // argmax calls rural therefore stays Wilderness, which is what keeps "the countryside the
+        // PO objected to losing" a property of the projection and not of the floor.
+        var options = new MapOptions { Seed = 7, Width = 4096, Height = 4096 };
+        var map = new MapGenerator().Generate(options);
+        var landUse = LandUse(options);
 
-        double MeanDistance(params MapZone[] zones)
+        var checkedAny = false;
+        foreach (var lot in map.Lots)
         {
-            var lots = map.Lots.Where(l => zones.Contains(l.Zone)).ToList();
-            Assert.NotEmpty(lots);
-            return lots.Average(l => CentreDistance(l, bounds));
+            var (x, y) = Centre(lot);
+            if (MapZoneProjection.Project(landUse.ClassifyAt(x, y)) != MapZone.Wilderness)
+                continue;
+
+            checkedAny = true;
+            Assert.Equal(MapZone.Wilderness, lot.Zone);
         }
 
-        var downtown = MeanDistance(MapZone.Commercial, MapZone.Civic, MapZone.Education);
-        var middle = MeanDistance(MapZone.Residential);
-        var edge = MeanDistance(MapZone.Industrial, MapZone.Wilderness);
+        Assert.True(checkedAny, "no rural lots to check");
+    }
 
-        Assert.True(downtown < middle, $"downtown {downtown:F3} should be nearer the centre than residential {middle:F3}");
-        Assert.True(middle < edge, $"residential {middle:F3} should be nearer the centre than the edge classes {edge:F3}");
+    [Fact]
+    public void Offices_schools_and_shelters_can_be_placed_on_a_generated_world()
+    {
+        // The card's acceptance. A building of kind K may only stand on a K or Mixed lot
+        // (WorldMap.CanPlace), so this is the test that fails when the projection starves the
+        // consumers of Commercial / Education / Civic / Mixed:
+        //   office  -> Commercial (or Mixed)
+        //   school  -> Education  (or Mixed)
+        //   shelter -> Civic      (or Mixed) — a shelter is a Civic building
+        var map = new MapGenerator().Generate(new MapOptions { Seed = 31, Width = 512, Height = 512 });
+        var worldMap = new WorldMap();
+        worldMap.Load(map, 1);
 
-        // The core is never nature: no lot within the historic core radius is zoned
-        // Wilderness.
-        Assert.DoesNotContain(map.Lots.Where(l => CentreDistance(l, bounds) < 0.15),
-            l => l.Zone == MapZone.Wilderness);
+        var kinds = new (string Name, BuildingKind Kind, Footprint Footprint)[]
+        {
+            ("office", BuildingKind.Office, BuildingFootprints.ForOffice(12)),
+            ("school", BuildingKind.School, BuildingFootprints.ForSchool(40)),
+            ("shelter", BuildingKind.Civic, BuildingFootprints.ForProperty(6, isShelter: true))
+        };
+
+        foreach (var (name, kind, footprint) in kinds)
+        {
+            var result = worldMap.TryChooseAnchor(kind, footprint, "test", out _, out var lot, out var message);
+
+            Assert.True(result == PlacementError.None, $"could not place a {name}: {result} {message}");
+            Assert.NotNull(lot);
+            Assert.True(
+                lot!.Zone == WorldMap.ZoneFor(kind) || lot.Zone == MapZone.Mixed,
+                $"a {name} was offered a {lot.Zone} lot");
+        }
     }
 
     [Fact]
     public void Moving_to_spatial_zones_changes_the_signature()
     {
-        // The spec string now carries the zone-band options and GeneratorVersion is
-        // 7 (5 when zoning went spatial, 6 when the road network became tiered, 7 when
-        // production cut over to the world-generation pass pipeline), so a world
-        // generated under an older rule can never share a signature with one generated
+        // The spec string carries the zone-floor options and GeneratorVersion is 8 (5 when zoning
+        // went spatial, 6 when the road network became tiered, 7 when production cut over to the
+        // world-generation pass pipeline, 8 when P6 projected the pipeline's argmax onto the lots),
+        // so a world generated under an older rule can never share a signature with one generated
         // under the current rule (clients purge on it).
-        Assert.Equal(7, MapGenerator.GeneratorVersion);
+        Assert.Equal(8, MapGenerator.GeneratorVersion);
 
         var signature = new MapGenerator()
             .Generate(new MapOptions { Width = 256, Height = 256 }, MapGenerationOptions.Default)
             .CanonicalSignature;
 
-        Assert.NotEqual("1E01F9C486DB58E5AEA992EFDDF7A70AE0FDDA65D92D6AFFC7AD72A4BEC43FE8", signature);
+        Assert.NotEqual("80B6D2E6A5351D85D7242E8C4919741598851215740C1ED123CE3AC2DF8FB59C", signature);
     }
 
     [Fact]
