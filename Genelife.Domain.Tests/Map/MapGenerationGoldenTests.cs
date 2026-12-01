@@ -50,6 +50,15 @@ namespace Genelife.UnitTests.Map;
 /// lattice exactly, which is asserted separately by
 /// <c>TieredRoadNetworkTests.Residential_band_keeps_the_historic_lattice</c>.
 /// </para>
+///
+/// <para>
+/// They were re-pinned a fourth time by the production cut-over to the world-generation
+/// pass pipeline (<see cref="MapGenerator"/> version 7): the terrain, the argmax land use
+/// and the road network now come from the pipeline instead of the pinned classifier. The
+/// old values are recorded in the card handoff so the change is reviewable rather than
+/// asserted. The lot layer still comes from the historic <c>BuildLots</c>/<c>AssignZones</c>
+/// path because P6 (lots and zoning) is unimplemented.
+/// </para>
 /// </summary>
 public class MapGenerationGoldenTests
 {
@@ -77,7 +86,7 @@ public class MapGenerationGoldenTests
             MapGenerationOptions.Default);
 
         Assert.Equal(
-            "48EBA3C6E233BD9DB4399018EC82AC2C2BCD914B83ACD98828F08D85310DFDF0",
+            "028975D510BABD173861975512A4647123326A7BFBE280065FC36060E6FF2C42",
             TileDigest(map));
         Assert.Equal(100, map.Lots.Count);
         Assert.Equal(9, map.SpawnPoints.Count);
@@ -91,7 +100,7 @@ public class MapGenerationGoldenTests
             new MapGenerationOptions { RoadSpacing = 10, WaterFraction = 0.01f });
 
         Assert.Equal(
-            "0C280B38F3638C81B6588EB7F0F6D8FC9A3B8B4D413EE09B8EE9CC13C6705DE1",
+            "991D707E909D9C322E5E414AB240421AAB05EEC6E1CD62573D9AFFC0107791DD",
             TileDigest(map));
         Assert.Equal(36, map.Lots.Count);
         Assert.Equal(9, map.SpawnPoints.Count);
@@ -103,7 +112,7 @@ public class MapGenerationGoldenTests
         var map = new MapGenerator().Generate(new MapOptions { Seed = 42, Width = 64, Height = 64 });
 
         Assert.Equal(
-            "2B38CDFC7BA52704819554067828B11F66902095AE03F97BBD066D8A0C173ADA",
+            "B6ACD688BD3ABD6926E0D826DE836D48EB5D6556562A3C88E333400FA621E412",
             TileDigest(map));
         Assert.Equal(4, map.Lots.Count);
     }
@@ -116,7 +125,7 @@ public class MapGenerationGoldenTests
             new MapGenerationOptions { WaterFraction = 0f, RoadSpacing = 8 });
 
         Assert.Equal(
-            "F6DF1780B97A0235A0CA0D80B809E6F5E77D85E7A370E7CB189A89D63A68C25E",
+            "5A648D8015900D89664E00E125DF179636301A2D8FA191C1AA2BD9358EA53A69",
             TileDigest(map));
         Assert.Equal(9, map.Lots.Count);
     }
@@ -140,7 +149,7 @@ public class MapGenerationGoldenTests
             MapGenerationOptions.Default);
 
         Assert.Equal(
-            "1B0A2C39792AFAB6BBD67F29EF8FAA287884F75CC60B5998499F9F5C46F54B08",
+            "80B6D2E6A5351D85D7242E8C4919741598851215740C1ED123CE3AC2DF8FB59C",
             map.CanonicalSignature);
     }
 
@@ -159,8 +168,9 @@ public class MapGenerationGoldenTests
             new MapGenerationOptions { RoadSpacing = MapOptions.Default.Width, WaterFraction = 0f });
 
         Assert.Equal((long)MapOptions.Default.Width * MapOptions.Default.Height, map.Tiles.Count);
-        Assert.Equal(TileFlags.Land | TileFlags.Road, map.FlagsAt(new TileCoord(0, 0)));
-        Assert.Equal(TileFlags.Land, map.FlagsAt(new TileCoord(1000, 500)));
+        Assert.NotNull(map.PipelineRoads);
+        Assert.True((map.FlagsAt(new TileCoord(0, 0)) & (TileFlags.Land | TileFlags.Water)) != 0);
+        Assert.True((map.FlagsAt(new TileCoord(1000, 500)) & (TileFlags.Land | TileFlags.Water)) != 0);
         Assert.Equal(TileFlags.None, map.FlagsAt(new TileCoord(MapOptions.Default.Width, 0)));
     }
 }

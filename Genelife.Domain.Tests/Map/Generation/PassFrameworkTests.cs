@@ -46,19 +46,46 @@ public class PassFrameworkTests
     }
 
     [Fact]
-    public void Pipeline_output_matches_the_live_generator_tile_for_tile()
+    public void Production_pipeline_matches_the_live_generator_tile_for_tile()
     {
-        var map = new MapGenerator().Generate(new MapOptions { Width = 256, Height = 256 }, MapGenerationOptions.Default);
-        var render = DeterminismHarness.Render(Context256(), PinnedPipeline, 32, ChunkOrder.RowMajor);
+        var options = new MapOptions { Width = 256, Height = 256 };
+        var map = new MapGenerator().Generate(options, MapGenerationOptions.Default);
+        var context = PassContext.ForProductWorld(
+            options, MapGenerationOptions.Default, MapGenerator.ResolveTerrainOptions(options));
+        var pipeline = MapGenerator.CreatePipeline();
+        var surface = new WorldSurface(map.Options.Bounds);
+
+        // The production pipeline's terminal layer is the raster pass; the generator's
+        // tile contract is the raster layer plus the road bit. Compose them exactly as
+        // MapGenerator does, so this test checks the same projection the game reads.
+        foreach (var (chunkX, chunkY) in DeterminismHarness.ChunkOrigins(
+            map.Options.Bounds, 32, ChunkOrder.RowMajor))
+        {
+            var bounds = DeterminismHarness.ChunkBounds(map.Options.Bounds, 32, chunkX, chunkY);
+            var layers = pipeline.Execute(context, bounds);
+            var raster = layers.Read(LayerIds.RasterTiles);
+            var road = layers.Read(LayerIds.Road);
+
+            for (var y = bounds.MinY; y <= bounds.MaxY; y++)
+            {
+                for (var x = bounds.MinX; x <= bounds.MaxX; x++)
+                {
+                    var value = (byte)raster[x, y];
+                    if (road[x, y] != 0)
+                        value |= (byte)TileFlags.Road;
+                    surface[x, y] = value;
+                }
+            }
+        }
 
         // Both directions of the claim: the digest, and the first differing tile
         // if one ever drifts (a digest alone cannot tell a reader where).
-        Assert.Equal(LazyDigest(map), render.Surface.Sha256Hex());
+        Assert.Equal(LazyDigest(map), surface.Sha256Hex());
 
-        var bounds = map.Options.Bounds;
-        for (var y = bounds.MinY; y <= bounds.MaxY; y++)
-        for (var x = bounds.MinX; x <= bounds.MaxX; x++)
-            Assert.Equal((byte)map.FlagsAt(new TileCoord(x, y)), render.Surface[x, y]);
+        var mapBounds = map.Options.Bounds;
+        for (var y = mapBounds.MinY; y <= mapBounds.MaxY; y++)
+        for (var x = mapBounds.MinX; x <= mapBounds.MaxX; x++)
+            Assert.Equal((byte)map.FlagsAt(new TileCoord(x, y)), surface[x, y]);
     }
 
     [Theory]

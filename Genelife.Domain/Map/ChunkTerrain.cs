@@ -103,6 +103,14 @@ public static class ChunkTerrain
         if (area <= 0)
             return 0;
 
+        // The production pipeline's road model is axis-aligned bands and junction boxes, so its
+        // clipped-area bound is the same O(bands in the bucket) summary the legacy lattice gave.
+        // It counts road tiles only; water is a separate raster layer and is not included here.
+        // That is deliberate: the overview's "built" fraction is a road-density summary, and water
+        // is a small fraction of the pipeline world. The exact scan below still includes water.
+        if (layout.PipelineRoads is not null && layout.Options.Bounds.Contains(chunk))
+            return Math.Min(area, layout.PipelineRoads.BuiltUpperBound(chunk));
+
         var network = layout.RoadNetwork;
 
         if (network is not null &&

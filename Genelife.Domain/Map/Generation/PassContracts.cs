@@ -300,6 +300,46 @@ public sealed class PassContext
     }
 
     /// <summary>
+    /// Builds the context for the production generator: the zoned world, the road network and the
+    /// rasteriser plan together, so one <see cref="PassPipeline"/> can run all five world-generation
+    /// passes (terrain, settlement siting, land use, roads, raster).
+    ///
+    /// <para>
+    /// This is the only production call site for the pipeline. The legacy <see cref="Network"/> is
+    /// deliberately left null: the pipeline's road output is <see cref="Roads"/>, and the two are
+    /// different models with different geometry.
+    /// </para>
+    /// </summary>
+    public static PassContext ForProductWorld(
+        MapOptions options,
+        MapGenerationOptions? generationOptions = null,
+        TerrainOptions? terrainOptions = null,
+        SettlementOptions? settlementOptions = null,
+        ZoneOptions? zoneOptions = null,
+        RoadOptions? roadOptions = null,
+        RasteriserOptions? rasteriserOptions = null)
+    {
+        var zoned = ForZonedWorld(options, generationOptions, terrainOptions, settlementOptions, zoneOptions);
+        var roads = RoadNetworkBuilder.Build(zoned.LandUse!, zoned.Seed, roadOptions);
+        var raster = RasteriserPlan.Build(zoned.Terrain!, rasteriserOptions);
+
+        return new PassContext
+        {
+            Options = zoned.Options,
+            Generation = zoned.Generation,
+            Bounds = zoned.Bounds,
+            Seed = zoned.Seed,
+            Water = zoned.Water,
+            Network = null,
+            Terrain = zoned.Terrain,
+            Settlements = zoned.Settlements,
+            LandUse = zoned.LandUse,
+            Roads = roads,
+            Raster = raster
+        };
+    }
+
+    /// <summary>
     /// Builds the context for a <b>raster</b> world: the zoned world plus the
     /// rasteriser plan (river geometry after the first smoothing stage). The
     /// rasteriser pass (P9) reads this plan and stamps the smoothed banks into

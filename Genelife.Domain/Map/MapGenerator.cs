@@ -2,6 +2,11 @@
 using System.Security.Cryptography;
 using System.Text;
 using Genelife.Map.Generation;
+using Genelife.Map.Generation.Raster;
+using Genelife.Map.Generation.Roads;
+using Genelife.Map.Generation.Settlement;
+using Genelife.Map.Generation.Terrain;
+using Genelife.Map.Generation.Zoning;
 
 namespace Genelife.Map;
 
@@ -40,13 +45,18 @@ public sealed class MapGenerator
     /// (roads are no longer a single uniform lattice), so the golden tile digests
     /// are re-pinned in the same change and the spec string carries the new
     /// region/arterial/lane options.<br/>
-    /// <b>Still 6</b> after the world-generation pass framework landed: the
-    /// classifier moved behind <see cref="IChunkPass"/> as <see cref="TerrainClassifyPass"/>
-    /// without changing its output, so the version — and the signature — must
-    /// not move. The pipeline's byte-identity is pinned by
-    /// <c>PassFrameworkTests</c>, not by a version bump.
+    /// <b>6</b> — the tiered road network (§6.2-6.4), still byte-identical to the
+    /// pre-pipeline map.<br/>
+    /// <b>7</b> — production runs the world-generation pass pipeline
+    /// (<see cref="TerrainSamplePass"/> → <see cref="SettlementSitingPass"/> →
+    /// <see cref="LandUsePass"/> → <see cref="RoadPass"/> → <see cref="RasteriserPass"/>)
+    /// instead of the single pinned classifier. This is the first deliberate,
+    /// non-byte-identical world change in the chain: the terrain, the argmax land
+    /// use and the road network all move, so the golden digests are re-pinned in
+    /// the same change. The lot layer is still produced by the historical
+    /// <see cref="BuildLots"/> because the pipeline's P6 lot layer is unimplemented.
     /// </summary>
-    public const int GeneratorVersion = 6;
+    public const int GeneratorVersion = 7;
 
     public GeneratedMap Generate(MapOptions options, MapGenerationOptions? generationOptions = null)
     {
@@ -55,16 +65,22 @@ public sealed class MapGenerator
 
         var bounds = options.Bounds;
 
-        // The world's immutable inputs, built exactly one way (water, then the road
-        // network over the water predicate). The classifier below is the pinned P8
-        // pass of the world-generation pipeline; it is the same historical
-        // classifier and produces byte-identical output.
-        var context = PassContext.ForMap(options, generationOptions);
-        var classifier = new TerrainClassifyPass();
+        // The production cut-over: the world's immutable inputs are built once
+        // (terrain, settlements, argmax land use, roads, raster plan) and the five
+        // world-generation passes run over them. Tiles are rendered a chunk at a
+        // time, so a chunk-on-demand read executes the pipeline once per chunk.
+        var terrainOptions = ResolveTerrainOptions(options);
+        var context = PassContext.ForProductWorld(options, generationOptions, terrainOptions);
+        var pipeline = CreatePipeline();
+        var tiles = TileGrid.FromChunkRenderer(bounds, 64, chunk => RenderChunk(pipeline, context, chunk));
 
-        var tiles = TileGrid.Lazy(bounds, tile => classifier.Classify(context, tile));
+        // The lot layer has no pipeline equivalent: P6 (lots and zoning) is not
+        // implemented. Keep the historical lots and zones, and name them rather than
+        // synthesising a stand-in. The ring evidence for this cut-over comes from the
+        // pipeline's land use and road pattern, not from MapLot.Zone.
         var lots = BuildLots(bounds, generationOptions);
         AssignZones(lots, bounds, options.Seed, generationOptions);
+
         var spawns = BuildSpawnPoints(tiles, bounds);
         var signature = ComputeSignature(options, generationOptions);
 
@@ -75,9 +91,72 @@ public sealed class MapGenerator
             Lots = lots,
             SpawnPoints = spawns,
             CanonicalSignature = signature,
-            RoadNetwork = context.Network,
+            // The pipeline's road output is RoadNetworkModel; the legacy lattice is
+            // not produced by this path. Consumers that need the old lattice must keep
+            // using a legacy context.
+            RoadNetwork = null,
+            PipelineRoads = context.Roads,
             RoadSpacing = Math.Max(4, generationOptions.RoadSpacing)
         };
+    }
+
+    /// <summary>
+    /// The production pass pipeline: terrain sample, settlement siting, argmax land use,
+    /// roads and the rasteriser. This is the only production construction site; the
+    /// identical lists in the tests are test fixtures.
+    /// </summary>
+    public static PassPipeline CreatePipeline() => new(new IChunkPass[]
+    {
+        new TerrainSamplePass(),
+        new SettlementSitingPass(),
+        new LandUsePass(),
+        new RoadPass(),
+        new RasteriserPass()
+    });
+
+    /// <summary>
+    /// The canvas-relative relief rule. The terrain amplitudes are a property of the 16 km
+    /// product canvas (study §10); a smaller canvas gets proportionally smaller relief so the
+    /// slope stays in the same physical range. At the product extent the scale is exactly 1 and
+    /// this returns <see cref="TerrainOptions.Default"/> unchanged, so the shipped world does not
+    /// move. Below the product extent the scale is <c>min(1, extent / 16 km)</c>.
+    /// </summary>
+    public static TerrainOptions ResolveTerrainOptions(MapOptions options)
+    {
+        var extent = Math.Min(options.Width, options.Height);
+        var scale = Math.Min(1.0, extent / (double)MapOptions.Default.Width);
+        if (scale >= 1.0)
+            return TerrainOptions.Default;
+
+        var min = (int)Math.Round(TerrainOptions.Default.ReliefMinMetres * scale);
+        var max = (int)Math.Round(TerrainOptions.Default.ReliefMaxMetres * scale);
+        return TerrainOptions.Default with
+        {
+            ReliefMinMetres = Math.Max(1, min),
+            ReliefMaxMetres = Math.Max(2, max)
+        };
+    }
+
+    private static TileFlags[] RenderChunk(PassPipeline pipeline, PassContext context, MapBounds chunk)
+    {
+        var layers = pipeline.Execute(context, chunk);
+        var raster = layers.Read(LayerIds.RasterTiles);
+        var roads = layers.Read(LayerIds.Road);
+        var flags = new TileFlags[chunk.Area];
+
+        var index = 0;
+        for (var y = chunk.MinY; y <= chunk.MaxY; y++)
+        {
+            for (var x = chunk.MinX; x <= chunk.MaxX; x++)
+            {
+                var value = (TileFlags)raster[x, y];
+                if (roads[x, y] != 0)
+                    value |= TileFlags.Road;
+                flags[index++] = value;
+            }
+        }
+
+        return flags;
     }
 
     private static List<MapLot> BuildLots(MapBounds bounds, MapGenerationOptions options)

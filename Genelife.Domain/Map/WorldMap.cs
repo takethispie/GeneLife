@@ -398,8 +398,7 @@ public sealed class WorldMap
             if (lot.IsReserved || !lot.CanFit(footprint))
                 continue;
 
-            var anchor = new TileCoord(lot.Bounds.MinX, lot.Bounds.MinY);
-            if (CanPlace(kind, footprint, anchor, string.Empty, out _, out _, lot) == PlacementError.None)
+            if (TryLotAnchors(lot, kind, footprint, string.Empty, out _, out _, out _))
                 return lot;
         }
 
@@ -420,12 +419,12 @@ public sealed class WorldMap
             if (candidate.IsReserved || !candidate.CanFit(footprint))
                 continue;
 
-            var candidateAnchor = new TileCoord(candidate.Bounds.MinX, candidate.Bounds.MinY);
-            var error = CanPlace(kind, footprint, candidateAnchor, district, out lot, out message, candidate);
-            if (error == PlacementError.None)
+            if (TryLotAnchors(candidate, kind, footprint, district, out var candidateAnchor, out var placedLot, out var candidateMessage))
             {
                 anchor = candidateAnchor;
-                return error;
+                lot = placedLot;
+                message = candidateMessage;
+                return PlacementError.None;
             }
         }
 
@@ -433,6 +432,53 @@ public sealed class WorldMap
         lot = null;
         message = $"No available lot can fit {footprint} for {kind}.";
         return PlacementError.NoAvailableLot;
+    }
+
+    /// <summary>
+    /// Tries the four corners of a lot for a footprint. The pipeline's road network is not a
+    /// uniform lattice, so a lot may have road access on only one edge; a single top-left
+    /// anchor would reject a lot whose road is on its bottom or right edge. The four corners
+    /// keep the same lot/zone contract while letting the footprint meet the road.
+    /// </summary>
+    private bool TryLotAnchors(
+        MapLot lot,
+        BuildingKind kind,
+        Footprint footprint,
+        string district,
+        out TileCoord anchor,
+        out MapLot? placedLot,
+        out string? message)
+    {
+        var left = lot.Bounds.MinX;
+        var top = lot.Bounds.MinY;
+        var right = lot.Bounds.MaxX - footprint.Width + 1;
+        var bottom = lot.Bounds.MaxY - footprint.Height + 1;
+
+        var candidates = new[]
+        {
+            new TileCoord(left, top),
+            new TileCoord(right, top),
+            new TileCoord(left, bottom),
+            new TileCoord(right, bottom)
+        };
+
+        for (var i = 0; i < candidates.Length; i++)
+        {
+            var candidate = candidates[i];
+            if (i > 0 && candidate == candidates[0])
+                continue;
+            var error = CanPlace(kind, footprint, candidate, district, out placedLot, out message, lot);
+            if (error == PlacementError.None)
+            {
+                anchor = candidate;
+                return true;
+            }
+        }
+
+        anchor = default;
+        placedLot = null;
+        message = null;
+        return false;
     }
 
     public List<PlacementIssue> Reconcile(World world)
