@@ -414,6 +414,21 @@ def assoc(db: Path, world: World) -> tuple[dict, dict]:
     return {c["task_id"]: c["pr_url"] for c in L.candidates(open_prs)}, open_prs
 
 
+def assoc_unstamped(db: Path, world: World) -> tuple[dict, dict]:
+    """candidates() with NO workspace_path stamping.
+
+    `_stamp_repo` gives every card a repo-bearing path, which is right for most controls but hides
+    the scratch-workspace defect (a card whose path names no repo). A control about THAT shape must
+    keep the card's own path, so it uses this instead of `assoc`/`tick`.
+    """
+    L.BOARD_DB = db
+    L.STATE_FILE = db.parent / "state.json"
+    L.run = make_run(world)
+    L.gh_bin = lambda: sys.executable
+    open_prs = L.open_develop_prs(sys.executable)
+    return {c["task_id"]: c["pr_url"] for c in L.candidates(open_prs)}, open_prs
+
+
 def t10_discussed_pr_is_not_adopted() -> None:
     print("10. a card that merely DISCUSSES another card's PR does NOT adopt it")
     with tempfile.TemporaryDirectory() as d:
@@ -578,6 +593,56 @@ def t17_review_gate_requires_approval() -> None:
         check(st3.get(url) == "merged", "recorded as merged")
 
 
+def t18_stale_branch_does_not_veto_title() -> None:
+    print("18. a stale/synthesised branch_name does NOT veto a PR whose TITLE names the card (Desktop #88)")
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        world = World()
+        url = world.add(DESKTOP, 88, headRefName="fix/godot-dev/capture-map-road-pass",
+                        title="fix(client): no road linework over 31% (t_64c290e0)")
+        # The dispatcher's shape: a scratch board path (names no repo) + a branch stamped from the
+        # TRUNCATED card title, which the worker never pushed.
+        scratch = "/x/AppData/Local/hermes/kanban/boards/genelife/workspaces/t_64c290e0"
+        db = make_db(tmp, [{"id": "t_64c290e0", "status": "review",
+                            "branch_name": "chore/godot-dev/no-road-linework-even-over-the-31",
+                            "workspace_path": scratch}])
+        mapping, open_prs = assoc_unstamped(db, world)
+        check(mapping.get("t_64c290e0") == url,
+              f"the PR title claims the card despite the stale branch (mapping={mapping})")
+        check(any(c[0] == "t_64c290e0" for c in getattr(L, "STALE_BRANCH_CLAIMS", [])),
+              "the stale branch column is reported, not silently ignored")
+        entries = L.open_prs_without_a_card(open_prs, set(mapping.values()), L.card_branches_all())
+        check(not any(url in e for e in entries), "the Desktop PR is NOT reported card-free")
+        # the full tick still lands it (a title claim is as landable as a branch claim)
+        out, state = tick(db, world)
+        check(world.merged == [url], f"and it lands (merged={world.merged})")
+
+
+def t19_repo_of_card_does_not_guess() -> None:
+    print("19. repo_of_card() does NOT default a scratch card to the simulation repo")
+    scratch = "C:/Users/x/AppData/Local/hermes/kanban/boards/genelife/workspaces/t_19a305ae"
+    check(L.repo_of_card(scratch, "chore/tech-leader/some-slug", "") is None,
+          "a board path + a synthesised branch name no repo (was: the sim repo)")
+    check(L.repo_of_card(scratch, "fix/x/y", "repo: takethispie/GeneLife.Desktop") == DESKTOP,
+          "an explicit 'repo:' hint still wins")
+    check(L.repo_of_card("/g/dev/GeneLife.Desktop/.worktrees/t_x", "", "") == DESKTOP,
+          "a Desktop worktree path resolves to the client repo")
+    check(L.repo_of_card("/g/dev/GeneLife/.worktrees/t_x", "", "") == SIM,
+          "a sim worktree path still resolves to the simulation repo")
+
+
+def t20_dry_run_names_unclaimed_pr() -> None:
+    print("20. --dry-run NAMES an unclaimed open develop PR instead of printing nothing")
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        world = World()
+        url = world.add(DESKTOP, 91, headRefName="fix/godot-dev/po-direct", title="PO-direct, no card")
+        db = make_db(tmp, [{"id": "t_none", "status": "done"}])
+        out, state = tick(db, world, dry=True)
+        check("match NO card" in out and url in out, f"--dry-run names it (out={out.strip()[:70]!r})")
+        check(world.merged == [], "and merges nothing")
+
+
 def main() -> int:
     for test in (t1_reported_then_completed, t2_no_repeat_notice, t3_never_merge_non_done,
                  t4_bare_number_repo, t5_pr_body_link, t6_branch_link, t7_dry_run,
@@ -585,7 +650,9 @@ def main() -> int:
                  t10_discussed_pr_is_not_adopted, t11_branch_name_field_match,
                  t12_prose_branch_mismatch, t13_unclaimed_report_fires,
                  t14_stale_done_card_pr_open, t15_named_branch_cannot_steal_owned_pr,
-                 t16_inflight_card_is_not_card_free, t17_review_gate_requires_approval):
+                 t16_inflight_card_is_not_card_free, t17_review_gate_requires_approval,
+                 t18_stale_branch_does_not_veto_title, t19_repo_of_card_does_not_guess,
+                 t20_dry_run_names_unclaimed_pr):
         test()
     print()
     if failures:

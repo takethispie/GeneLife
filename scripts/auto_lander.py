@@ -119,6 +119,14 @@ MISMATCHES: list[tuple[str, str, str, str, str]] = []
 # resolved by picking whichever side suits the lander.
 CONFLICTS: list[tuple[str, str, str, list[str]]] = []
 
+# (task_id, card title, pr_url, pr_head_branch, card_branch) for every card CLAIMED through its PR
+# title even though its `branch_name` names no open PR head. That is the dispatcher's synthesised
+# `<type>/<agent>/<truncated-slug>` stamp: the worker pushed its own branch (card_pr.py) and the
+# column was never rewritten, so the branch says nothing about ownership while the title says
+# everything. The claim is kept (the title is a stated claim) but the disagreement is REPORTED, so a
+# stale column is visible instead of silently vetoing a green, approved PR (Desktop #88).
+STALE_BRANCH_CLAIMS: list[tuple[str, str, str, str, str]] = []
+
 
 def repo_of(pr_url: str) -> str | None:
     """'owner/repo' from a PR URL, or None if it does not parse."""
@@ -127,15 +135,21 @@ def repo_of(pr_url: str) -> str | None:
 
 
 def repo_of_card(workspace_path: str | None, branch_name: str | None = None,
-                 body: str | None = None) -> str:
-    """The repo a CARD's pull request belongs to.
+                 body: str | None = None) -> str | None:
+    """The repo a CARD's pull request belongs to, or None when the card gives no evidence.
 
     A bare "PR #16" is ambiguous across repos: a number is unique only WITHIN a repo, and both the
     simulation and the private client number their PRs from 1. Resolving the number against a fixed
     repo therefore mis-targets every card on the other one - the sim's PR 16 is 'Remove Ionic',
     merged in 2023, so a Desktop card reporting "PR #16" would be checked against the wrong repo and
     silently never land. Order of resolution: an explicit 'repo: owner/name' hint in the card body,
-    then the card's workspace path or branch name, then the simulation repo as the default.
+    then the card's workspace path or branch name.
+
+    There is NO default. Returning the simulation repo as a guess is how a Desktop card dispatched
+    into a scratch workspace (`...\\kanban\\boards\\genelife\\workspaces\\t_<id>`, which names no repo)
+    was read as a SIM card: the lander's same-repo guard then refused its real Desktop PR and the PR
+    read as card-free forever (Desktop #88, 2 Dec 2026). None means "unknown", and the guards treat
+    unknown as "do not veto" - a stated claim (PR title / body / branch) decides.
     """
     m = re.search(r"\brepo\s*:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", str(body or ""))
     if m and m.group(1) in REQUIRED_CHECKS:
@@ -146,10 +160,10 @@ def repo_of_card(workspace_path: str | None, branch_name: str | None = None,
         short = repo.split("/", 1)[1]
         if short and short in hay:
             return repo
-    return "takethispie/GeneLife"
+    return None
 
 
-def repo_for_task(task_id: str, comment_text: str = "") -> str:
+def repo_for_task(task_id: str, comment_text: str = "") -> str | None:
     """repo_of_card() for a task id, reading the card's own row AND its comments.
 
     Deliberately separate from the candidates() SQL so the number->URL step needs no extra columns
@@ -478,6 +492,7 @@ def candidates(open_prs: dict[str, list[dict]] | None = None) -> list[dict]:
     latest: dict[str, dict] = {}
     MISMATCHES.clear()
     CONFLICTS.clear()
+    STALE_BRANCH_CLAIMS.clear()
 
     # --- 1. receipt source ----------------------------------------------------------------
     con = sqlite3.connect(f"file:{BOARD_DB}?mode=ro", uri=True)
@@ -561,20 +576,34 @@ def candidates(open_prs: dict[str, list[dict]] | None = None) -> list[dict]:
         for row in prs:
             url = row.get("url") or f"https://github.com/{repo}/pull/{row.get('number')}"
             body = str(row.get("body") or "")
+            head_ref = str(row.get("headRefName") or "")
             title_ids = set(CARD_ID_RE.findall(str(row.get("title") or "")))
+            # A PR belongs to AT MOST ONE card. 2a already settled the structured matches; a defence
+            # below may not hand the same PR to a second card on weaker evidence.
+            owner = next((t for t, c in latest.items() if c["pr_url"] == url), None)
             for tid, info in pending:
                 if tid in latest:
                     continue
-                card_branch = str(info.get("branch") or "").strip()
-                if card_branch:  # a card that states its branch is decided by 2a alone
+                if owner is not None and owner != tid:
                     continue
+                card_branch = str(info.get("branch") or "").strip()
                 named = bool(re.search(rf"(?<![0-9A-Za-z]){re.escape(tid)}(?![0-9A-Za-z])", body))
                 _pr_repo = repo_of(url)
                 if _pr_repo and str(info.get("repo") or "") and info["repo"] != _pr_repo:
                     continue
                 if tid in title_ids:
+                    # The PR title NAMES this card: a stated claim, and it must not be vetoed by a
+                    # branch_name that matches no open PR head. That column is stamped from the
+                    # (truncated) card title when a scratch card is dispatched, so a worker that
+                    # pushes its own branch leaves it stale - it is EVIDENCE, not a veto (Desktop
+                    # #88 / t_64c290e0 sat green and approved forever because of `if card_branch:
+                    # continue`). The disagreement is reported so the stale column is visible.
+                    if card_branch and head_ref != card_branch:
+                        STALE_BRANCH_CLAIMS.append(
+                            (tid, (info["title"] or "")[:70], url, head_ref, card_branch))
                     _claim(tid, info, url, "pr-title")
-                elif named and not title_ids:
+                elif not card_branch and named and not title_ids:
+                    # A body mention is a REFERENCE unless the card has no branch claim of its own.
                     _claim(tid, info, url, "pr-body")
 
     # Every PR a STATED link (receipt, branch column, title, body) already owns - a passing prose
@@ -630,6 +659,11 @@ def candidates(open_prs: dict[str, list[dict]] | None = None) -> list[dict]:
                 continue
             num = nums[-1]  # the LAST mention: a card's final report beats an early aside
             repo = _resolve_number(num, info["repo"], idx)
+            if not repo:
+                # No repo evidence on the card AND no open/known PR with that number: building a URL
+                # against a guessed repo is exactly the mis-targeting this function exists to stop,
+                # so there is nothing safe to resolve. Silent, because a wrong repo would be worse.
+                continue
             url = f"https://github.com/{repo}/pull/{num}"
         if (repo_of(url), str(url).rsplit("/", 1)[-1]) in explicit_owned:
             continue  # a stated link owns it; a passing mention does not get to adopt it
@@ -1051,6 +1085,18 @@ def main() -> int:
         skey = f"mismatch:{tid}:{url}"
         note = (f"card names {url}, whose head branch is '{head_ref}', not this card's branch "
                 f"'{card_branch}' - prose mention IGNORED (not adopted as this card's deliverable)")
+        if state.get(skey) != note:
+            state[skey] = note
+            problems.append(f"  {tid} {title}\n    {note}")
+
+    # ---- the card's branch_name is stale, but its PR TITLE names it: CLAIMED, and said so -------
+    # Not a veto (the claim stands, the PR can land) but not silence either: a synthesised
+    # `<type>/<agent>/<slug>` stamp from dispatch is how a green, approved PR went unlanded.
+    for tid, title, url, head_ref, card_branch in STALE_BRANCH_CLAIMS:
+        skey = f"branch-mismatch:{tid}:{url}"
+        note = (f"branch_name '{card_branch}' matches no open PR head, but {url} names this card in "
+                f"its TITLE (head '{head_ref}') - CLAIMED via the title; the branch column is stale "
+                f"and should be re-stamped")
         if state.get(skey) != note:
             state[skey] = note
             problems.append(f"  {tid} {title}\n    {note}")
