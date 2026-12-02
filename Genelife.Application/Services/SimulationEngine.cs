@@ -95,6 +95,21 @@ public class SimulationEngine : IDisposable
     private bool isRunning;
     private long tick;
     private WorldSnapshot? _latest;
+    // The agents' draw read published with each snapshot (see PublishSnapshot and
+    // BuildGenosPositions). An immutable copy so a request never takes the world lock:
+    // a read queued behind the tick's exclusive hold was the 27 s endpoint (t_7a31c312).
+    private PublishedPositions? publishedPositions;
+    // The /api/data read model, refreshed off the tick thread on the snapshot consumer
+    // (see GetWorldData). Null until the first publish or on a directly-driven engine.
+    private WorldDataStatus? cachedWorldData;
+    private int worldDataPublishCounter;
+    // How many ticks one cached /api/data copy stays current. 10 ticks = 0.5 s at 20 Hz:
+    // the payload carries its own tick and capturedAt, and the endpoint is an admin read,
+    // not the client's draw path.
+    private const int WorldDataPublishIntervalTicks = 10;
+    // Two seconds: a cached /api/data older than this is rebuilt on the request path (a read
+    // lock) rather than served, so a stalled consumer cannot freeze the payload.
+    private const int WorldDataMaxStaleTicks = 40;
     // Appearance is a pure function of traits, age band and version. Snapshot
     // construction is the only writer, and it runs under the world lock (tick)
     // or the snapshot consumer's read lock, so no extra synchronisation is
@@ -404,6 +419,9 @@ private readonly NetworkIdRegistry networkIds = new();
             lastIntentSequence.Clear();
             metrics = new Metrics();
             appearanceCache.Clear();
+            Volatile.Write(ref publishedPositions, null);
+            Volatile.Write(ref cachedWorldData, null);
+            worldDataPublishCounter = 0;
             employmentIndex = new EmploymentIndex();
             clock = new SimulationClock(ClockOptions);
             economy = new EconomyContext(
@@ -680,6 +698,8 @@ private readonly NetworkIdRegistry networkIds = new();
             actionLedgers.Clear();
             networkIds.Clear();
             _latest = null;
+            Volatile.Write(ref publishedPositions, null);
+            Volatile.Write(ref cachedWorldData, null);
             appearanceCache.Clear();
             isRunning = false;
         }
@@ -822,6 +842,18 @@ private readonly NetworkIdRegistry networkIds = new();
         Interlocked.Exchange(ref _latest, next);
         history.Record(next);
 
+        // Publish the draw read with the same tick the rest of the snapshot was read at.
+        // A failure here must not break the snapshot: clear the published copy so the
+        // endpoint falls back to the locked scan and fails loudly there (t_9ee2f1ba).
+        try
+        {
+            Volatile.Write(ref publishedPositions, CollectPositions(currentWorld, next.Tick));
+        }
+        catch (InvalidOperationException)
+        {
+            Volatile.Write(ref publishedPositions, null);
+        }
+
         metrics.RecordSystem("SnapshotBuild", LastSnapshotBuildTimeMs, 0);
     }
 
@@ -894,6 +926,15 @@ private readonly NetworkIdRegistry networkIds = new();
                         continue;
 
                     PublishSnapshot(world);
+
+                    // Refresh the /api/data read model here — off the tick thread, under the
+                    // read lock we already hold — so a request serves the copy instead of
+                    // scanning the world behind the tick's exclusive lock (t_7a31c312).
+                    if (++worldDataPublishCounter >= WorldDataPublishIntervalTicks)
+                    {
+                        worldDataPublishCounter = 0;
+                        Volatile.Write(ref cachedWorldData, BuildWorldData());
+                    }
                 }
             }
             catch (Exception)
@@ -3188,42 +3229,50 @@ private readonly NetworkIdRegistry networkIds = new();
     public MapStatus BuildMapStatus()
     {
         using (WriteLock())
+            return BuildMapStatusLocked();
+    }
+
+    /// <summary>
+    /// The <see cref="BuildMapStatus"/> body, for callers that already hold the world — the
+    /// read-locked /api/data build cannot take the write lock inside a read lock
+    /// (<see cref="ReaderWriterLockSlim"/> forbids that upgrade), and the status is a pure read.
+    /// </summary>
+    private MapStatus BuildMapStatusLocked()
+    {
+        if (mapContext is null)
+            return new MapStatus();
+
+        var map = mapContext.Map;
+        var options = map.Options;
+        var result = new MapStatus
         {
-            if (mapContext is null)
-                return new MapStatus();
+            HasMap = true,
+            MapId = options.MapId,
+            Version = map.Version,
+            LayoutVersion = options.Version,
+            Seed = options.Seed,
+            Width = options.Width,
+            Height = options.Height,
+            TileSize = options.TileSize,
+            MinX = options.Bounds.MinX,
+            MinY = options.Bounds.MinY,
+            MaxX = options.Bounds.MaxX,
+            MaxY = options.Bounds.MaxY,
+            Buildings = map.Placements.Count,
+            OccupiedTiles = map.OccupiedTileCount,
+            ReservedTiles = map.ReservedTileCount,
+            UnplacedBuildings = CountUnplacedBuildings()
+        };
 
-            var map = mapContext.Map;
-            var options = map.Options;
-            var result = new MapStatus
-            {
-                HasMap = true,
-                MapId = options.MapId,
-                Version = map.Version,
-                LayoutVersion = options.Version,
-                Seed = options.Seed,
-                Width = options.Width,
-                Height = options.Height,
-                TileSize = options.TileSize,
-                MinX = options.Bounds.MinX,
-                MinY = options.Bounds.MinY,
-                MaxX = options.Bounds.MaxX,
-                MaxY = options.Bounds.MaxY,
-                Buildings = map.Placements.Count,
-                OccupiedTiles = map.OccupiedTileCount,
-                ReservedTiles = map.ReservedTileCount,
-                UnplacedBuildings = CountUnplacedBuildings()
-            };
-
-            if (world is null)
-                return result;
-
-            foreach (var pair in map.Placements.OrderBy(pair => pair.Key.Value))
-                result.BuildingList.Add(BuildMapBuilding(pair.Key, pair.Value));
-
-            result.HealthIssues = map.Reconcile(world).Count;
-            result.Unplaced = BuildUnplacedBuildings();
+        if (world is null)
             return result;
-        }
+
+        foreach (var pair in map.Placements.OrderBy(pair => pair.Key.Value))
+            result.BuildingList.Add(BuildMapBuilding(pair.Key, pair.Value));
+
+        result.HealthIssues = map.Reconcile(world).Count;
+        result.Unplaced = BuildUnplacedBuildings();
+        return result;
     }
 
     public MapSnapshot BuildMapSnapshot()
@@ -3853,7 +3902,9 @@ private readonly NetworkIdRegistry networkIds = new();
 
     private MapSummaryStatus? BuildMapSummary()
     {
-        var status = BuildMapStatus();
+        // BuildMapStatusLocked, not BuildMapStatus: the caller (BuildWorldData) already holds
+        // the read lock and ReaderWriterLockSlim refuses a read->write upgrade.
+        var status = BuildMapStatusLocked();
         if (mapContext is null)
             return null;
         return new MapSummaryStatus
@@ -3869,6 +3920,32 @@ private readonly NetworkIdRegistry networkIds = new();
 
     public WorldDataStatus GetWorldData()
     {
+        // Production serves the copy the snapshot consumer refreshes off the tick thread, so
+        // this pure read never queues behind the tick's exclusive hold. Its own cost is ~20 ms
+        // of world scans; as a request that took the WRITE lock it came back as >30 s when a
+        // long hold was in the way (t_7a31c312). The payload names its own tick and capturedAt,
+        // so a caller can still tell a current copy from a stale one.
+        if (AsyncSnapshots)
+        {
+            var cached = Volatile.Read(ref cachedWorldData);
+            // A copy that stopped refreshing (the consumer swallows its exceptions) must not
+            // serve for ever: rebuild once it is more than two seconds behind the live tick.
+            if (cached is not null && Volatile.Read(ref tick) - cached.Tick <= WorldDataMaxStaleTicks)
+                return cached;
+        }
+
+        var built = BuildWorldData();
+        if (AsyncSnapshots)
+            Volatile.Write(ref cachedWorldData, built);
+        return built;
+    }
+
+    /// <summary>
+    /// Builds the <c>GET /api/data</c> payload under the READ lock: every query and collection in
+    /// it is a read of live state, and sharing the read lock with other readers is correct.
+    /// </summary>
+    private WorldDataStatus BuildWorldData()
+    {
         WorldSnapshot? snapshot;
         List<GenosStatus>? genosesFallback = null;
         List<CompanyStatus>? companiesFallback = null;
@@ -3881,7 +3958,7 @@ private readonly NetworkIdRegistry networkIds = new();
         long currentTick;
         bool running;
 
-        using (WriteLock())
+        using (ReadLock())
         {
             running = isRunning;
             currentTick = tick;
@@ -4135,9 +4212,9 @@ private readonly NetworkIdRegistry networkIds = new();
             });
         }
 
-        result.Economy = BuildEconomyStatus();
-        result.Housing = BuildHousingStatus();
-        result.Lifecycle = BuildLifecycleSummary();
+        result.Economy = BuildEconomyStatusLocked();
+        result.Housing = BuildHousingStatusLocked();
+        result.Lifecycle = BuildLifecycleSummaryLocked();
         result.RecentLedger = BuildRecentLedger(200);
         result.Schedule = BuildSchedule();
         return result;
@@ -4389,45 +4466,52 @@ private readonly NetworkIdRegistry networkIds = new();
     public EconomyStatus BuildEconomyStatus()
     {
         using (WriteLock())
+            return BuildEconomyStatusLocked();
+    }
+
+    /// <summary>
+    /// The <see cref="BuildEconomyStatus"/> body for a caller that already holds the world: the
+    /// read-locked <c>/api/data</c> build cannot upgrade a read lock to a write lock.
+    /// </summary>
+    private EconomyStatus BuildEconomyStatusLocked()
+    {
+        if (economy is null)
+            return new EconomyStatus();
+
+        var latest = economy.MetricHistory.Count > 0 ? economy.MetricHistory[^1] : null;
+        var previous = economy.MetricHistory.Count > 1 ? economy.MetricHistory[^2] : null;
+        var health = EconomyHealth.Evaluate(latest, previous);
+        var supply = economy.GetMoneySupplyBreakdown();
+
+        return new EconomyStatus
         {
-            if (economy is null)
-                return new EconomyStatus();
-
-            var latest = economy.MetricHistory.Count > 0 ? economy.MetricHistory[^1] : null;
-            var previous = economy.MetricHistory.Count > 1 ? economy.MetricHistory[^2] : null;
-            var health = EconomyHealth.Evaluate(latest, previous);
-            var supply = economy.GetMoneySupplyBreakdown();
-
-            return new EconomyStatus
+            HouseholdCash = supply.HouseholdCash.Units,
+            HouseholdSavings = supply.HouseholdSavings.Units,
+            CompanyCash = supply.CompanyCash.Units,
+            CompanyDebt = economy.Loans.TotalOutstanding().Units,
+            PensionFund = supply.Pension.Units,
+            GovernmentFund = supply.Government.Units,
+            BankFunds = supply.Bank.Units,
+            TotalMoneySupply = supply.Total.Units,
+            Arrears = economy.TotalArrears().Units,
+            WagesPaidThisYear = economy.WagesPaidThisYear.Units,
+            RevenueThisYear = economy.RevenueThisYear.Units,
+            TaxThisYear = economy.TaxThisYear.Units,
+            BasicIncomeThisYear = economy.BasicIncomeThisYear.Units,
+            UnemploymentRate = latest?.UnemploymentRate ?? 0m,
+            VacancyRate = latest?.VacancyRate ?? 0m,
+            WageShare = economy.RevenueThisYear.IsPositive
+                ? economy.WagesPaidThisYear.Cents / (decimal)economy.RevenueThisYear.Cents
+                : 0m,
+            Year = clock.YearOf(tick),
+            Month = clock.MonthOfYear(tick),
+            Health = health.Select(check => new EconomyHealthCheckStatus
             {
-                HouseholdCash = supply.HouseholdCash.Units,
-                HouseholdSavings = supply.HouseholdSavings.Units,
-                CompanyCash = supply.CompanyCash.Units,
-                CompanyDebt = economy.Loans.TotalOutstanding().Units,
-                PensionFund = supply.Pension.Units,
-                GovernmentFund = supply.Government.Units,
-                BankFunds = supply.Bank.Units,
-                TotalMoneySupply = supply.Total.Units,
-                Arrears = economy.TotalArrears().Units,
-                WagesPaidThisYear = economy.WagesPaidThisYear.Units,
-                RevenueThisYear = economy.RevenueThisYear.Units,
-                TaxThisYear = economy.TaxThisYear.Units,
-                BasicIncomeThisYear = economy.BasicIncomeThisYear.Units,
-                UnemploymentRate = latest?.UnemploymentRate ?? 0m,
-                VacancyRate = latest?.VacancyRate ?? 0m,
-                WageShare = economy.RevenueThisYear.IsPositive
-                    ? economy.WagesPaidThisYear.Cents / (decimal)economy.RevenueThisYear.Cents
-                    : 0m,
-                Year = clock.YearOf(tick),
-                Month = clock.MonthOfYear(tick),
-                Health = health.Select(check => new EconomyHealthCheckStatus
-                {
-                    Name = check.Name,
-                    Level = check.Level.ToString(),
-                    Detail = check.Detail
-                }).ToList()
-            };
-        }
+                Name = check.Name,
+                Level = check.Level.ToString(),
+                Detail = check.Detail
+            }).ToList()
+        };
     }
 
     public List<LedgerEntryStatus> BuildRecentLedger(
@@ -4511,109 +4595,116 @@ private readonly NetworkIdRegistry networkIds = new();
     public HousingStatus BuildHousingStatus()
     {
         using (WriteLock())
+            return BuildHousingStatusLocked();
+    }
+
+    /// <summary>
+    /// The <see cref="BuildHousingStatus"/> body for a caller that already holds the world: the
+    /// read-locked <c>/api/data</c> build cannot upgrade a read lock to a write lock.
+    /// </summary>
+    private HousingStatus BuildHousingStatusLocked()
+    {
+        if (economy is null || world is null)
+            return new HousingStatus();
+
+        var currentWorld = world;
+        var registry = economy.Housing;
+        var properties = 0;
+        var units = 0;
+        var occupied = 0;
+        var vacant = 0;
+        var shelterBeds = 0;
+        var shelterOccupied = 0;
+        var overcrowded = 0;
+        var belowCondition = 0;
+
+        currentWorld.Query(in new QueryDescription().WithAll<Property>(), (ref Property _) => properties++);
+        currentWorld.Query(in new QueryDescription().WithAll<HousingUnit>(), (ref HousingUnit unit) =>
         {
-            if (economy is null || world is null)
-                return new HousingStatus();
-
-            var currentWorld = world;
-            var registry = economy.Housing;
-            var properties = 0;
-            var units = 0;
-            var occupied = 0;
-            var vacant = 0;
-            var shelterBeds = 0;
-            var shelterOccupied = 0;
-            var overcrowded = 0;
-            var belowCondition = 0;
-
-            currentWorld.Query(in new QueryDescription().WithAll<Property>(), (ref Property _) => properties++);
-            currentWorld.Query(in new QueryDescription().WithAll<HousingUnit>(), (ref HousingUnit unit) =>
+            units++;
+            if (unit.IsVacant)
+                vacant++;
+            else
+                occupied++;
+            if (unit.Tier == HousingTier.Shelter)
             {
-                units++;
-                if (unit.IsVacant)
-                    vacant++;
-                else
-                    occupied++;
-                if (unit.Tier == HousingTier.Shelter)
-                {
-                    shelterBeds++;
-                    if (!unit.IsVacant)
-                        shelterOccupied++;
-                }
-                if (unit.IsOvercrowded)
-                    overcrowded++;
-                if (unit.Condition < 0.2f)
-                    belowCondition++;
-            });
+                shelterBeds++;
+                if (!unit.IsVacant)
+                    shelterOccupied++;
+            }
+            if (unit.IsOvercrowded)
+                overcrowded++;
+            if (unit.Condition < 0.2f)
+                belowCondition++;
+        });
 
-            var sheltered = 0;
-            var homeless = 0;
-            var rentArrears = Money.Zero;
-            var utilityArrears = Money.Zero;
-            var burdens = new List<decimal>();
-            var finance = new HouseholdFinanceService(currentWorld, economy);
-            currentWorld.Query(in new QueryDescription().WithAll<Household>(), (Entity entity, ref Household household) =>
+        var sheltered = 0;
+        var homeless = 0;
+        var rentArrears = Money.Zero;
+        var utilityArrears = Money.Zero;
+        var burdens = new List<decimal>();
+        var finance = new HouseholdFinanceService(currentWorld, economy);
+        currentWorld.Query(in new QueryDescription().WithAll<Household>(), (Entity entity, ref Household household) =>
+        {
+            if (household.Tenure == Tenure.Sheltered)
+                sheltered++;
+            if (household.Unit == Entity.Null)
+                homeless++;
+            rentArrears += household.RentArrears;
+            utilityArrears += household.UtilityArrears;
+            if (household.Tenure == Tenure.Renter)
             {
-                if (household.Tenure == Tenure.Sheltered)
-                    sheltered++;
-                if (household.Unit == Entity.Null)
-                    homeless++;
-                rentArrears += household.RentArrears;
-                utilityArrears += household.UtilityArrears;
-                if (household.Tenure == Tenure.Renter)
-                {
-                    var income = finance.MonthlyIncome(entity);
-                    if (income.IsPositive)
-                        burdens.Add(household.MonthlyRent.Cents / (decimal)income.Cents);
-                }
-            });
+                var income = finance.MonthlyIncome(entity);
+                if (income.IsPositive)
+                    burdens.Add(household.MonthlyRent.Cents / (decimal)income.Cents);
+            }
+        });
 
-            var activeProjects = 0;
-            var constructionUnits = 0;
-            currentWorld.Query(in new QueryDescription().WithAll<ConstructionProject>(), (ref ConstructionProject project) =>
+        var activeProjects = 0;
+        var constructionUnits = 0;
+        currentWorld.Query(in new QueryDescription().WithAll<ConstructionProject>(), (ref ConstructionProject project) =>
+        {
+            activeProjects++;
+            constructionUnits += project.Units;
+        });
+
+        var latest = registry.MetricHistory.Count > 0 ? registry.MetricHistory[^1] : null;
+        var health = HousingHealth.Evaluate(latest);
+
+        return new HousingStatus
+        {
+            Properties = properties,
+            Units = units,
+            OccupiedUnits = occupied,
+            VacantUnits = vacant,
+            ShelterBeds = shelterBeds,
+            ShelteredHouseholds = sheltered,
+            HomelessHouseholds = homeless,
+            OvercrowdedUnits = overcrowded,
+            UnitsBelowCondition = belowCondition,
+            ActiveProjects = activeProjects,
+            ConstructionUnits = constructionUnits,
+            VacancyRate = units > 0 ? vacant / (decimal)units : 0m,
+            RentIndex = registry.Market.Index,
+            RentRoll = registry.TotalRentRoll().Units,
+            RentCollectedThisMonth = registry.Market.RentCollectedThisMonth.Units,
+            UtilityCollectedThisMonth = registry.Market.UtilityCollectedThisMonth.Units,
+            UpkeepPaidThisMonth = registry.Market.UpkeepPaidThisMonth.Units,
+            RentArrears = rentArrears.Units,
+            UtilityArrears = utilityArrears.Units,
+            MedianRentBurden = Median(burdens),
+            ShelterOccupancy = shelterBeds > 0 ? shelterOccupied / (decimal)shelterBeds : 0m,
+            EvictionsThisYear = registry.Market.EvictionsThisYear,
+            MovesThisYear = registry.Market.MovesThisYear,
+            Year = clock.YearOf(tick),
+            Month = clock.MonthOfYear(tick),
+            Health = health.Select(check => new HousingHealthCheckStatus
             {
-                activeProjects++;
-                constructionUnits += project.Units;
-            });
-
-            var latest = registry.MetricHistory.Count > 0 ? registry.MetricHistory[^1] : null;
-            var health = HousingHealth.Evaluate(latest);
-
-            return new HousingStatus
-            {
-                Properties = properties,
-                Units = units,
-                OccupiedUnits = occupied,
-                VacantUnits = vacant,
-                ShelterBeds = shelterBeds,
-                ShelteredHouseholds = sheltered,
-                HomelessHouseholds = homeless,
-                OvercrowdedUnits = overcrowded,
-                UnitsBelowCondition = belowCondition,
-                ActiveProjects = activeProjects,
-                ConstructionUnits = constructionUnits,
-                VacancyRate = units > 0 ? vacant / (decimal)units : 0m,
-                RentIndex = registry.Market.Index,
-                RentRoll = registry.TotalRentRoll().Units,
-                RentCollectedThisMonth = registry.Market.RentCollectedThisMonth.Units,
-                UtilityCollectedThisMonth = registry.Market.UtilityCollectedThisMonth.Units,
-                UpkeepPaidThisMonth = registry.Market.UpkeepPaidThisMonth.Units,
-                RentArrears = rentArrears.Units,
-                UtilityArrears = utilityArrears.Units,
-                MedianRentBurden = Median(burdens),
-                ShelterOccupancy = shelterBeds > 0 ? shelterOccupied / (decimal)shelterBeds : 0m,
-                EvictionsThisYear = registry.Market.EvictionsThisYear,
-                MovesThisYear = registry.Market.MovesThisYear,
-                Year = clock.YearOf(tick),
-                Month = clock.MonthOfYear(tick),
-                Health = health.Select(check => new HousingHealthCheckStatus
-                {
-                    Name = check.Name,
-                    Level = check.Level.ToString(),
-                    Detail = check.Detail
-                }).ToList()
-            };
-        }
+                Name = check.Name,
+                Level = check.Level.ToString(),
+                Detail = check.Detail
+            }).ToList()
+        };
     }
 
     public LifecycleStatus BuildLifecycleStatus()
@@ -4751,146 +4842,153 @@ private readonly NetworkIdRegistry networkIds = new();
     public LifecycleStatus BuildLifecycleSummary()
     {
         using (WriteLock())
-        {
-            var status = new LifecycleStatus();
-            if (world is null || economy is null)
-                return status;
+            return BuildLifecycleSummaryLocked();
+    }
 
-            var index = economy.Life.Index;
-            var latest = economy.Life.MetricHistory.Count > 0 ? economy.Life.MetricHistory[^1] : null;
-
-            status.TotalGenoses = index.TotalLiving;
-            status.Education = index.StageCount(LifeStage.Education);
-            status.Work = index.StageCount(LifeStage.Work);
-            status.Retirement = index.StageCount(LifeStage.Retirement);
-            status.Elderly = index.StageCount(LifeStage.Elderly);
-            status.StudentsEnrolled = index.EnrolledStudents;
-            status.UnenrolledStudents = index.UnenrolledStudents;
-
-            // The age/ratio fields below are read from the LAST YEARLY SNAPSHOT, while TotalGenoses is the
-            // LIVE lifecycle index. They describe two different moments. When the live index reports no
-            // living genoses, that snapshot describes a population that no longer exists; serving its ages
-            // next to totalGenoses=0 makes the summary self-contradictory (a collapsed world read as
-            // "0 genoses but averageAge 49.89"). Only apply the snapshot fields when there are living
-            // genoses for them to describe (t_b2bcf696).
-            if (latest is not null && status.TotalGenoses > 0)
-            {
-                status.AverageAge = latest.AverageAge;
-                status.MedianAge = latest.MedianAge;
-                status.AverageHealth = latest.AverageHealth;
-                status.WorkingAgeShare = latest.WorkingAgeShare;
-                status.OldAgeDependencyRatio = latest.OldAgeDependencyRatio;
-                status.Employed = latest.Employed;
-                status.Unemployed = latest.Unemployed;
-                status.UnemploymentRate = latest.Work > 0
-                    ? latest.Unemployed / (decimal)latest.Work
-                    : 0m;
-                status.EnrollmentRate = latest.StudentsEnrolled > 0
-                    ? latest.StudentsEnrolled / (decimal)Math.Max(1, latest.Education)
-                    : 0m;
-                status.PensionFundingRatio = latest.PensionFundingRatio;
-                status.PensionReplacementRate = latest.PensionReplacementRate;
-                status.LifeExpectancy = latest.LifeExpectancy;
-            }
-
-            status.PensionFund = economy.Pension.Balance.Units;
-            status.GraduatesThisYear = economy.Life.GraduatesThisYear;
-            status.RetiredThisYear = economy.Life.RetiredThisYear;
-            status.DeathsThisYear = economy.Life.DeathsThisYear;
-            status.ArrivalsThisYear = economy.Life.ArrivalsThisYear;
-            status.MortalityRecords = economy.Life.MortalityLog.Count;
-
-            world.Query(in new QueryDescription().WithAll<School>(), (ref School _) => status.Schools++);
-
-            var policy = economy.Life.Policy;
-            status.Policy = new StagePolicyStatus
-            {
-                SchoolStartAge = policy.SchoolStartAge,
-                WorkStartAge = policy.WorkStartAge,
-                RetirementAge = policy.RetirementAge,
-                ElderlyAge = policy.ElderlyAge,
-                MaxAge = policy.MaxAge
-            };
-
-            var immigration = economy.Life.Immigration;
-            var state = economy.Life.ImmigrationState;
-            status.Immigration = new ImmigrationStatus
-            {
-                TargetPopulation = immigration.TargetPopulation,
-                Enabled = immigration.Enabled,
-                ArrivalsThisYear = state.ArrivalsThisYear,
-                ArrivalBudget = state.ArrivalBudget,
-                Pending = state.Pending.Count,
-                CancelledThisYear = state.CancelledThisYear,
-                Paused = state.Paused
-            };
-
-            status.Health = PopulationHealth.Evaluate(latest)
-                .Select(check => new LifecycleHealthCheckStatus
-                {
-                    Name = check.Name,
-                    Level = check.Level,
-                    Detail = check.Detail
-                })
-                .ToList();
-
-            var traitIssues = TraitInvariants.Verify(world);
-            if (traitIssues.Count == 0)
-            {
-                status.Health.Add(new LifecycleHealthCheckStatus
-                {
-                    Name = "traits",
-                    Level = "Pass",
-                    Detail = "All living genoses have valid trait sets"
-                });
-            }
-            else
-            {
-                status.Health.AddRange(traitIssues.Select(issue => new LifecycleHealthCheckStatus
-                {
-                    Name = issue.Name,
-                    Level = issue.Level,
-                    Detail = issue.Detail
-                }));
-            }
-
-            var relationshipIssues = RelationshipInvariants.Verify(world, relationshipIndex);
-            if (relationshipIssues.Count == 0)
-            {
-                status.Health.Add(new LifecycleHealthCheckStatus
-                {
-                    Name = "relationships",
-                    Level = "Pass",
-                    Detail = "Relationship edges and mirrors are consistent"
-                });
-            }
-            else
-            {
-                status.Health.AddRange(relationshipIssues.Select(issue => new LifecycleHealthCheckStatus
-                {
-                    Name = issue.Name,
-                    Level = issue.Level,
-                    Detail = issue.Detail
-                }));
-            }
-
-            status.Health.AddRange(ReproductionInvariants.Verify(world, relationshipIndex, economy)
-                .Select(issue => new LifecycleHealthCheckStatus
-                {
-                    Name = issue.Name,
-                    Level = issue.Level,
-                    Detail = issue.Detail
-                }));
-            status.Health.AddRange(ContinuityInvariants.Verify(world, relationshipIndex, economy)
-                .Select(issue => new LifecycleHealthCheckStatus
-                {
-                    Name = issue.Name,
-                    Level = issue.Level,
-                    Detail = issue.Detail
-                }));
-
+    /// <summary>
+    /// The <see cref="BuildLifecycleSummary"/> body for a caller that already holds the world
+    /// (the read-locked /api/data build cannot upgrade a read lock to a write lock).
+    /// </summary>
+    private LifecycleStatus BuildLifecycleSummaryLocked()
+    {
+        var status = new LifecycleStatus();
+        if (world is null || economy is null)
             return status;
+
+        var index = economy.Life.Index;
+        var latest = economy.Life.MetricHistory.Count > 0 ? economy.Life.MetricHistory[^1] : null;
+
+        status.TotalGenoses = index.TotalLiving;
+        status.Education = index.StageCount(LifeStage.Education);
+        status.Work = index.StageCount(LifeStage.Work);
+        status.Retirement = index.StageCount(LifeStage.Retirement);
+        status.Elderly = index.StageCount(LifeStage.Elderly);
+        status.StudentsEnrolled = index.EnrolledStudents;
+        status.UnenrolledStudents = index.UnenrolledStudents;
+
+        // The age/ratio fields below are read from the LAST YEARLY SNAPSHOT, while TotalGenoses is the
+        // LIVE lifecycle index. They describe two different moments. When the live index reports no
+        // living genoses, that snapshot describes a population that no longer exists; serving its ages
+        // next to totalGenoses=0 makes the summary self-contradictory (a collapsed world read as
+        // "0 genoses but averageAge 49.89"). Only apply the snapshot fields when there are living
+        // genoses for them to describe (t_b2bcf696).
+        if (latest is not null && status.TotalGenoses > 0)
+        {
+            status.AverageAge = latest.AverageAge;
+            status.MedianAge = latest.MedianAge;
+            status.AverageHealth = latest.AverageHealth;
+            status.WorkingAgeShare = latest.WorkingAgeShare;
+            status.OldAgeDependencyRatio = latest.OldAgeDependencyRatio;
+            status.Employed = latest.Employed;
+            status.Unemployed = latest.Unemployed;
+            status.UnemploymentRate = latest.Work > 0
+                ? latest.Unemployed / (decimal)latest.Work
+                : 0m;
+            status.EnrollmentRate = latest.StudentsEnrolled > 0
+                ? latest.StudentsEnrolled / (decimal)Math.Max(1, latest.Education)
+                : 0m;
+            status.PensionFundingRatio = latest.PensionFundingRatio;
+            status.PensionReplacementRate = latest.PensionReplacementRate;
+            status.LifeExpectancy = latest.LifeExpectancy;
         }
+
+        status.PensionFund = economy.Pension.Balance.Units;
+        status.GraduatesThisYear = economy.Life.GraduatesThisYear;
+        status.RetiredThisYear = economy.Life.RetiredThisYear;
+        status.DeathsThisYear = economy.Life.DeathsThisYear;
+        status.ArrivalsThisYear = economy.Life.ArrivalsThisYear;
+        status.MortalityRecords = economy.Life.MortalityLog.Count;
+
+        world.Query(in new QueryDescription().WithAll<School>(), (ref School _) => status.Schools++);
+
+        var policy = economy.Life.Policy;
+        status.Policy = new StagePolicyStatus
+        {
+            SchoolStartAge = policy.SchoolStartAge,
+            WorkStartAge = policy.WorkStartAge,
+            RetirementAge = policy.RetirementAge,
+            ElderlyAge = policy.ElderlyAge,
+            MaxAge = policy.MaxAge
+        };
+
+        var immigration = economy.Life.Immigration;
+        var state = economy.Life.ImmigrationState;
+        status.Immigration = new ImmigrationStatus
+        {
+            TargetPopulation = immigration.TargetPopulation,
+            Enabled = immigration.Enabled,
+            ArrivalsThisYear = state.ArrivalsThisYear,
+            ArrivalBudget = state.ArrivalBudget,
+            Pending = state.Pending.Count,
+            CancelledThisYear = state.CancelledThisYear,
+            Paused = state.Paused
+        };
+
+        status.Health = PopulationHealth.Evaluate(latest)
+            .Select(check => new LifecycleHealthCheckStatus
+            {
+                Name = check.Name,
+                Level = check.Level,
+                Detail = check.Detail
+            })
+            .ToList();
+
+        var traitIssues = TraitInvariants.Verify(world);
+        if (traitIssues.Count == 0)
+        {
+            status.Health.Add(new LifecycleHealthCheckStatus
+            {
+                Name = "traits",
+                Level = "Pass",
+                Detail = "All living genoses have valid trait sets"
+            });
+        }
+        else
+        {
+            status.Health.AddRange(traitIssues.Select(issue => new LifecycleHealthCheckStatus
+            {
+                Name = issue.Name,
+                Level = issue.Level,
+                Detail = issue.Detail
+            }));
+        }
+
+        var relationshipIssues = RelationshipInvariants.Verify(world, relationshipIndex);
+        if (relationshipIssues.Count == 0)
+        {
+            status.Health.Add(new LifecycleHealthCheckStatus
+            {
+                Name = "relationships",
+                Level = "Pass",
+                Detail = "Relationship edges and mirrors are consistent"
+            });
+        }
+        else
+        {
+            status.Health.AddRange(relationshipIssues.Select(issue => new LifecycleHealthCheckStatus
+            {
+                Name = issue.Name,
+                Level = issue.Level,
+                Detail = issue.Detail
+            }));
+        }
+
+        status.Health.AddRange(ReproductionInvariants.Verify(world, relationshipIndex, economy)
+            .Select(issue => new LifecycleHealthCheckStatus
+            {
+                Name = issue.Name,
+                Level = issue.Level,
+                Detail = issue.Detail
+            }));
+        status.Health.AddRange(ContinuityInvariants.Verify(world, relationshipIndex, economy)
+            .Select(issue => new LifecycleHealthCheckStatus
+            {
+                Name = issue.Name,
+                Level = issue.Level,
+                Detail = issue.Detail
+            }));
+
+        return status;
     }
 
     public ConsumptionOverviewStatus BuildConsumptionOverview()
@@ -7342,16 +7440,26 @@ private readonly NetworkIdRegistry networkIds = new();
     }
 
     /// <summary>
+    /// <summary>
     /// The agents' draw positions for one tile rectangle (or the whole world when
     /// no rectangle is given), stamped with the simulation tick they were read at.
     ///
     /// <para>
     /// This is its OWN resource, not part of the map protocol. Agents move every
     /// tick, so their positions cannot ride the static, cacheable chunk batch:
-    /// that would either force a batch rebuild per tick or serve stale tiles. The
-    /// read is a single <c>O(genoses)</c> scan under the world lock and allocates
-    /// only the returned DTOs — it runs on the HTTP thread, never inside the tick,
-    /// so it adds nothing to the simulation's per-tick allocation.
+    /// that would either force a batch rebuild per tick or serve stale tiles.
+    /// </para>
+    ///
+    /// <para>
+    /// The read never takes the world lock. <see cref="PublishSnapshot"/> publishes an
+    /// immutable whole-world batch with every snapshot (off the tick thread when
+    /// <see cref="AsyncSnapshots"/> is on), and a request only filters that copy — so its
+    /// cost is the scan of the agents, not whatever currently holds the exclusive lock.
+    /// That distinction is the whole bug t_7a31c312: the tick, the periodic save and a
+    /// long boundary pass all hold the write lock for hundreds of milliseconds to seconds,
+    /// and a 5 ms read queued behind one of them came back as a 27 s request. The
+    /// <c>asOfTick</c> stamp names the tick the published copy was read at, so a caller can
+    /// still tell a current payload from a stale one.
     /// </para>
     ///
     /// <para>
@@ -7363,76 +7471,137 @@ private readonly NetworkIdRegistry networkIds = new();
     /// wants that cost, see the endpoint). A partially-specified rect is rejected
     /// by the endpoint, not here.
     /// </para>
+    ///
+    /// <para>
+    /// With no published batch (the world has not ticked yet, a test drives the engine
+    /// directly, or the last publish failed) it falls back to the locked scan, which is
+    /// the original behaviour and keeps the loud "positions are degenerate" failures.
+    /// </para>
     /// </summary>
     public GenosPositionBatch BuildGenosPositions(int? minX, int? minY, int? maxX, int? maxY)
     {
+        var published = Volatile.Read(ref publishedPositions);
+        if (published is not null)
+            return ProjectPositions(published, minX, minY, maxX, maxY);
+
         using (WriteLock())
         {
-            var batch = new GenosPositionBatch { AsOfTick = tick };
-            if (world is null)
-                return batch;
+            return ProjectPositions(CollectPositions(world, tick), minX, minY, maxX, maxY);
+        }
+    }
 
-            var filter = minX.HasValue && minY.HasValue && maxX.HasValue && maxY.HasValue;
-            if (filter && (minX!.Value > maxX!.Value || minY!.Value > maxY!.Value))
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(minX),
-                    $"The genos position rectangle ({minX},{minY})..({maxX},{maxY}) is inverted.");
-            }
+    /// <summary>
+    /// One agent's draw position as published with a snapshot. The tile is kept beside the
+    /// float position because the request-side rect filter is in TILE coordinates while the
+    /// client draws the float one; a missing <see cref="TilePosition"/> is carried as
+    /// <see cref="HasTile"/> = false rather than as a fabricated (0,0) tile.
+    /// </summary>
+    private readonly record struct PublishedPosition(
+        ulong NetworkId,
+        float X,
+        float Y,
+        bool HasTile,
+        int TileX,
+        int TileY);
 
-            var currentWorld = world;
+    /// <summary>The whole-population draw read published with one snapshot.</summary>
+    private sealed record PublishedPositions(long AsOfTick, IReadOnlyList<PublishedPosition> Rows);
+
+    /// <summary>
+    /// The whole-population scan. Must be called with the world held (the publish path holds
+    /// the read lock, the fallback holds the write lock).
+    /// </summary>
+    private static PublishedPositions CollectPositions(World? world, long asOfTick)
+    {
+        var rows = new List<PublishedPosition>();
+        if (world is not null)
+        {
             var query = new QueryDescription().WithAll<GenName, Needs, CurrentAction, NetworkId>();
-            currentWorld.Query(in query, (Entity entity, ref GenName name, ref Needs needs, ref CurrentAction action, ref NetworkId id) =>
+            world.Query(in query, (Entity entity, ref GenName name, ref Needs needs, ref CurrentAction action, ref NetworkId id) =>
             {
-                if (filter)
-                {
-                    if (!currentWorld.TryGet<TilePosition>(entity, out var tilePosition))
-                        return;
-                    var tile = tilePosition.Tile;
-                    if (tile.X < minX!.Value || tile.X > maxX!.Value ||
-                        tile.Y < minY!.Value || tile.Y > maxY!.Value)
-                        return;
-                }
-
                 // Never fabricate a draw position. Every genos-creation path (initial
                 // population, immigration, admin add, restore) adds a Location, so a
                 // missing component means the world's positions were lost — a
                 // persistence/placement fault, not a valid (0,0). Serving the default
                 // would make a broken world look like real data (t_9ee2f1ba).
-                if (!currentWorld.TryGet<Location>(entity, out var location))
+                if (!world.TryGet<Location>(entity, out var location))
                 {
                     throw new InvalidOperationException(
                         $"Genos {id.Value} has no Location; refusing to serve a fabricated (0,0) draw position. "
                         + "Agent positions are not loadable — this is a persistence fault, not valid data.");
                 }
 
-                batch.Genoses.Add(new GenosPosition
-                {
-                    NetworkId = id.Value,
-                    X = location.Position.X,
-                    Y = location.Position.Y
-                });
+                var hasTile = world.TryGet<TilePosition>(entity, out var tilePosition);
+                rows.Add(new PublishedPosition(
+                    id.Value,
+                    location.Position.X,
+                    location.Position.Y,
+                    hasTile,
+                    hasTile ? tilePosition.Tile.X : 0,
+                    hasTile ? tilePosition.Tile.Y : 0));
             });
-
-            // The whole-population read is the diagnostic shape: a world where every
-            // agent shares one position is degenerate (positions were never assigned),
-            // which is exactly how a failed write/placement presents. Refuse it loudly
-            // rather than hand a client a plausible array of (0,0)s. A rect read is not
-            // checked here — two agents can legitimately share a tile inside a viewport.
-            if (!filter && batch.Genoses.Count > 1
-                && batch.Genoses.Select(p => (p.X, p.Y)).Distinct().Count() == 1)
-            {
-                throw new InvalidOperationException(
-                    $"All {batch.Genoses.Count} agents report the same draw position "
-                    + $"({batch.Genoses[0].X},{batch.Genoses[0].Y}); the agent layer's positions are degenerate. "
-                    + "Refusing to serve a plausible zero — this is a failed placement/persistence, not valid data.");
-            }
-
-            return batch;
         }
+
+        return new PublishedPositions(asOfTick, rows);
     }
 
     /// <summary>
+    /// Applies the optional tile rectangle to a published copy and stamps it. The payload is
+    /// unchanged from the locked scan: <c>{ networkId, x, y }</c> per agent plus
+    /// <c>asOfTick</c>.
+    /// </summary>
+    private static GenosPositionBatch ProjectPositions(
+        PublishedPositions published,
+        int? minX,
+        int? minY,
+        int? maxX,
+        int? maxY)
+    {
+        var batch = new GenosPositionBatch { AsOfTick = published.AsOfTick };
+
+        var filter = minX.HasValue && minY.HasValue && maxX.HasValue && maxY.HasValue;
+        if (filter && (minX!.Value > maxX!.Value || minY!.Value > maxY!.Value))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(minX),
+                $"The genos position rectangle ({minX},{minY})..({maxX},{maxY}) is inverted.");
+        }
+
+        foreach (var row in published.Rows)
+        {
+            if (filter)
+            {
+                if (!row.HasTile)
+                    continue;
+                if (row.TileX < minX!.Value || row.TileX > maxX!.Value ||
+                    row.TileY < minY!.Value || row.TileY > maxY!.Value)
+                    continue;
+            }
+
+            batch.Genoses.Add(new GenosPosition
+            {
+                NetworkId = row.NetworkId,
+                X = row.X,
+                Y = row.Y
+            });
+        }
+
+        // The whole-population read is the diagnostic shape: a world where every
+        // agent shares one position is degenerate (positions were never assigned),
+        // which is exactly how a failed write/placement presents. Refuse it loudly
+        // rather than hand a client a plausible array of (0,0)s. A rect read is not
+        // checked here — two agents can legitimately share a tile inside a viewport.
+        if (!filter && batch.Genoses.Count > 1
+            && batch.Genoses.Select(p => (p.X, p.Y)).Distinct().Count() == 1)
+        {
+            throw new InvalidOperationException(
+                $"All {batch.Genoses.Count} agents report the same draw position "
+                + $"({batch.Genoses[0].X},{batch.Genoses[0].Y}); the agent layer's positions are degenerate. "
+                + "Refusing to serve a plausible zero — this is a failed placement/persistence, not valid data.");
+        }
+
+        return batch;
+    }
     /// Network id of a placed building entity, or null when the entity is missing,
     /// dead, destroyed, unplaced or absent from the network-id registry. Callers
     /// project this into a nullable client field where null means "unknown".
