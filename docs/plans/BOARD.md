@@ -43,6 +43,38 @@ than the CLI — the dispatcher injects them plus the worker lifecycle guidance.
 **A card in `ready` costs a spawned agent.** Park work with `--initial-status blocked`
 and release it deliberately; never leave a card `ready` unless it should run now.
 
+## The workflow a card travels (and who does what)
+
+```
+ready -> running -> [PR opened] -> review -> done
+                      worker      tech-leader   lander
+```
+
+1. **Worker.** Does the work on `<type>/<handle>/<slug>`, commits as it goes, pushes, opens
+   the PR (`scripts/card-pr.py` writes the card↔PR link as data, not prose) and moves the card
+   to **`review`**. It does NOT complete the card: nothing is `done` before its PR is in develop.
+2. **Tech-leader.** Reads the diff, not just the checks, then **approves or requests changes**:
+
+   ```
+   hermes kanban comment <card> "REVIEW-APPROVED <full head sha> - <one line: what was checked>"
+   hermes kanban request-changes <card> --reason "..."   # instead, when it is wrong
+   ```
+
+   The SHA matters: the approval authorises *that commit*. A later push is unapproved again.
+3. **Auto-lander** (cron, 5 min). Merges only when ALL of these hold: card in `review`,
+   PR open against `develop`, mergeable + CLEAN, the four required checks green at the head,
+   head unchanged since it was verified, **and a `REVIEW-APPROVED <head>` comment exists**.
+   It merges, records the landing, and `landed_apply.py` closes the card → `done`.
+
+**Why the approval exists:** green checks prove the tests pass, never that the change is
+right. A write-lock → read-lock switch passed all four checks and shipped a data race that
+surfaced days later as a 500 on an unrelated PR. CI cannot see the question a reviewer asks:
+*who else writes inside the region I just opened?*
+
+**Approval is not a formality, and it is not self-service.** A card is approved by the
+tech-leader; the tech-leader's own cards are approved by the tech-leader too (a second pass
+over the diff, marker and all), so nothing lands unread.
+
 ## History
 
 This replaces two earlier boards: the git file `docs/plans/BOARD.json` (retired
