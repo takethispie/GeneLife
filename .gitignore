@@ -23,3 +23,8 @@ scripts/landed-queue.jsonl
 scripts/landed-journal.jsonl
 scripts/auto_lander_state.json
 scripts/automation-rev.json
+
+# clients/admin-e2e: Playwright output (the harness is versioned, its artifacts are not)
+clients/admin-e2e/node_modules/
+clients/admin-e2e/playwright-report-admin/
+clients/admin-e2e/test-results-admin/
