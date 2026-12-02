@@ -543,6 +543,12 @@ public class SimulationManager : IHostedService, IDisposable
         return engine.GetWorldData();
     }
 
+    /// <summary>
+    /// One genos' current in-game day — closed action spans plus the span in flight — for the ribbon's
+    /// single timeline. Null when the world is not running or the genos is unknown to it.
+    /// </summary>
+    public GenosDayStatus? GetGenosDay(ulong networkId) => engine.BuildGenosDay(networkId);
+
     public MapStatus GetMapStatus() => engine.BuildMapStatus();
 
     public MapSnapshot GetMapSnapshot() => engine.BuildMapSnapshot();
