@@ -4302,7 +4302,25 @@ private readonly NetworkIdRegistry networkIds = new();
             var dayStartTick = FloorToDayStart(asOfTick, ticksPerDay);
 
             if (!actionLedgers.TryGet(networkId, out var ledger))
-                return null;
+            {
+                // The world knows this genos but nothing has been recorded yet. That is the honest
+                // empty day (a world restored from a snapshot starts with empty ledgers, and a genos
+                // that has stood still since the tick he appeared has no span): answer it, rather
+                // than pretend the genos does not exist. An id the world has never seen stays a 404.
+                if (!networkIds.TryGetEntity(new NetworkId(networkId), out var entity) ||
+                    !world.Has<CurrentAction>(entity))
+                {
+                    return null;
+                }
+
+                return new GenosDayStatus
+                {
+                    NetworkId = networkId,
+                    AsOfTick = asOfTick,
+                    DayStartTick = dayStartTick,
+                    TicksPerDay = ticksPerDay,
+                };
+            }
 
             var day = new GenosDayStatus
             {

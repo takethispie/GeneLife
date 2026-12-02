@@ -179,6 +179,22 @@ public class GenosActionLedgerTests
     }
 
     [Fact]
+    public void A_live_genos_with_nothing_recorded_yet_gets_an_empty_day_not_a_404()
+    {
+        using var engine = NewEngine(seed: 5, extent: 256);
+        engine.Initialize();
+        engine.GeneratePopulation(60, 5);
+
+        var networkId = FirstGenosNetworkId(engine);
+        var day = engine.BuildGenosDay(networkId);
+
+        Assert.NotNull(day);
+        Assert.Empty(day!.Entries);
+        Assert.Null(day.Current);
+        Assert.Equal(day.AsOfTick - day.AsOfTick % day.TicksPerDay, day.DayStartTick);
+    }
+
+    [Fact]
     public void An_unknown_genos_has_no_day()
     {
         using var engine = NewEngine(seed: 3, extent: 256);
