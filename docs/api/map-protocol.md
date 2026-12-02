@@ -7,9 +7,11 @@ client owns the pixels.
 | Endpoint | Returns |
 |---|---|
 | `GET /api/map/manifest` | `MapManifest` - the world extent, the tile-encoding version, the chunk grid, the zoom-tier thresholds and the generator's land-use **palette**. Fetched once per session. |
-| `GET /api/map/chunks?cxMin&cyMin&cxMax&cyMax[&specHash]` | `MapChunkBatch` - the RLE tiles (and the buildings) for one viewport's chunk rect. |
+| `GET /api/map/chunks?cxMin&cyMin&cxMax&cyMax[&specHash]` | `MapChunkBatch` - the RLE tiles (and the buildings) for one viewport's chunk rect, plus Layer A's sparse **building-id plane** per chunk. |
 | `GET /api/map/overview[?specHash]` | `MapOverview` - the coarse whole-world raster, one built-density class per chunk (Tier A, encoding v2). |
 | `GET /api/map/landuse[?specHash]` | `MapLandUse` - the coarse whole-world **land-use** raster, one palette fill index per chunk (Tier A ground colour, encoding v1). |
+| `GET /api/map/buildings[?ids=a,b,c][&since=N]` | The building **index** (no `ids`) or the **batch detail read** (with `ids`) — Layer B, fetched only for what the player is looking at. |
+| `GET /api/map/buildings/{networkId}` | One building's **detail** — Layer B, carrying a per-building `revision`. |
 
 The shared constants and the chunk<->tile transform live in
 `Genelife.Contracts/Dtos/MapChunkProtocol.cs`; the wire DTOs live in
@@ -135,8 +137,73 @@ whose family differs **19.2 % → 28.1 %**, longest dead-straight boundary **211
 The raster is **high-entropy** — the fill changes almost every chunk (the palette's grain is the
 same 64-tile wavelength as a chunk), so unlike the mostly-`Wild` overview it does not
 run-length-compress: measured **~1.6 MB** of JSON for the 250×250 grid, fetched once per session
-(still 0.0002 % of the per-tile payload option 3 would re-ship, which stays rejected). A client
-that does not recognise `landUseEncodingVersion` refuses the raster cleanly. Independent of
+(still 0.0002 % of the per-tile payload option 3 would re-ship, which stays rejected).
+
+A client that does not recognise `landUseEncodingVersion` refuses the raster cleanly. Independent of
 `overviewEncodingVersion` and `tileEncodingVersion`: neither a client's cartogram nor its chunk
 cache is purged by this channel. Failure semantics match the overview (`409` no-map, `409`
 `spec-mismatch`).
+
+## The two layers, and why the seam is split
+
+A client draws the map from two layers with deliberately different invalidation rates:
+
+- **Layer A — occupancy.** *There is a building at this tile, and it is id X.* Immutable within a
+  world revision, so a chunk can be cached for hours.
+- **Layer B — detail.** *Everything else a building knows* — floors, owner, residents, condition.
+  Changes while the player looks at it, so it is fetched per building on its own short TTL.
+
+Putting a volatile field on the chunk DTO would put it in the streaming payload every time the map
+moves; putting occupancy in the detail store would re-fetch geometry on every hover. The split is
+what keeps both caches honest.
+
+### `MapChunk.buildingIds` — the sparse occupancy plane
+
+Each chunk carries **one entry per BUILDING whose anchor tile lies in the chunk** (never per tile,
+never a dense grid):
+
+```json
+"buildingIds": [ { "tileIndex": 1234, "buildingId": 60431 }, ... ]
+```
+
+- `tileIndex` is the chunk-local row-major index of the building's anchor tile,
+  `(anchorY - chunkMinY) * chunkSize + (anchorX - chunkMinX)` — `0 .. ChunkSize²-1`.
+- The bound is the building count: a 40-building chunk is 40 entries (~1.4 KB of verbose JSON,
+  measured **≤ 64 B/building**), against 16 KB for a dense `int[4096]`.
+- Entries are sorted by `tileIndex`, so the payload is byte-stable for a given
+  `(specHash, cx, cy)`.
+- A footprint that straddles a chunk edge is listed only in the chunk that holds its ANCHOR —
+  the anchor addresses the building to the chunk, the footprint answers "is this tile inside it".
+
+**`null`/absent means "this server does not publish a plane"; an EMPTY array means "this chunk
+holds no buildings".** The current server always publishes the plane, so a chunk with no buildings
+carries an empty list, never `null`. The client distinguishes the two: an empty plane is
+authoritative (the tile is empty ground), an absent plane falls back to the placement list
+(`GET /api/map/buildings`).
+
+The client decoder (`OccupancyPlane.Decode`) fails closed on an out-of-chunk anchor, a duplicate
+anchor tile and a zero id — the same E-9 rule the tile RLE follows.
+
+### `GET /api/map/buildings?ids=a,b,c[&since=N]` — the batch detail read
+
+The index form (no `ids`) is unchanged: every placement in the world, fetched once at map open.
+
+With `ids`, the endpoint answers the details of exactly those buildings in one call — the hovered +
+selected + neighbour set — instead of one coalesced GET per id. Unknown ids are **skipped, never a
+404** (a mixed known/unknown set answers the known subset), the request order is preserved and
+duplicates are collapsed. With `since=N`, only buildings whose per-building `revision` is
+**greater** than `N` are returned; the filter also applies to the index when `since` is sent
+without `ids`, so a whole-screen read can use one number.
+
+### Per-building `revision`
+
+Every detail carries `revision`: one int per building, `1` when first observed and incremented by
+the first read that sees an attribute change. `0` means "not published" (an older server) and is
+never a real revision. It is the invalidation key for a client's detail cache: a payload with a
+different revision than the cached record replaces that record even inside its TTL, without purging
+the chunk cache.
+
+The change detector fingerprints the building's **component** attributes, not merely the fields the
+DTO carries today, so a write to a not-yet-published attribute (`condition` today;
+`floors`/`residents` when they land) still moves the revision. Two reads of a quiet building return
+the same int; two reads around an attribute write differ.

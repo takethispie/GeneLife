@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text;
 using System.Threading.Channels;
 using Arch.Core;
 using Arch.Core.Extensions;
@@ -63,6 +65,12 @@ public class SimulationEngine : IDisposable
     private readonly Dictionary<string, long> lastIntentSequence = new(StringComparer.Ordinal);
     private readonly Dictionary<ulong, BuildingPlaced> emittedMapBuildings = new();
     private int emittedMapVersion;
+    // Per-building revision (card t_6090bf22): one int per building, bumped by the first
+    // DETAIL read that observes an attribute change. Keyed by network id, cleared with the world
+    // on Initialize/Shutdown. Guarded by revisionGate because /api/data builds statuses under the
+    // shared READ lock, so two readers can reach this together.
+    private readonly Dictionary<ulong, BuildingRevision> buildingRevisions = new();
+    private readonly object revisionGate = new();
     private MapSnapshot? cachedMapSnapshot;
     private MapSnapshotCacheKey cachedMapSnapshotKey;
     // The coarse overview is a pure function of the generator spec, so it is
@@ -415,6 +423,7 @@ private readonly NetworkIdRegistry networkIds = new();
             mapMetrics = new MapMetricsSystem(world, mapContext.Map);
             emittedMapBuildings.Clear();
             emittedMapVersion = mapContext.Version;
+            buildingRevisions.Clear();
             EmitMapGenerated(startTick);
             lastIntentSequence.Clear();
             metrics = new Metrics();
@@ -697,6 +706,7 @@ private readonly NetworkIdRegistry networkIds = new();
             scheduleLog.Clear();
             actionLedgers.Clear();
             networkIds.Clear();
+            buildingRevisions.Clear();
             _latest = null;
             Volatile.Write(ref publishedPositions, null);
             Volatile.Write(ref cachedWorldData, null);
@@ -3435,6 +3445,48 @@ private readonly NetworkIdRegistry networkIds = new();
     }
 
     /// <summary>
+    /// Builds the sparse building-id plane for every chunk in the requested rect: one entry per
+    /// BUILDING, keyed by the chunk that holds the building's ANCHOR tile. <see cref="MapBuildingTileRef.TileIndex"/>
+    /// is chunk-local and row-major (<c>(anchorY - chunkMinY) * ChunkSize + (anchorX - chunkMinX)</c>),
+    /// so it matches the client's <c>OccupancyPlane.Decode</c>. Entries are sorted by tile index, so
+    /// the payload stays byte-stable for a given <c>(specHash, cx, cy)</c>.
+    /// </summary>
+    private static Dictionary<(int Cx, int Cy), List<MapBuildingTileRef>> BuildBuildingPlanes(
+        IReadOnlyDictionary<NetworkId, Placement> placements,
+        MapBounds bounds,
+        int cxMin,
+        int cyMin,
+        int cxMax,
+        int cyMax)
+    {
+        var byChunk = new Dictionary<(int Cx, int Cy), List<MapBuildingTileRef>>();
+        foreach (var pair in placements)
+        {
+            var anchor = pair.Value.Anchor;
+            var (cx, cy) = MapChunkProtocol.TileToChunk(anchor.X, anchor.Y, bounds.MinX, bounds.MinY);
+            if (cx < cxMin || cy < cyMin || cx > cxMax || cy > cyMax)
+                continue;
+
+            var (chunkMinX, chunkMinY, _, _) = MapChunkProtocol.ChunkTileBounds(
+                cx, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY);
+
+            if (!byChunk.TryGetValue((cx, cy), out var plane))
+                byChunk[(cx, cy)] = plane = new List<MapBuildingTileRef>();
+
+            plane.Add(new MapBuildingTileRef
+            {
+                TileIndex = (anchor.Y - chunkMinY) * MapChunkProtocol.ChunkSize + (anchor.X - chunkMinX),
+                BuildingId = pair.Key.Value
+            });
+        }
+
+        foreach (var plane in byChunk.Values)
+            plane.Sort((a, b) => a.TileIndex.CompareTo(b.TileIndex));
+
+        return byChunk;
+    }
+
+    /// <summary>
     /// One viewport's chunks (plus the buildings intersecting the same tile rect,
     /// so tiles and entities share one rect — E-7). Returns <c>null</c> when no
     /// world is loaded; throws <see cref="ArgumentOutOfRangeException"/> when a
@@ -3478,6 +3530,11 @@ private readonly NetworkIdRegistry networkIds = new();
                 MaxY = tileMaxY
             };
 
+            // LAYER A's sparse building-id plane: one entry per BUILDING whose ANCHOR tile lies in
+            // the chunk, keyed by chunk. Precomputed once per batch rather than scanned per chunk.
+            var planeByChunk = BuildBuildingPlanes(
+                mapContext.Map.Placements, bounds, cxMin, cyMin, cxMax, cyMax);
+
             for (var cy = cyMin; cy <= cyMax; cy++)
             {
                 for (var cx = cxMin; cx <= cxMax; cx++)
@@ -3488,6 +3545,13 @@ private readonly NetworkIdRegistry networkIds = new();
                     var chunk = new MapChunk { Cx = cx, Cy = cy };
                     if (layout is not null)
                         chunk.Tiles = BuildMapTileRuns(layout, new MapBounds(minX, minY, maxX, maxY), minX, minY);
+
+                    // An EMPTY list is authoritative ("this chunk holds no buildings"); it is never
+                    // null here because this server DOES publish the plane.
+                    chunk.BuildingIds = planeByChunk.TryGetValue((cx, cy), out var plane)
+                        ? plane
+                        : new List<MapBuildingTileRef>();
+
                     batch.Chunks.Add(chunk);
                 }
             }
@@ -3854,8 +3918,15 @@ private readonly NetworkIdRegistry networkIds = new();
             EntryY = placement.Entry.Y
         };
 
+        // The fingerprint covers the building's COMPONENT attributes, not merely the fields this
+        // DTO happens to carry today, so a write to a not-yet-published attribute (condition today;
+        // floors/residents when they land) still moves the revision.
+        var fingerprint = "missing";
         if (world is null || networkIds.TryGetEntity(networkId, out var entity) is false || !world.IsAlive(entity))
+        {
+            status.Revision = ObserveRevision(networkId.Value, fingerprint);
             return status;
+        }
 
         if (world.Has<Property>(entity))
         {
@@ -3882,7 +3953,86 @@ private readonly NetworkIdRegistry networkIds = new();
             status.District = school.District;
         }
 
+        fingerprint = BuildingFingerprint(world, entity);
+        status.Revision = ObserveRevision(networkId.Value, fingerprint);
         return status;
+    }
+
+    /// <summary>One per-building revision counter: the attribute fingerprint it was last observed at, and the int.</summary>
+    private readonly record struct BuildingRevision(string Fingerprint, int Value);
+
+    /// <summary>
+    /// A stable fingerprint of every attribute a building component carries — the change detector
+    /// behind the per-building revision (card t_6090bf22). Culture-invariant, so the same world
+    /// fingerprints identically on every machine.
+    /// </summary>
+    private static string BuildingFingerprint(World world, Entity entity)
+    {
+        var text = new StringBuilder(160);
+        if (world.Has<Property>(entity))
+        {
+            var property = world.Get<Property>(entity);
+            text.Append("Property|").Append(property.Name)
+                .Append('|').Append(property.District)
+                .Append('|').Append(property.Owner.Id)
+                .Append('|').Append(property.UnitCount.ToString(CultureInfo.InvariantCulture))
+                .Append('|').Append(property.Condition.ToString("R", CultureInfo.InvariantCulture))
+                .Append('|').Append(property.NeighbourhoodScore.ToString("R", CultureInfo.InvariantCulture))
+                .Append('|').Append(property.MonthlyUpkeep.Cents.ToString(CultureInfo.InvariantCulture))
+                .Append('|').Append(property.IsShelter);
+        }
+        else if (world.Has<Office>(entity))
+        {
+            var office = world.Get<Office>(entity);
+            text.Append("Office|").Append(office.OfficeName)
+                .Append('|').Append(office.Company.Id)
+                .Append('|').Append(office.Capacity.ToString(CultureInfo.InvariantCulture))
+                .Append('|').Append(office.OperatingCostPerCycle.Cents.ToString(CultureInfo.InvariantCulture))
+                .Append('|').Append(office.SeatsUsed.ToString(CultureInfo.InvariantCulture))
+                .Append('|').Append(office.IsClosed);
+        }
+        else if (world.Has<School>(entity))
+        {
+            var school = world.Get<School>(entity);
+            text.Append("School|").Append(school.Name)
+                .Append('|').Append(school.District)
+                .Append('|').Append(school.Capacity.ToString(CultureInfo.InvariantCulture))
+                .Append('|').Append(school.Quality.ToString("R", CultureInfo.InvariantCulture))
+                .Append('|').Append(school.Emphasis.ToString())
+                .Append('|').Append(school.MonthlyCost.Cents.ToString(CultureInfo.InvariantCulture))
+                .Append('|').Append(school.Owner.Id)
+                .Append('|').Append(school.Enrolled.ToString(CultureInfo.InvariantCulture));
+        }
+        else
+        {
+            text.Append("none");
+        }
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// The revision for one building: 1 when first observed, and +1 on the first read that sees a
+    /// DIFFERENT attribute fingerprint. A read that observes no change returns the same int, so two
+    /// reads around an attribute write differ and two reads of a quiet building do not.
+    /// </summary>
+    private int ObserveRevision(ulong networkId, string fingerprint)
+    {
+        lock (revisionGate)
+        {
+            if (buildingRevisions.TryGetValue(networkId, out var known))
+            {
+                if (string.Equals(known.Fingerprint, fingerprint, StringComparison.Ordinal))
+                    return known.Value;
+
+                known = new BuildingRevision(fingerprint, known.Value + 1);
+                buildingRevisions[networkId] = known;
+                return known.Value;
+            }
+
+            var initial = new BuildingRevision(fingerprint, 1);
+            buildingRevisions[networkId] = initial;
+            return initial.Value;
+        }
     }
 
     private int CountUnplacedBuildings()
