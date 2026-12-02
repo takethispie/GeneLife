@@ -139,7 +139,10 @@ public class WorkScheduleSystem : ISimulationSystem
             schedule.IsAtWork = true;
             schedule.ShiftTicksRemaining = shiftLength;
             schedule.LastShiftStartTick = tick;
-            action = new CurrentAction(ActionType.Working, 0f);
+            // The shift length lives on WorkSchedule (it is what ends the shift), but CurrentAction
+            // must carry it too: /api/data shows this as the countdown, and the action ledger reads it
+            // as the open span's expected end. Without it the in-flight work span has no width.
+            action = new CurrentAction(ActionType.Working, shiftLength / (float)economy.Clock.TicksPerSecond);
             record.ShiftsExpected++;
             world.Get<WorkSchedule>(entity) = schedule;
             world.Get<CurrentAction>(entity) = action;

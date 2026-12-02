@@ -69,8 +69,8 @@ public class GenosActionLedgerTests
     {
         var ledger = new GenosActionLedger();
 
-        // A work shift carries no TimeRemaining: its expected end is its start, which promises no
-        // forward span. It must stay open — and unpromised — until the shift really ends.
+        // An action whose length the sim never announces: its expected end is its start, which
+        // promises no forward span. It must stay open — and unpromised — until the action changes.
         ledger.Observe("work", 100, durationTicks: 0, dayStartTick: 0);
         Assert.True(ledger.HasOpen);
         Assert.Equal(100, ledger.OpenStartTick);
@@ -86,6 +86,45 @@ public class GenosActionLedgerTests
         Assert.Equal("work", entry.ActionType);
         Assert.Equal(100, entry.StartTick);
         Assert.Equal(575, entry.EndTick);
+    }
+
+    [Fact]
+    public void A_span_that_learns_its_duration_a_tick_late_keeps_its_start_and_gains_its_end()
+    {
+        var ledger = new GenosActionLedger();
+
+        // The observer runs before the system that assigns a shift's length, so the span is visible
+        // one tick before its duration is: the open block must not be a zero-width sliver for ever.
+        ledger.Observe("work", 100, durationTicks: 0, dayStartTick: 0);
+        Assert.Equal(100, ledger.OpenExpectedEndTick);
+
+        ledger.Observe("work", 101, durationTicks: 75, dayStartTick: 0);
+
+        Assert.True(ledger.HasOpen);
+        Assert.Equal("work", ledger.OpenAction);
+        Assert.Equal(100, ledger.OpenStartTick);
+        Assert.Equal(175, ledger.OpenExpectedEndTick);
+    }
+
+    [Fact]
+    public void Learning_the_duration_does_not_splice_a_second_span_at_the_expected_end()
+    {
+        var ledger = new GenosActionLedger();
+
+        ledger.Observe("work", 100, durationTicks: 0, dayStartTick: 0);
+        ledger.Observe("work", 101, durationTicks: 75, dayStartTick: 0);
+
+        // Still the same action on the tick its duration elapses: closed at its duration, and NOT
+        // re-opened for that tick (that would leave a one-tick phantom block on the strip).
+        ledger.Observe("work", 175, durationTicks: 75, dayStartTick: 0);
+        Assert.False(ledger.HasOpen);
+
+        ledger.Observe("idle", 176, durationTicks: 0, dayStartTick: 0);
+
+        var entry = Assert.Single(ledger.Closed);
+        Assert.Equal("work", entry.ActionType);
+        Assert.Equal(100, entry.StartTick);
+        Assert.Equal(175, entry.EndTick);
     }
 
     [Fact]

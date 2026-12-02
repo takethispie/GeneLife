@@ -39,7 +39,13 @@ public class ActionSystem : ISimulationSystem
         ref Needs needs)
     {
         if (action.Type == ActionType.Working)
+        {
+            // WorkScheduleSystem owns when a shift ends, so this never completes here - but the
+            // countdown must move: the client renders it and the action ledger reads it as the open
+            // span's expected end (a frozen value would report the shift at full length forever).
+            action.TimeRemaining = MathF.Max(0f, action.TimeRemaining - deltaTime);
             return;
+        }
 
         var modifier = world.TryGet<NeedsModifier>(entity, out var stored)
             ? stored

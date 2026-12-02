@@ -11,7 +11,7 @@ namespace Genelife.Api.Services;
 ///
 /// <para><b>A span never stretches past its duration.</b> When the action declared a duration the
 /// entry is closed at <c>startTick + durationTicks</c> even if no completion ever arrives (a stuck
-/// action). When it declared none (a work shift carries no <c>TimeRemaining</c>) the entry is closed
+/// action). When it declared none (an action the sim never announced a length for) the entry is closed
 /// at the tick the action actually changed — measured, never guessed.</para>
 ///
 /// <para><b>One day of data.</b> <see cref="Prune"/> drops spans that started before the current
@@ -69,6 +69,10 @@ public sealed class GenosActionLedger
             lastDayStart = dayStartTick;
         }
 
+        // Captured before Advance: the safety net in Advance may close this span at its elapsed
+        // duration, and the same action must not be re-opened for the tick it was force-closed on.
+        var continuing = HasOpen && openAction == actionType;
+
         Advance(tick);
 
         if (string.IsNullOrEmpty(actionType) || actionType == IdleAction)
@@ -77,8 +81,11 @@ public sealed class GenosActionLedger
             return;
         }
 
-        if (HasOpen && openAction == actionType)
+        if (continuing)
+        {
+            FillInOpenDuration(durationTicks);
             return;
+        }
 
         Start(actionType, tick, durationTicks);
     }
@@ -100,6 +107,23 @@ public sealed class GenosActionLedger
         openExpectedEndTick = tick + duration;
         openHasDuration = duration > 0;
         HasOpen = true;
+    }
+
+    /// <summary>
+    /// Gives an open span the expected end it opened without. The action systems that assign a length
+    /// run after this observer, so the first tick a span is visible can still carry no duration (a
+    /// shift gets its length from <c>WorkScheduleSystem</c>, order 330). When the duration arrives the
+    /// span gains its end — anchored at its START, never at the tick it was learned — without moving.
+    /// Returns true when the end was filled in.
+    /// </summary>
+    public bool FillInOpenDuration(int durationTicks)
+    {
+        if (!HasOpen || openHasDuration || durationTicks <= 0)
+            return false;
+
+        openExpectedEndTick = openStartTick + durationTicks;
+        openHasDuration = true;
+        return true;
     }
 
     /// <summary>
