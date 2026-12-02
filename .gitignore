@@ -18,3 +18,8 @@ TestResults
 
 # Local secrets
 .env
+scripts/__pycache__/
+scripts/landed-queue.jsonl
+scripts/landed-journal.jsonl
+scripts/auto_lander_state.json
+scripts/automation-rev.json
