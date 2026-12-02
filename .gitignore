@@ -5,9 +5,9 @@ bin
 .idea
 *DotSettings.user
 package-lock.json
-# The browser client's lockfile IS tracked: CI runs `npm ci` and setup-node caches it
-# (see .github/workflows/ci.yml, the `client` and `admin-e2e` jobs).
-!clients/browser/package-lock.json
+# The admin-e2e lockfile IS tracked: CI runs `npm ci` and setup-node caches it
+# (see .github/workflows/ci.yml, the `admin-e2e` job).
+!clients/admin-e2e/package-lock.json
 launchsettings.json
 .VSCodeCounter
 .DS_Store
@@ -28,3 +28,6 @@ scripts/automation-rev.json
 clients/admin-e2e/node_modules/
 clients/admin-e2e/playwright-report-admin/
 clients/admin-e2e/test-results-admin/
+
+# clients/admin-e2e pins its Playwright/typescript versions; `npm ci` requires the lock.
+!clients/admin-e2e/package-lock.json
