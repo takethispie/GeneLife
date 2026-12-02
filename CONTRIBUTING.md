@@ -26,6 +26,8 @@ gh pr create --fill
 
 **The branch you PUSH must carry that name — MANDATORY.** Dispatcher and worktree defaults (`wt/t_<cardid>`, `worktree-*`, a bare `fix/...` with no handle) are not acceptable on a pushed branch: the name is how a PR is attributed and how the next reader finds its owner. If your worktree was created under a default name, rename before the first push — `git branch -m <type>/<handle>/<slug>` then `git push -u origin <same>` — and never push a second branch alongside it.
 
+**Work in YOUR OWN git worktree — MANDATORY.** Never edit or commit in the shared clone (`G:/dev/GeneLife`, `G:/dev/GeneLife.Desktop`). That clone is the primary checkout other agents build and measure from; whoever resets it to `develop` destroys your working tree, and a build taken from it is not reproducible. Create `../.worktrees/<card>` (or `../GeneLife-<handle>`) on your branch, work there, and leave the shared clone on `develop` and clean when you finish. A worker found in the shared clone has its work moved out before it continues.
+
 **Commit as you go — checkpoints are MANDATORY.** Commit on your branch after each meaningful step, and at least every ~10 minutes, including work that does not build yet, and push it. A run that is killed, times out or is blocked loses every uncommitted file, and the next attempt redoes the whole investigation from zero — three consecutive runs of one card did exactly that. `wip:` messages are fine; the point is that the state survives. An empty branch after a long run reads as the task not being worked.
 
 ### Who merges

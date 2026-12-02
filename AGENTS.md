@@ -44,6 +44,7 @@ Just use the tools or commands; there's no need to mention memory checks in your
 - **Put the card id in the PR title.** On a kanban-driven team the card's work is associated with the board through the PR title; a card id that appears only in the PR body has been mis-attributed (a PR quoting the origin card was credited to it instead of its own card).
 - Keep CI green (`.github/workflows/ci.yml`). `develop` and `master` are both PR-protected with four required checks, so a direct push is rejected.
 - Merging is not your job: the auto-lander merges a green PR once the card behind it is `done`. Agents never merge their own PRs, and **only the product owner merges `master`**, by hand.
+- **Work in your OWN worktree, never in the shared clone — MANDATORY.** `G:/dev/GeneLife` and `G:/dev/GeneLife.Desktop` are the primary checkouts that the team builds, measures and screenshots from. Editing them directly means: any agent that resets them to `develop` deletes your uncommitted work, and any build taken from them silently contains someone else's half-finished change. Create `../.worktrees/<card>` (or `../GeneLife-<handle>`) on your branch, work there, and leave the shared clone on `develop` and clean when you finish. A worker found editing the shared clone has its work moved to a worktree before it continues.
 - After the merge, refresh your worktree: `git fetch origin && git rebase origin/develop`.
 
 ## Tests
