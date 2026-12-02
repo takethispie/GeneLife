@@ -193,4 +193,26 @@ public class MapBuildingPlaneTests
             after.Revision > before.Revision,
             $"a condition-only write did not move the revision ({before.Revision} -> {after.Revision})");
     }
+
+    /// <summary>
+    /// The batch detail build answers request order, skips unknown ids and collapses duplicates —
+    /// the shape the endpoint's `?ids=` read relies on.
+    /// </summary>
+    [Fact]
+    public void Batch_detail_skips_unknown_ids_and_preserves_request_order()
+    {
+        using var engine = NewEngine();
+        Populate(engine);
+
+        var ids = engine.MapContext!.Map.Placements.Keys
+            .Select(id => id.Value)
+            .OrderBy(value => value)
+            .Take(3)
+            .ToList();
+
+        var batch = engine.BuildMapBuildings(new[] { ids[2], 987_654_321UL, ids[0], ids[0] });
+
+        Assert.Equal(new[] { ids[2], ids[0] }, batch.Select(building => building.NetworkId));
+        Assert.All(batch, building => Assert.True(building.Revision > 0));
+    }
 }

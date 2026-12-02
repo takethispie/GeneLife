@@ -292,7 +292,6 @@ public static class MapEndpoints
                 ? all
                 : all.Where(building => building.Revision > since.Value).ToList();
 
-        var byId = all.ToDictionary(building => building.NetworkId);
         var wanted = new List<ulong>();
         var seen = new HashSet<ulong>();
         foreach (var raw in ids.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -303,15 +302,9 @@ public static class MapEndpoints
             wanted.Add(id);
         }
 
-        var result = new List<MapBuildingStatus>(wanted.Count);
-        foreach (var id in wanted)
-        {
-            if (!byId.TryGetValue(id, out var building))
-                continue;
-            if (since is not null && building.Revision <= since.Value)
-                continue;
-            result.Add(building);
-        }
+        var result = simulationManager.GetMapBuildings(wanted);
+        if (since is not null)
+            result = result.Where(building => building.Revision > since.Value).ToList();
         return result;
     }
 

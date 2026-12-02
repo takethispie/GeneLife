@@ -1,6 +1,6 @@
 # The map protocol - manifest, chunks, overview and land use
 
-The world map is served over four idempotent HTTP GET endpoints. Nothing viewport-shaped is
+The world map is served over six idempotent HTTP GET endpoints. Nothing viewport-shaped is
 streamed as pixels: the server publishes the **world** and the **rule** for what to draw; the
 client owns the pixels.
 

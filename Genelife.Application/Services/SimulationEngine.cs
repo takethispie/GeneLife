@@ -3902,6 +3902,35 @@ private readonly NetworkIdRegistry networkIds = new();
         }
     }
 
+    /// <summary>
+    /// The batch detail read (card t_6090bf22): the statuses of exactly the ids asked for, under ONE
+    /// write lock. Unknown ids are skipped rather than 404'd. It deliberately does NOT run the
+    /// placement reconcile that <see cref="BuildMapStatus"/> does — a hover prefetch asks for a
+    /// handful of ids and must not pay a whole-map health scan for each one.
+    /// </summary>
+    public List<MapBuildingStatus> BuildMapBuildings(IReadOnlyList<ulong> ids)
+    {
+        using (WriteLock())
+        {
+            var result = new List<MapBuildingStatus>(ids.Count);
+            if (mapContext is null)
+                return result;
+
+            var seen = new HashSet<ulong>();
+            foreach (var id in ids)
+            {
+                if (id == 0 || !seen.Add(id))
+                    continue;
+
+                var networkId = new NetworkId(id);
+                if (mapContext.Map.TryGetPlacement(networkId, out var placement))
+                    result.Add(BuildMapBuilding(networkId, placement));
+            }
+
+            return result;
+        }
+    }
+
     private MapBuildingStatus BuildMapBuilding(NetworkId networkId, Placement placement)
     {
         var status = new MapBuildingStatus

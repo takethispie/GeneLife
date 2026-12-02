@@ -571,6 +571,8 @@ public class SimulationManager : IHostedService, IDisposable
 
     public MapBuildingStatus? GetMapBuilding(ulong networkId) => engine.BuildMapBuilding(networkId);
 
+    public List<MapBuildingStatus> GetMapBuildings(IReadOnlyList<ulong> ids) => engine.BuildMapBuildings(ids);
+
     public async Task<List<CompanyStatus>> GetAllCompaniesAsync()
     {
         if (readModelStore != null)
