@@ -112,9 +112,12 @@ public class SimulationEngine : IDisposable
     private const int WorldDataMaxStaleTicks = 40;
     // Appearance is a pure function of traits, age band and version. Snapshot
     // construction is the only writer, and it runs under the world lock (tick)
-    // or the snapshot consumer's read lock, so no extra synchronisation is
-    // needed. Cleared on Initialize/Shutdown.
-    private readonly Dictionary<Entity, AppearanceCacheEntry> appearanceCache = new();
+    // or the snapshot consumer's READ lock (t_7a31c312) — and read locks are
+    // shared, so the /api/data consumer refreshing the cached copy and a request
+    // path building genoses at the same time are two concurrent WRITERS. Plain
+    // Dictionary storage corrupts there ("collection's state is no longer
+    // correct") and 500s /api/data (t_ad8c2f18). Cleared on Initialize/Shutdown.
+    private readonly ConcurrentDictionary<Entity, AppearanceCacheEntry> appearanceCache = new();
     // Reader/writer lock: the tick holds the write lock while it mutates the
     // world, and read-only accessors take the read lock so HTTP and broadcast
     // readers do not serialize against each other or against snapshot builds.
