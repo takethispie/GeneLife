@@ -54,6 +54,27 @@ public sealed class GenosActionLedgerStore
         return stale.Count;
     }
 
+    /// <summary>
+    /// Settles every ledger whose genos was NOT observed on this tick — a genos who died, was
+    /// despawned or otherwise left the world while an action was open. Without it that span stays open
+    /// for ever, because the only thing that ever closed a span was the same genos' next action
+    /// (t_be815b97). Returns how many open spans were closed.
+    /// </summary>
+    public int SettleUnseen(IReadOnlySet<ulong> observedThisTick, long tick, long dayStartTick)
+    {
+        var closed = 0;
+        foreach (var (networkId, ledger) in ledgers)
+        {
+            if (observedThisTick.Contains(networkId))
+                continue;
+
+            if (ledger.Settle(tick, dayStartTick))
+                closed++;
+        }
+
+        return closed;
+    }
+
     /// <summary>Drops every ledger (world reset / shutdown).</summary>
     public void Clear() => ledgers.Clear();
 }

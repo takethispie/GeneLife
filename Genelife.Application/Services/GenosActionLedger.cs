@@ -64,10 +64,7 @@ public sealed class GenosActionLedger
     public void Observe(string actionType, long tick, int durationTicks, long dayStartTick)
     {
         if (dayStartTick != lastDayStart)
-        {
-            Prune(dayStartTick);
-            lastDayStart = dayStartTick;
-        }
+            RollTo(dayStartTick);
 
         // Captured before Advance: the safety net in Advance may close this span at its elapsed
         // duration, and the same action must not be re-opened for the tick it was force-closed on.
@@ -156,11 +153,54 @@ public sealed class GenosActionLedger
     }
 
     /// <summary>
-    /// Drops closed spans that started before <paramref name="dayStartTick"/> — the day rollover. The
-    /// open span is kept: a genos still inside yesterday's action is still inside it now.
+    /// Applies a day boundary. Closed spans from the previous day are dropped, and an open span that
+    /// already ENDED before the new day is dropped rather than carried into today: it is not in
+    /// flight, it finished yesterday. A span still running across the boundary (its declared end is
+    /// inside the new day, or it declared no duration at all) is kept — the genos really is inside it.
     /// </summary>
-    public int Prune(long dayStartTick) =>
-        closed.RemoveAll(entry => entry.StartTick < dayStartTick);
+    public int Prune(long dayStartTick)
+    {
+        if (HasOpen && openHasDuration && openExpectedEndTick < dayStartTick)
+            DropOpen();
+
+        return closed.RemoveAll(entry => entry.StartTick < dayStartTick);
+    }
+
+    /// <summary>
+    /// Settles a ledger the tick loop did not observe this tick: a genos who died, was despawned or
+    /// otherwise left the world while an action was open. That entity is gone, so no action transition
+    /// will ever close the span, and every consumer of the ledger would keep seeing an action the
+    /// simulation has already ended (t_be815b97). The span is closed at <paramref name="tick"/> —
+    /// clamped to a declared expected end — and the day rollover is applied, so a genos who vanished
+    /// yesterday cannot stain today. Returns true when a span was closed.
+    /// </summary>
+    public bool Settle(long tick, long dayStartTick)
+    {
+        if (dayStartTick != lastDayStart)
+            RollTo(dayStartTick);
+
+        if (!HasOpen)
+            return false;
+
+        Advance(tick);
+        if (HasOpen)
+            Close(tick);
+
+        return true;
+    }
+
+    private void RollTo(long dayStartTick)
+    {
+        lastDayStart = dayStartTick;
+        Prune(dayStartTick);
+    }
+
+    /// <summary>Forgets the open span without recording it: it belongs to a day that is already gone.</summary>
+    private void DropOpen()
+    {
+        HasOpen = false;
+        openAction = string.Empty;
+    }
 
     /// <summary>Drops everything (world reset / shutdown).</summary>
     public void Clear()
