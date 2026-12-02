@@ -56,6 +56,22 @@ public sealed class MapBuildingStatus
     public int EntryX { get; set; }
     public int EntryY { get; set; }
     public ulong? OwnerNetworkId { get; set; }
+
+    /// <summary>
+    /// The building's per-building revision: one int, bumped by the server whenever any of the
+    /// building's attributes change. It is the invalidation key for a client's detail cache —
+    /// a payload with a different revision than the cached record replaces that record even
+    /// inside its TTL.
+    ///
+    /// <para><b>0 means "not published" and is never a real revision.</b> A server that predates
+    /// this field omits it (deserialises as 0); the current server publishes 1 for a freshly
+    /// generated building and increments on the first read that observes an attribute change.</para>
+    ///
+    /// <para>Per building, not per world, so a single hovered record can move without purging the
+    /// chunk cache. The values are aggregateable when a whole-screen <c>since</c> read is wanted:
+    /// the maximum over the buildings of a chunk is that chunk's revision.</para>
+    /// </summary>
+    public int Revision { get; set; }
 }
 
 public sealed class MapTileStatus

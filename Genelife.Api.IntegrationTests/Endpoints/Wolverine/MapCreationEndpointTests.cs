@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Genelife.Api.Auth;
 using Genelife.Api.DTOs;
+using Genelife.Api.Endpoints.Wolverine;
 using Genelife.TestSupport;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -275,5 +276,157 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
         // A stale spec hash is refused so the client re-fetches the manifest.
         var stale = await player.GetAsync("/api/map/landuse?specHash=deadbeef", CancellationToken);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+    }
+
+    /// <summary>
+    /// Layer A's sparse plane must be ON the wire: every chunk carries one entry per anchored
+    /// building (an empty list is authoritative, never null), and the whole batch's planes cost no
+    /// more than 64 bytes of verbose JSON per building.
+    /// </summary>
+    [Fact]
+    public async Task Chunks_publish_the_sparse_building_id_plane()
+    {
+        var client = CreateClient(AdminToken());
+        await EnsureSimulationRunning(client);
+
+        var created = await client.PostAsJsonAsync(
+            "/api/map/create",
+            Request(confirm: true, seed: 91, population: 8),
+            CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+
+        var player = CreateClient(PlayerToken());
+        var manifest = await player.GetFromJsonAsync<MapManifest>("/api/map/manifest", CancellationToken);
+        Assert.NotNull(manifest);
+
+        var batch = await player.GetFromJsonAsync<MapChunkBatch>(
+            $"/api/map/chunks?cxMin=0&cyMin=0&cxMax={manifest!.ChunksPerSideX - 1}&cyMax={manifest.ChunksPerSideY - 1}",
+            CancellationToken);
+        Assert.NotNull(batch);
+
+        var option = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+        var buildings = 0;
+        foreach (var chunk in batch!.Chunks)
+        {
+            Assert.NotNull(chunk.BuildingIds);
+            foreach (var entry in chunk.BuildingIds!)
+            {
+                Assert.InRange(entry.TileIndex, 0, MapChunkProtocol.ChunkSize * MapChunkProtocol.ChunkSize - 1);
+                Assert.NotEqual(0UL, entry.BuildingId);
+                buildings++;
+            }
+
+            if (chunk.BuildingIds!.Count > 0)
+            {
+                var bytes = JsonSerializer.Serialize(chunk.BuildingIds, option).Length;
+                Assert.True(
+                    bytes <= 64 * chunk.BuildingIds!.Count,
+                    $"chunk({chunk.Cx},{chunk.Cy}) plane costs {bytes} B for {chunk.BuildingIds!.Count} buildings");
+            }
+        }
+
+        Assert.Equal(batch.Buildings.Count, buildings);
+        Assert.True(buildings > 0, "the chunk batch published no building ids");
+    }
+
+    /// <summary>
+    /// `?ids=` is the batch detail read: one call answers the hovered + selected + neighbour set,
+    /// UNKNOWN ids are skipped rather than 404ing, and `since` filters on the per-building revision.
+    /// </summary>
+    [Fact]
+    public async Task Batch_building_read_answers_a_mixed_known_and_unknown_set()
+    {
+        var client = CreateClient(AdminToken());
+        await EnsureSimulationRunning(client);
+
+        var created = await client.PostAsJsonAsync(
+            "/api/map/create",
+            Request(confirm: true, seed: 81, population: 8),
+            CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+
+        var player = CreateClient(PlayerToken());
+        var all = await player.GetFromJsonAsync<List<MapBuildingStatus>>("/api/map/buildings", CancellationToken);
+        Assert.NotNull(all);
+        Assert.True(all!.Count >= 3);
+        Assert.All(all, building => Assert.True(building.Revision > 0, "a building published revision 0"));
+
+        var chosen = all.Take(3).ToList();
+        var requested = string.Join(',', chosen.Select(building => building.NetworkId).Append(987_654_321UL));
+
+        var batch = await player.GetFromJsonAsync<List<MapBuildingStatus>>(
+            $"/api/map/buildings?ids={requested}", CancellationToken);
+        Assert.NotNull(batch);
+        Assert.Equal(chosen.Select(building => building.NetworkId), batch!.Select(building => building.NetworkId));
+
+        // `since` at the current maximum revision answers nothing: nothing has moved since.
+        var maxRevision = chosen.Max(building => building.Revision);
+        var fresh = await player.GetFromJsonAsync<List<MapBuildingStatus>>(
+            $"/api/map/buildings?ids={string.Join(',', chosen.Select(building => building.NetworkId))}&since={maxRevision}",
+            CancellationToken);
+        Assert.NotNull(fresh);
+        Assert.Empty(fresh!);
+    }
+
+    /// <summary>
+    /// The per-building revision is on the wire and MOVES across an attribute write: that is what
+    /// lets a client replace one cached detail record without purging its chunk cache.
+    /// </summary>
+    [Fact]
+    public async Task Detail_revision_moves_across_an_attribute_write()
+    {
+        var client = CreateClient(AdminToken());
+        await EnsureSimulationRunning(client);
+
+        var created = await client.PostAsJsonAsync(
+            "/api/map/create",
+            Request(confirm: true, seed: 82, population: 8),
+            CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+
+        var player = CreateClient(PlayerToken());
+        var all = await player.GetFromJsonAsync<List<MapBuildingStatus>>("/api/map/buildings", CancellationToken);
+        Assert.NotNull(all);
+        var property = all!.First(building => building.Kind == "Residential");
+
+        var before = await player.GetFromJsonAsync<MapBuildingStatus>(
+            $"/api/map/buildings/{property.NetworkId}", CancellationToken);
+        Assert.NotNull(before);
+        Assert.True(before!.Revision > 0);
+
+        var patch = await client.PatchAsJsonAsync(
+            $"/api/housing/properties/{property.NetworkId}",
+            new UpdatePropertyRequest("Renamed by t_6090bf22", null, null),
+            CancellationToken);
+        Assert.Equal(HttpStatusCode.Accepted, patch.StatusCode);
+
+        using var document = JsonDocument.Parse(await patch.Content.ReadAsStringAsync(CancellationToken));
+        await WaitForCommandResultAsync(client, document.RootElement.GetProperty("commandId").GetGuid());
+
+        var after = await player.GetFromJsonAsync<MapBuildingStatus>(
+            $"/api/map/buildings/{property.NetworkId}", CancellationToken);
+        Assert.NotNull(after);
+        Assert.Equal("Renamed by t_6090bf22", after!.Name);
+        Assert.True(
+            after.Revision > before.Revision,
+            $"revision did not move across an attribute write ({before.Revision} -> {after.Revision})");
+    }
+
+    private static async Task<JsonElement> WaitForCommandResultAsync(HttpClient client, Guid commandId)
+    {
+        for (var attempt = 0; attempt < 200; attempt++)
+        {
+            var response = await client.GetAsync($"/api/commands/{commandId}", CancellationToken);
+            if (response.StatusCode == HttpStatusCode.OK)
+            {
+                using var document = JsonDocument.Parse(
+                    await response.Content.ReadAsStringAsync(CancellationToken));
+                return document.RootElement.Clone();
+            }
+
+            await Task.Delay(25, CancellationToken);
+        }
+
+        throw new TimeoutException($"Command {commandId} was not applied in time.");
     }
 }

@@ -148,6 +148,41 @@ public sealed class MapChunk
     public int Cx { get; set; }
     public int Cy { get; set; }
     public List<MapTileRun> Tiles { get; set; } = new();
+
+    /// <summary>
+    /// LAYER A's sparse <b>building-id plane</b> for this chunk: one entry per BUILDING whose
+    /// anchor tile lies in the chunk, carrying the building's network id and the chunk-local
+    /// row-major index of that anchor tile (<c>y * ChunkSize + x</c>).
+    ///
+    /// <para><b>Sparse, never dense.</b> A dense grid would be <c>ChunkSize²</c> entries (16 KB
+    /// at 64×64) for a chunk that may hold forty buildings; this costs one entry per building
+    /// (~36 B of verbose JSON), so it can ride the long-lived chunk cache.</para>
+    ///
+    /// <para><b>NULL means "this server does not publish a plane"</b> (an older server); an
+    /// <b>EMPTY list means "this chunk holds no buildings"</b>, which is authoritative. A client
+    /// must not conflate the two: an empty plane says the ground is empty, an absent plane falls
+    /// back to the placement list. The current server always publishes the plane, so a chunk with
+    /// no buildings carries an empty list — never null.</para>
+    /// </summary>
+    public List<MapBuildingTileRef>? BuildingIds { get; set; }
+}
+
+/// <summary>
+/// One entry of a chunk's sparse building-id plane: the network id of a building and the
+/// CHUNK-LOCAL row-major index (<c>y * ChunkSize + x</c>) of its anchor tile.
+///
+/// <para>The anchor tile is what addresses the building to the chunk — the footprint (a
+/// <see cref="MapBuildingStatus"/>) answers "is this tile inside the building". A footprint that
+/// straddles a chunk edge is therefore listed in the chunk that holds its anchor, never in the
+/// neighbour, and two buildings never share an anchor tile.</para>
+/// </summary>
+public sealed class MapBuildingTileRef
+{
+    /// <summary>Chunk-local row-major anchor tile index, <c>0 .. ChunkSize²-1</c>.</summary>
+    public int TileIndex { get; set; }
+
+    /// <summary>The building's network id; never 0.</summary>
+    public ulong BuildingId { get; set; }
 }
 
 /// <summary>

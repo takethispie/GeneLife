@@ -264,9 +264,49 @@ public static class MapEndpoints
             : Results.Ok(landUse);
     }
 
+    /// <summary>
+    /// The building index — and, when <paramref name="ids"/> is supplied, the BATCH DETAIL read.
+    ///
+    /// <para>No <paramref name="ids"/>: every placement in the world, unchanged (the index the
+    /// client fetches once at map open).</para>
+    ///
+    /// <para><paramref name="ids"/>: the details of exactly those buildings, comma-separated —
+    /// one call returns the hovered + selected + neighbour set instead of one coalesced GET per id.
+    /// UNKNOWN ids are skipped, never a 404: a mixed known/unknown set answers the known subset.
+    /// Order follows the request, duplicates are collapsed.</para>
+    ///
+    /// <para><paramref name="since"/>: only buildings whose per-building <c>revision</c> is
+    /// GREATER than the supplied value. With no ids it filters the whole index, so a whole-screen
+    /// read can use one number.</para>
+    /// </summary>
     [WolverineGet("/api/map/buildings")]
-    public static List<MapBuildingStatus> GetBuildings(SimulationManager simulationManager) =>
-        simulationManager.GetMapStatus().BuildingList;
+    public static List<MapBuildingStatus> GetBuildings(
+        string? ids,
+        int? since,
+        SimulationManager simulationManager)
+    {
+        var all = simulationManager.GetMapStatus().BuildingList;
+
+        if (string.IsNullOrWhiteSpace(ids))
+            return since is null
+                ? all
+                : all.Where(building => building.Revision > since.Value).ToList();
+
+        var wanted = new List<ulong>();
+        var seen = new HashSet<ulong>();
+        foreach (var raw in ids.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            // An unparseable or zero token is an UNKNOWN id — skipped, not a 400.
+            if (!ulong.TryParse(raw, out var id) || id == 0 || !seen.Add(id))
+                continue;
+            wanted.Add(id);
+        }
+
+        var result = simulationManager.GetMapBuildings(wanted);
+        if (since is not null)
+            result = result.Where(building => building.Revision > since.Value).ToList();
+        return result;
+    }
 
     [WolverineGet("/api/map/buildings/{networkId}")]
     public static IResult GetBuilding(ulong networkId, SimulationManager simulationManager)
