@@ -43,6 +43,7 @@ than the CLI — the dispatcher injects them plus the worker lifecycle guidance.
 **A card in `ready` costs a spawned agent.** Park work with `--initial-status blocked`
 and release it deliberately; never leave a card `ready` unless it should run now.
 
+<<<<<<< HEAD
 ## The workflow a card travels (and who does what)
 
 ```
@@ -51,7 +52,7 @@ ready -> running -> [PR opened] -> review -> done
 ```
 
 1. **Worker.** Does the work on `<type>/<handle>/<slug>`, commits as it goes, pushes, opens
-   the PR (`scripts/card-pr.py` writes the card↔PR link as data, not prose) and moves the card
+   the PR (`scripts/card_pr.py` writes the card<->PR link as data, not prose) and moves the card
    to **`review`**. It does NOT complete the card: nothing is `done` before its PR is in develop.
 2. **Tech-leader.** Reads the diff, not just the checks, then **approves or requests changes**:
 
@@ -74,6 +75,33 @@ surfaced days later as a 500 on an unrelated PR. CI cannot see the question a re
 **Approval is not a formality, and it is not self-service.** A card is approved by the
 tech-leader; the tech-leader's own cards are approved by the tech-leader too (a second pass
 over the diff, marker and all), so nothing lands unread.
+
+## Automation is versioned HERE, deployed to the profile
+
+The scripts that run the board live in `scripts/` in this repo — the auto-lander that merges, the
+queue applier that closes cards, the PR helper that opens them, the board library they share, and
+their tests:
+
+```
+scripts/auto_lander.py            merges a review card whose PR is green AND approved
+scripts/landed_apply.py           applies landed-queue.jsonl: review -> done
+scripts/card_pr.py               opens the PR, writes branch_name, moves the card to review
+scripts/board_link.py            the board/gh/hermes access every one of them shares
+scripts/*_selftest.py            the controls; all of them must pass
+scripts/deploy_automation.py     copies them into the profile that cron runs
+```
+
+Why the copy exists: cron runs **files**, not git. So `develop` is the source of truth and the
+profile holds a deploy — and drift is a check, not a hope:
+
+```bash
+python scripts/deploy_automation.py --check    # exit 1 when the deployed copy is stale
+python scripts/deploy_automation.py --deploy   # write develop's copies into the profile
+```
+
+Deploy after merging a change to any of those files. This is not decoration: the merge gate
+(`REVIEW-APPROVED <head>`) used to exist only in `~/AppData/Local/hermes/profiles/tech-leader/`,
+so a profile rebuild silently reverted the team to merging on green CI.
 
 ## History
 
