@@ -50,6 +50,12 @@ public class SimulationEngine : IDisposable
     /// (GDD ch.08 §8.5(4)). Transient process memory — no new persistence, no schema change.
     /// </summary>
     private readonly ScheduleEventLog scheduleLog = new();
+    /// <summary>
+    /// The per-genos, day-scoped action ledger behind GET /api/genos/{networkId}/day: the closed spans
+    /// of the current in-game day plus the one in flight. Process memory, one day of data - the ribbon's
+    /// timeline is a read model, not new persistence (see GenosActionLedgerStore).
+    /// </summary>
+    private readonly GenosActionLedgerStore actionLedgers = new();
     private MapContext? mapContext;
     private MovementIndex? movementIndex;
     private MapMetricsSystem? mapMetrics;
@@ -537,6 +543,7 @@ private readonly NetworkIdRegistry networkIds = new();
             systems.Register(new AgingSystem(world, economy));
             systems.Register(new HealthSystem(world, economy));
             systems.Register(new DecisionSystem(world));
+            systems.Register(new ActionLedgerSystem(world, actionLedgers));
             systems.Register(new ActionSystem(world));
             systems.Register(new EducationSystem(world, economy));
             systems.Register(new EnrollmentSystem(world, economy));
@@ -670,6 +677,7 @@ private readonly NetworkIdRegistry networkIds = new();
             systems = null;
             history.Clear();
             scheduleLog.Clear();
+            actionLedgers.Clear();
             networkIds.Clear();
             _latest = null;
             appearanceCache.Clear();
@@ -2068,6 +2076,7 @@ private readonly NetworkIdRegistry networkIds = new();
         playerCommandResults.Clear();
         playerCommandAudit.Clear();
         scheduleLog.Clear();
+        actionLedgers.Clear();
     }
 
     private void RebuildMovementRequests()
@@ -4270,6 +4279,85 @@ private readonly NetworkIdRegistry networkIds = new();
                 Fact = pair.Value.Count,
                 SinceTick = pair.Value.First,
             });
+    }
+
+    /// <summary>
+    /// One genos' current-day action ledger - the ribbon's single timeline. Closed spans of the current
+    /// in-game day sorted by start tick, plus the span in flight. All values are ticks; the client scales
+    /// with <c>ticksPerDay</c>. A genos that has done nothing today yields <c>entries: []</c> and
+    /// <c>current: null</c>: no span is invented to fill the strip.
+    ///
+    /// <para>Returns null when the world is not running or the genos is unknown to it, which the endpoint
+    /// turns into a 404 rather than an empty-looking day.</para>
+    /// </summary>
+    public GenosDayStatus? BuildGenosDay(ulong networkId)
+    {
+        using (ReadLock())
+        {
+            if (!isRunning || world is null)
+                return null;
+
+            var ticksPerDay = Math.Max(1, clock.TicksPerDay);
+            var asOfTick = tick;
+            var dayStartTick = FloorToDayStart(asOfTick, ticksPerDay);
+
+            if (!actionLedgers.TryGet(networkId, out var ledger))
+            {
+                // The world knows this genos but nothing has been recorded yet. That is the honest
+                // empty day (a world restored from a snapshot starts with empty ledgers, and a genos
+                // that has stood still since the tick he appeared has no span): answer it, rather
+                // than pretend the genos does not exist. An id the world has never seen stays a 404.
+                if (!networkIds.TryGetEntity(new NetworkId(networkId), out var entity) ||
+                    !world.Has<CurrentAction>(entity))
+                {
+                    return null;
+                }
+
+                return new GenosDayStatus
+                {
+                    NetworkId = networkId,
+                    AsOfTick = asOfTick,
+                    DayStartTick = dayStartTick,
+                    TicksPerDay = ticksPerDay,
+                };
+            }
+
+            var day = new GenosDayStatus
+            {
+                NetworkId = networkId,
+                AsOfTick = asOfTick,
+                DayStartTick = dayStartTick,
+                TicksPerDay = ticksPerDay,
+            };
+
+            if (ledger.HasOpen)
+            {
+                day.Current = new GenosDayCurrentAction
+                {
+                    ActionType = ledger.OpenAction,
+                    StartTick = ledger.OpenStartTick,
+                    ExpectedEndTick = ledger.OpenExpectedEndTick,
+                };
+            }
+
+            foreach (var entry in ledger.Closed)
+            {
+                // Pruning happens on the tick thread; this filter keeps the read honest if a boundary
+                // landed between the last tick and this request.
+                if (entry.StartTick < dayStartTick)
+                    continue;
+
+                day.Entries.Add(new GenosDayAction
+                {
+                    ActionType = entry.ActionType,
+                    StartTick = entry.StartTick,
+                    EndTick = entry.EndTick,
+                });
+            }
+
+            day.Entries.Sort(static (left, right) => left.StartTick.CompareTo(right.StartTick));
+            return day;
+        }
     }
 
     private static long FloorToDayStart(long tick, int ticksPerDay) =>

@@ -95,6 +95,33 @@ public static class GenosEndpoints
         return Results.Ok(genos);
     }
 
+    /// <summary>
+    /// One genos' current in-game day: what he did today and what he is doing now. This is the whole
+    /// data source for the ribbon's single timeline — <c>entries</c> are CLOSED spans sorted by start
+    /// tick, <c>current</c> is the span in flight, and every value is a TICK: the client converts with
+    /// <c>ticksPerDay</c> and draws nothing outside the day.
+    ///
+    /// <para>
+    /// An empty day is <c>entries: []</c> and <c>current: null</c>; no span is ever invented to fill the
+    /// strip. <c>asOfTick</c> is the freshness stamp, so a client can tell a current payload from a
+    /// stale one instead of rendering a plausible zero.
+    /// </para>
+    ///
+    /// <para>
+    /// The path is singular (<c>/api/genos</c>) because it is the per-genos resource, not the
+    /// <c>/api/genoses</c> admin collection.
+    /// </para>
+    /// </summary>
+    [WolverineGet("/api/genos/{networkId}/day")]
+    public static IResult GetGenosDay(ulong networkId, SimulationManager simulationManager)
+    {
+        var day = simulationManager.GetGenosDay(networkId);
+        if (day is null)
+            return Results.NotFound(new { message = "Genos not found" });
+
+        return Results.Ok(day);
+    }
+
     [WolverinePost("/api/genoses/{networkId}/action")]
     public static IResult SetGenosAction(
         ulong networkId,
