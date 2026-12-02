@@ -6,18 +6,23 @@ NPC population simulation
 - Economy, housing and life-stage systems are implemented.
 - See [docs/plans/roadmap-v1/STATUS.md](docs/plans/roadmap-v1/STATUS.md) for verification and known limitations.
 
-## V3 Browser Client
-- Playable browser client at [`clients/browser`](clients/browser/README.md): PixiJS rendering, SignalR replication, interpolation, viewport filtering, input, HUD and reconnect recovery.
-- See [docs/plans/roadmap-v3/STATUS.md](docs/plans/roadmap-v3/STATUS.md) for verification and known limitations.
+## Clients
+- **Game client: Godot** (`GeneLife.Desktop`, separate repo) - Godot 4.7 mono, drawn from the
+  server's published world over HTTP + JSON.
+- **Operator surface: `Genelife.Web`** - the Blazor observatory (data, economy, housing,
+  lifecycle, map inspector). Not a game client.
+- The **PixiJS browser game client** (`clients/browser`) was decommissioned 2026-12-03. Its
+  admin Playwright harness survives as `clients/admin-e2e`. History: see
+  [docs/plans/roadmap-v3/STATUS.md](docs/plans/roadmap-v3/STATUS.md).
 
-Run the whole stack (PostgreSQL, API, web and the Vite client) with Aspire:
+Run the whole stack (PostgreSQL, API and the web observatory) with Aspire:
 
 ```bash
 dotnet run --project GeneLife.AppHost
 ```
 
-The AppHost launches the browser client on `http://localhost:5173` and injects
-`VITE_API_BASE_URL` from the API's external endpoint, so no local `.env` is needed.
+The AppHost launches the API and the `Genelife.Web` observatory on
+`http://localhost:5068`.
 
 ## V4 & V5 Status
 - V4 traits, relationships, attraction, reproduction and inheritance, and V5 appearance, consumption/utilities, social and live-operations features are implemented.
@@ -75,12 +80,11 @@ dotnet run --project Genelife.Performance.Tests/Genelife.Performance.Tests.cspro
 
 Tests use isolated Marten schemas and snapshot files, so repeated local runs do not share read-model state.
 
-Browser client checks:
+Observatory acceptance (the `admin-e2e` CI job):
 
 ```bash
-cd clients/browser
+cd clients/admin-e2e
 npm ci
-npm run typecheck && npm run lint && npm run test && npm run build
+npm run check:admin-fixtures   # fixtures vs Genelife.Contracts DTOs
+npm run test:e2e:admin         # Playwright against Genelife.Web
 ```
-
-See the [client README](clients/browser/README.md) for fixture mode, live E2E and the soak script.

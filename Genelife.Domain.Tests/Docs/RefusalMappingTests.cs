@@ -12,7 +12,9 @@ namespace Genelife.UnitTests.Docs;
 /// <summary>
 /// Guards the player-facing refusal vocabulary (GDD chapter 07 §7.6, acceptance check AC-4a's
 /// design half): every refusal the action path can emit has exactly one reason in the UI's closed
-/// set, and every code the shipped client already phrases is covered.
+/// set. The per-surface "the shipped client phrases it" guard was retired together with the
+/// browser client it read (decommissioned 2026-12-03); the mapping is still guarded by the dial
+/// floor, the producer-contains-the-string floor and the no-dead-reason check.
 ///
 /// One source: <c>GDD/mockups/assets/refusal-reasons.json</c>. The counts are never written down —
 /// the <b>dial</b> floor is derived from the action path's own closed set (<see cref="PlayerRefusal"/>),
@@ -31,7 +33,6 @@ namespace Genelife.UnitTests.Docs;
 public class RefusalMappingTests
 {
     private const string MappingPath = "GDD/mockups/assets/refusal-reasons.json";
-    private const string BrowserClientPath = "clients/browser/src/app/bootstrap.ts";
 
     /// <summary>Surfaces the mapping may declare. Only `dial` is required to be inside the enum.</summary>
     private static readonly string[] Surfaces = { "dial", "social", "engine", "system" };
@@ -108,18 +109,6 @@ public class RefusalMappingTests
         (produced.Except(mapped).OrderBy(c => c, StringComparer.Ordinal).ToArray(),
          mapped.Except(produced).OrderBy(c => c, StringComparer.Ordinal).ToArray());
 
-    /// <summary>Keys of the shipped client's phrasing map — the consumer that must be covered.</summary>
-    internal static ISet<string> ClientPhrasedCodes(string source)
-    {
-        var block = Regex.Match(source, @"messages:\s*Record<string,\s*string>\s*=\s*\{(?<body>[^}]*)\}",
-            RegexOptions.Singleline);
-        Assert.True(block.Success, $"{BrowserClientPath}: could not find the rejection phrasing map.");
-
-        return Regex.Matches(block.Groups["body"].Value, @"(?<code>[a-z_]+)\s*:")
-            .Select(m => m.Groups["code"].Value)
-            .ToHashSet(StringComparer.Ordinal);
-    }
-
     [Fact]
     public void Mapping_is_well_formed()
     {
@@ -185,19 +174,6 @@ public class RefusalMappingTests
     }
 
     /// <summary>The shipped client already phrases codes; every one of them must have a reason.</summary>
-    [Fact]
-    public void Every_code_the_client_phrases_is_mapped()
-    {
-        var phrased = ClientPhrasedCodes(Read(BrowserClientPath));
-        var mapped = ParseCodes(Read(MappingPath)).Select(c => c.Value).ToHashSet(StringComparer.Ordinal);
-
-        var uncovered = phrased.Except(mapped).OrderBy(c => c, StringComparer.Ordinal).ToArray();
-        Assert.True(uncovered.Length == 0,
-            $"{BrowserClientPath} phrases codes the mapping does not cover. Add them to " +
-            "refusal-reasons.json (the client should key its wording off the reason, not the raw code):\n  " +
-            string.Join("\n  ", uncovered));
-    }
-
     [Fact]
     public void No_reason_is_dead()
     {
