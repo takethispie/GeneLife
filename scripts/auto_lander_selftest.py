@@ -50,6 +50,11 @@ import auto_lander as L  # noqa: E402
 DESKTOP = "takethispie/GeneLife.Desktop"
 SIM = "takethispie/GeneLife"
 
+# The queue the real lander writes (`landed-queue.jsonl` beside auto_lander.py) is LIVE STATE: the
+# cron's landed_apply.py consumes it. Every control redirects L.LANDED_QUEUE into its own temp dir,
+# and main() proves the real file is byte-identical before and after a full suite run (control 21).
+REAL_LANDED_QUEUE = L.LANDED_QUEUE
+
 failures: list[str] = []
 
 
@@ -205,6 +210,9 @@ def tick(db: Path, world: World, state: dict | None = None, dry: bool = False,
             con.close()
     tmp = db.parent
     L.STATE_FILE = tmp / "state.json"
+    # Isolate the landing queue exactly like STATE_FILE: a landing control must never append its
+    # fixture rows to the deployed/live landed-queue.jsonl that the cron consumes (t_1f22b1c4).
+    L.LANDED_QUEUE = tmp / "landed-queue.jsonl"
     if state is not None:
         L.STATE_FILE.write_text(json.dumps(state), encoding="utf-8")
     L.run = make_run(world)
@@ -249,6 +257,11 @@ def t1_reported_then_completed() -> None:
         check("merged PR #" in out3 and url in out3, "tick 3 reports the merge with its url")
         check(st3.get(url) == "merged", "tick 3 records the PR as merged")
         check("unclaimed:" + url not in st3, "tick 3 drops the reported bookkeeping")
+        # The landing queue must be the temp one, or control 21 would pass vacuously by never
+        # exercising record_landing() at all.
+        q = tmp / "landed-queue.jsonl"
+        check(q.exists() and url in q.read_text(encoding="utf-8"),
+              "tick 3 queues the landing in the TEMP landed-queue.jsonl")
 
         out4, _ = tick(db, world, st3)
         check(out4.strip() == "", "tick 4 is silent again (no repeat, nothing to do)")
@@ -643,7 +656,16 @@ def t20_dry_run_names_unclaimed_pr() -> None:
         check(world.merged == [], "and merges nothing")
 
 
+def _queue_fingerprint(path: Path) -> tuple[bool, int, int, bytes]:
+    """(exists, size, mtime_ns, bytes) of the LIVE landed-queue.jsonl, or (False, ...) if absent."""
+    if not path.exists():
+        return (False, 0, 0, b"")
+    st = path.stat()
+    return (True, st.st_size, st.st_mtime_ns, path.read_bytes())
+
+
 def main() -> int:
+    before = _queue_fingerprint(REAL_LANDED_QUEUE)
     for test in (t1_reported_then_completed, t2_no_repeat_notice, t3_never_merge_non_done,
                  t4_bare_number_repo, t5_pr_body_link, t6_branch_link, t7_dry_run,
                  t8_reported_then_gone, t9_landing_is_reported_in_stdout_only,
@@ -654,6 +676,12 @@ def main() -> int:
                  t18_stale_branch_does_not_veto_title, t19_repo_of_card_does_not_guess,
                  t20_dry_run_names_unclaimed_pr):
         test()
+    # Control 21: the live queue the cron's landed_apply.py consumes must be byte-identical after a
+    # full suite run. Tests redirect L.LANDED_QUEUE per tick, so restore the real path first.
+    L.LANDED_QUEUE = REAL_LANDED_QUEUE
+    print("21. a full suite run leaves the live landed-queue.jsonl untouched")
+    check(_queue_fingerprint(REAL_LANDED_QUEUE) == before,
+          f"live queue unchanged ({REAL_LANDED_QUEUE})")
     print()
     if failures:
         print(f"FAILED {len(failures)} control(s):")
