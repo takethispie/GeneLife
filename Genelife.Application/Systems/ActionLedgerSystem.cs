@@ -38,6 +38,7 @@ public sealed class ActionLedgerSystem : ISimulationSystem
     private readonly GenosActionLedgerStore ledgers;
     private readonly QueryDescription query;
     private readonly HashSet<ulong> seenToday = new();
+    private readonly HashSet<ulong> seenThisTick = new();
     private readonly ForEachWithEntity<CurrentAction, NetworkId> observe;
 
     private long currentDayStart = long.MinValue;
@@ -81,7 +82,13 @@ public sealed class ActionLedgerSystem : ISimulationSystem
             currentDayStart = dayStart;
         }
 
+        seenThisTick.Clear();
         world.Query(in query, observe);
+
+        // Anything with a ledger that this tick did NOT see is gone from the world (dead, despawned):
+        // no future action of his will ever close a span he left open, so settle it here — the ledger
+        // is a tick-scoped read model, not a record that only advances on an action transition.
+        ledgers.SettleUnseen(seenThisTick, currentTick, currentDayStart);
     }
 
     private void Observe(ulong networkId, in CurrentAction action)
@@ -90,6 +97,7 @@ public sealed class ActionLedgerSystem : ISimulationSystem
             return;
 
         seenToday.Add(networkId);
+        seenThisTick.Add(networkId);
 
         // DecisionSystem starts a need action with its full duration; ActionSystem has not decremented
         // it yet (order 250 < 300), so the recorded expected end is the action's real duration.

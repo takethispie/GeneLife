@@ -4330,7 +4330,14 @@ private readonly NetworkIdRegistry networkIds = new();
                 TicksPerDay = ticksPerDay,
             };
 
-            if (ledger.HasOpen)
+            // A declared span whose end has already passed is NOT in flight: the ledger settles it on
+            // the tick that ends it, so this only fires for a stale ledger (restored snapshot, or a
+            // read that landed before the settle tick). A span that declared no duration
+            // (ExpectedEndTick == StartTick) promises no end and is left alone.
+            var declaredEndPassed = ledger.OpenExpectedEndTick > ledger.OpenStartTick &&
+                                    ledger.OpenExpectedEndTick <= asOfTick;
+
+            if (ledger.HasOpen && !declaredEndPassed)
             {
                 day.Current = new GenosDayCurrentAction
                 {
