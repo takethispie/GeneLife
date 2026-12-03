@@ -6,6 +6,15 @@ namespace Genelife.Map;
 public sealed class GeneratedMap
 {
     public required MapOptions Options { get; init; }
+    /// <summary>
+    /// The world's per-tile <b>surface</b>: the rasterised terrain with the road model composed in.
+    /// On a pipeline world <see cref="MapGenerator.RenderChunk"/> ORs <see cref="TileFlags.Road"/>
+    /// into the raster flags from the pass-8 road layer, so a road tile reads <c>Land|Road</c> (or
+    /// <c>Water|Road</c> on a bridge) — the network IS in this grid, not only in
+    /// <see cref="PipelineRoads"/>. Every tile-serialising read (<c>GET /api/map/chunks</c>, the
+    /// whole-map snapshot, the golden digests) therefore ships the roads, and
+    /// <see cref="ChunkTerrain"/>'s rectangle overview agrees with it.
+    /// </summary>
     public required TileGrid Tiles { get; init; }
     public required List<MapLot> Lots { get; init; }
     public required List<TileCoord> SpawnPoints { get; init; }
@@ -23,8 +32,10 @@ public sealed class GeneratedMap
     /// <summary>
     /// The pipeline's road network (world-generation pass 8): the graph and its band projection.
     /// This is the production road output; <see cref="RoadNetwork"/> is the legacy lattice and is
-    /// null for a pipeline-generated world. <see cref="ChunkTerrain"/> reads this to keep the
-    /// first overview O(chunks) instead of scanning every tile.
+    /// null for a pipeline-generated world. <see cref="MapGenerator.RenderChunk"/> projects it into
+    /// <see cref="Tiles"/> (so <see cref="FlagsAt"/> already carries the roads), and
+    /// <see cref="ChunkTerrain"/> reads it to keep the first overview O(chunks) instead of scanning
+    /// every tile.
     /// </summary>
     public RoadNetworkModel? PipelineRoads { get; init; }
 
@@ -38,8 +49,18 @@ public sealed class GeneratedMap
     public int RoadSpacing { get; init; } = Math.Max(4, MapGenerationOptions.Default.RoadSpacing);
 
     /// <summary>
-    /// The tile at a coordinate. Terrain is classified on demand (Rule 1), so
-    /// this is the only supported way to read the generated world.
+    /// The tile at a coordinate, WITH every flag the surface carries — including
+    /// <see cref="TileFlags.Road"/> on a pipeline world, because <see cref="MapGenerator.RenderChunk"/>
+    /// composes the pass-8 road layer into <see cref="Tiles"/>.
+    ///
+    /// <para>
+    /// A reader that needs "terrain but not roads" has to mask the bit off explicitly. A reader
+    /// that assumes this is terrain-only sees a road-free world while <see cref="PipelineRoads"/>
+    /// still holds a town — and nothing throws, which is the trap this comment exists to stop.
+    /// Measured on world <c>4F7ED00A…</c> over the town window
+    /// (-7360,4160)..(-6849,4671): 23,693 road tiles, 9.04% of the rect, exactly the generator's
+    /// own road count. <c>MapChunkTileContractTests</c> pins that equality.
+    /// </para>
     /// </summary>
     public TileFlags FlagsAt(TileCoord tile) => Tiles[tile];
 
