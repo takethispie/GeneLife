@@ -21,8 +21,43 @@ numbers, and where the streams disagreed.
 | 5 | **Flat coloured tiles are the definitive art style** — no textures, sprites or icons | PO |
 | 6 | Must be implementable in **C#** | PO |
 | 7 | Research must **not** be limited by performance, by the current implementation, or by project specifics | PO |
+| 8 | The map is **not persisted** — it regenerates from seed + spec on every restore, so determinism is a hard functional requirement, not a nicety | code, §1.1 |
 
 Scope: ground, water, parks, roads. No buildings, no balance, no art assets.
+
+### 1.1 The map is never stored — the seed is the save
+
+Verified against `develop @ 184d492`. This is the constraint that decides *how* every pass in this
+study has to be written, so it is worth stating precisely.
+
+**Nothing persists tiles.** `PersistedMap` (`Genelife.Application/Persistence/PersistedWorldState.cs:642`)
+holds the **recipe only**: `MapId`, `Version`, `Seed`, `Width`, `Height`, `TileSize`,
+`GenerationOptions`, `CanonicalSignature`. The code says it outright at
+`Genelife.Application/Services/SimulationEngine.cs:8826` — *"Schema v17 persists the world as its spec;
+the map is regenerated on restore."*
+
+**At runtime it exists exactly once.** `MapGenerator().Generate(...)` runs once when the world is
+created, and again on restore (`SimulationEngine.cs:8841`), producing a `MapContext.Generated` held in
+server memory. `TileGrid` is a **lazy** view (`TileGrid.Lazy(bounds, classify)`), so a 32,000 × 32,000
+world never allocates a tile array — terrain is classified on demand. `GET /api/map/chunks` serves from
+that in-memory object (`SimulationManager.GetMapChunks`); no per-request generation, no database read.
+
+**Five consequences for this rework:**
+
+1. **Determinism is load-bearing.** Because nothing is stored, `Seed` + `GenerationOptions` must
+   reproduce the identical world forever, on every restart. A change in generation logic silently
+   invalidates the terrain of every existing world.
+2. **An output-changing pass must bump `GeneratorVersion`.** `CanonicalSignature` is the tripwire:
+   restore asserts it matches, so a silent terrain swap under players' buildings surfaces as a
+   mismatch instead of as corrupted ground.
+3. **`GenerationOptions` is nullable** on `PersistedMap`; `null` falls back to
+   `MapGenerationOptions.Default` — and defaults are exactly what this study proposes changing. Any
+   new pass parameter that matters to output must be persisted, not defaulted.
+4. **Clients cache chunks by `specHash`**; a mismatch returns `409 spec-mismatch` and the client
+   purges its chunks, so the regeneration path is already wired end to end.
+5. **A pass is cheap to ship and expensive to change.** Once buildings are placed on lots from pass 7,
+   altering passes 2–7 moves the ground under them. The zoning argmax and the road hierarchy must be
+   right *before* a real world is created; "tune it later" is not available.
 
 ---
 
