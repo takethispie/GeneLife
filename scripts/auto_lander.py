@@ -29,7 +29,13 @@ an approval of commit A never lands commit B.
 What it does, per tick
 ----------------------
 1. Reads the board DB (read-only) for cards that are `review` (the new workflow: PR open, waiting
-   on the merger) or `done` (legacy: completed before the PR landed), and links each to its PR.
+   on the merger) or `done`, and links each to its PR. `done` is scanned DELIBERATELY, not only for
+   legacy cards: a worker that completes its card before the PR merges (sim #246, sim #248, client
+   #91-adjacent - three times in one day) leaves a green, approved PR behind, and `done` is terminal
+   (`hermes kanban reopen-review` refuses it), so this self-heal is the only automation that can
+   still land it. The STATUS widens the SCAN; it is not a merge criterion. A `done` card goes
+   through the identical gate as a `review` one, and one whose PR is open with no approval comment
+   is left untouched and reported once, like every other blocked PR.
 2. Re-checks each PR against GitHub: still OPEN, MERGEABLE, merge state CLEAN, and its head SHA
    still the one the gate verified (so a green from an older commit never lands).
 3. Merges it with the repo's convention (`--squash --delete-branch`) and appends the landing to
@@ -58,7 +64,13 @@ Safety
 - Report-once bookkeeping for problems, so a stuck PR doesn't repeat every tick.
 - Read-only on the board DB: card state is changed only through the `hermes`/`gh` CLIs.
 - `done` is never applied here. The merge is recorded in `landed-queue.jsonl` and
-  `landed_apply.py` closes the card, so a card is never done before its PR is in develop.
+  `landed_apply.py` closes the card, so a card is never done before its PR is in develop. A card
+  that is ALREADY done is recorded in the queue and left alone (`landed_apply.py` treats
+  `already done` as applied), so self-healing neither reopens nor fails it.
+- A run summary is evidence of NOTHING. The marker that authorises a merge is a `REVIEW-APPROVED
+  <sha>` COMMENT on the card, because that is the only thing on the board a reviewer can be held
+  to. A card whose latest run summary claims an approval it does not carry is REPORTED as a
+  diagnostic and never merged on the strength of the prose.
 """
 
 from __future__ import annotations
@@ -261,6 +273,22 @@ APPROVAL_RE = re.compile(r"REVIEW-APPROVED\s+([0-9a-fA-F]{7,40})", re.IGNORECASE
 
 # task_id -> [head SHA the tech-leader approved]. Refilled every tick from task_comments.
 APPROVALS: dict[str, list[str]] = {}
+
+# A run summary that CLAIMS an approval. It is a claim, never a marker: the merge gate above reads
+# comments only, so a summary saying "reviewed and approved at head <sha>" (t_cadaca1e) authorises
+# nothing and would leave the PR unlandable with no gap visible anywhere on the board. Recognising
+# the claim is the whole point of the diagnostic below - it exists to make the missing comment LOUD,
+# and it never feeds a merge.
+#
+# A bare mention of the WORDING is not a claim. A summary that documents the workflow ("the lander
+# merge condition, the REVIEW-APPROVED <full head sha> marker") is talking about the gate, and
+# firing on it made the alarm cry wolf on two live cards the first time it ran - the fastest way to
+# have a diagnostic ignored. So the marker form must be followed by an actual head SHA, and the
+# prose form must say the diff was approved AT A HEAD.
+SUMMARY_APPROVAL_RE = re.compile(
+    r"REVIEW-APPROVED\s+[0-9a-fA-F]{7,40}"      # the marker itself, quoted with a real sha
+    r"|\bapproved\s+at\s+head\b",              # "reviewed and approved at head <sha>"
+    re.IGNORECASE)
 
 # A card id as the board issues them (t_ + 8 hex). Used to honour a PR that states which card it
 # belongs to when the card carries no branch_name (scratch workspaces) - see open_prs_without_a_card.
@@ -752,6 +780,65 @@ def load_approvals() -> None:
         pass
 
 
+def latest_run_summaries() -> dict[str, str]:
+    """task_id -> its LATEST non-empty run summary (`task_runs.summary`), or {}.
+
+    Read-only, and tolerant of a board whose schema predates `task_runs`: a diagnostic must never be
+    the thing that stops the lander from merging.
+    """
+    out: dict[str, str] = {}
+    if not BOARD_DB.exists():
+        return out
+    try:
+        con = sqlite3.connect(f"file:{BOARD_DB}?mode=ro", uri=True)
+        try:
+            # ordered by id, so the newest run's summary wins; a run with no summary is not news
+            for tid, summary in con.execute(
+                    "SELECT task_id, summary FROM task_runs "
+                    "WHERE summary IS NOT NULL AND summary != '' ORDER BY id"):
+                out[str(tid)] = str(summary)
+        finally:
+            con.close()
+    except Exception:
+        return {}
+    return out
+
+
+def summary_only_approvals(approvals: dict[str, list[str]]) -> list[tuple[str, str, str]]:
+    """DONE cards whose latest run summary CLAIMS an approval that is not on the card.
+
+    Returns (task_id, title, summary) for each. A merge is authorised by a `REVIEW-APPROVED <sha>`
+    COMMENT and by nothing else, so when the only record of an approval is the prose a worker wrote
+    into its run summary, that approval does not exist: the PR cannot land and the board shows a
+    completed card with no reason why. That is exactly the t_cadaca1e shape.
+
+    Deliberately `done` only. A `review` card without the marker already gets a standing problem line
+    from the merge gate ("has no tech-leader approval for head ..."), so widening this to `review`
+    would only duplicate it; the silent case is a card that has LEFT the review lane.
+    """
+    out: list[tuple[str, str, str]] = []
+    summaries = latest_run_summaries()
+    if not summaries or not BOARD_DB.exists():
+        return out
+    try:
+        con = sqlite3.connect(f"file:{BOARD_DB}?mode=ro", uri=True)
+        try:
+            rows = con.execute("SELECT id, title FROM tasks WHERE status = 'done'").fetchall()
+        finally:
+            con.close()
+    except Exception:
+        return out
+    for tid, title in rows:
+        tid = str(tid)
+        if approvals.get(tid):
+            continue  # a real marker is on the card: there is no gap to report
+        summary = summaries.get(tid) or ""
+        if not SUMMARY_APPROVAL_RE.search(summary):
+            continue
+        out.append((tid, (title or "")[:70], summary))
+    return out
+
+
 def card_branches_all() -> set[str]:
     """Every branch_name any card carries, in ANY status.
 
@@ -1142,6 +1229,30 @@ def main() -> int:
         print(f"Auto-lander: {len(stale)} card(s) waiting to land whose PR is still OPEN after "
               f"{stale_after:.0f}h - the board says landed, develop does not have it:")
         print("\n".join(stale))
+        save_state(state)
+
+    # ---- an approval that exists ONLY in a run summary ----------------------------------------
+    # The merge gate reads `REVIEW-APPROVED <sha>` COMMENTS, so an approval that lives in a run
+    # summary is not an approval: nobody can see it on the card, no reviewer can be held to it, and
+    # the PR waits forever with a `done` card on top of it. That happened on t_cadaca1e (the summary
+    # said "reviewed and approved at head f3b835b" while the card carried no such comment). Reported
+    # once per card - the fix is a comment, so silence after the comment appears is correct.
+    summary_claims: list[str] = []
+    for tid, title, summary in summary_only_approvals(APPROVALS):
+        skey = f"summary-approval:{tid}"
+        if state.get(skey) == "reported":
+            continue
+        state[skey] = "reported"
+        claim = SUMMARY_APPROVAL_RE.search(summary)
+        around = summary[max(0, (claim.start() if claim else 0) - 40):][:110].strip() if claim else ""
+        summary_claims.append(
+            f"  {tid}  {title}\n    the latest run summary claims an approval ('{around}') but NO "
+            f"'REVIEW-APPROVED <sha>' comment exists on the card - a run summary is not a marker, so "
+            f"this PR is not landable and the board gives no other reason")
+    if summary_claims:
+        print(f"Auto-lander: {len(summary_claims)} card(s) CLAIM a review approval that is not on "
+              f"the board (write the REVIEW-APPROVED <sha> comment, or the approval does not exist):")
+        print("\n".join(summary_claims))
         save_state(state)
 
     # Name, ONCE, any open develop-targeting PR that NO card claims: exactly one `unlinked PR` line
