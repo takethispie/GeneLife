@@ -75,7 +75,7 @@ for (const [value, typeName, path] of checks) {
 if (failures.length > 0) {
   console.error("Admin family fixtures do not match the C# DTOs:");
   for (const failure of failures) console.error(`  - ${failure}`);
-  console.error("Update clients/browser/e2e/admin/family-fixtures.ts to match FamilyStatus.cs.");
+  console.error("Update clients/admin-e2e/e2e/admin/family-fixtures.ts to match FamilyStatus.cs.");
   process.exitCode = 1;
 } else {
   console.info(`Admin family fixtures match ${dtoProperties.size} C# DTO shapes.`);

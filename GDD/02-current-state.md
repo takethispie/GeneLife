@@ -46,7 +46,8 @@ the **client** that renders it and the **personal-control UX** on top of it.
 ### 2.1.3 The client (V3, V5) — the half being replaced
 - `clients/browser`: TypeScript + Vite + **PixiJS** + SignalR + a DOM HUD. Renderer, camera,
   RLE map decoding, a replication store interpolating at 25 Hz, viewport sync, input/intents,
-  notifications, settings and a debug overlay.
+  notifications, settings and a debug overlay. **Deleted 2026-12-03** — the admin Playwright
+  harness survives at `clients/admin-e2e`, and the desktop client (Godot) is the renderer.
 
 ## 2.2 The cross-roadmap invariants (binding on every future feature)
 
