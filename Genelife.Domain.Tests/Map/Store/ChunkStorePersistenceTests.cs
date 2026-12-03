@@ -170,7 +170,7 @@ public class ChunkStorePersistenceTests
     /// encoded exactly as the save writes them (base64 chunk bytes + journal deltas), in MB.
     /// </summary>
     [Fact]
-    public void Save_size_at_one_million_edits_is_single_digit_megabytes()
+    public void Save_size_at_one_million_edits_stays_under_the_plan_ceiling()
     {
         const int columns = 250; // 16000 / 64 — the product extent's chunk grid
         const int rows = 250;

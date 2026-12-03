@@ -32,4 +32,24 @@ public class SnapshotMigrationTests
         Assert.Equal(19, PersistedWorldState.CurrentSchemaVersion);
         Assert.Equal(19, state.SchemaVersion);
     }
+
+    [Fact]
+    public void Upgrade_FromV18_MapLessSave_DoesNotSynthesiseAWorld()
+    {
+        var state = new PersistedWorldState
+        {
+            SchemaVersion = 18,
+            Map = new PersistedMap()
+        };
+
+        SnapshotMigrations.Upgrade(state, 18);
+
+        Assert.Equal(19, state.SchemaVersion);
+        Assert.Equal(string.Empty, state.Map.CanonicalSignature);
+        Assert.Null(state.Map.Spec);
+        Assert.Equal(0, state.Map.EditRevision);
+        Assert.Empty(state.Map.ChunkRevisions);
+        Assert.Empty(state.Map.BakedChunks);
+        Assert.Empty(state.Map.Journal);
+    }
 }

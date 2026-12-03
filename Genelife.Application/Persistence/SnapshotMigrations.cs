@@ -263,31 +263,46 @@ public static class SnapshotMigrations
             // records, journal deltas and revisions. A v18 save is spec-only — "the seed is the save" —
             // so its honest upgrade is the explicit spec it always implied plus an EMPTY store: it
             // restores exactly as it did before (regenerate, no edits, EditRevision = 0).
-            var generationOptions = state.Map.GenerationOptions ?? Genelife.Map.MapGenerationOptions.Default;
-            state.Map.GenerationOptions = generationOptions;
-            state.Map.Spec = PersistedMapSpec.From(generationOptions);
-            state.Map.GeneratorVersion = Genelife.Map.MapGenerator.GeneratorVersion;
-            // Pre-19 saves carried one Version (the layout version). The old restore path generated with
-            // it, so that is the spec version a v18 world has always been served as; pin it explicitly.
-            state.Map.SpecVersion = state.Map.Version;
-            state.Map.PassManifest = Genelife.Map.MapGenerator.ComputePassManifest();
-            var legacyOptions = new Genelife.Map.MapOptions
+            //
+            // A v18 save may also carry NO world at all (an empty CanonicalSignature, e.g. a state
+            // captured before any map existed). Restore uses CanonicalSignature as the "a world exists"
+            // gate, so synthesising one here would turn "no world" into a product-extent world that was
+            // never saved — and pay the generation cost at boot. Only describe a world the save
+            // actually describes; otherwise leave the legacy no-world path untouched.
+            if (!string.IsNullOrWhiteSpace(state.Map.CanonicalSignature) &&
+                state.Map.Width > 0 &&
+                state.Map.Height > 0)
             {
-                MapId = state.Map.MapId,
-                Version = state.Map.SpecVersion,
-                Seed = state.Map.Seed,
-                Width = state.Map.Width,
-                Height = state.Map.Height,
-                TileSize = state.Map.TileSize
-            };
-            state.Map.SpecFieldDigests = new Dictionary<string, string>(
-                Genelife.Map.MapGenerator.SpecFieldDigests(legacyOptions, generationOptions),
-                StringComparer.Ordinal);
-            // v18 never verified its signature, and it restored with the layout version as the spec
-            // version. Pin the signature to what that restore actually serves, so the first v19 save of
-            // this world is self-consistent rather than failing the new check.
-            state.Map.CanonicalSignature =
-                Genelife.Map.MapGenerator.ComputeSignature(legacyOptions, generationOptions);
+                var generationOptions = state.Map.GenerationOptions ?? Genelife.Map.MapGenerationOptions.Default;
+                state.Map.GenerationOptions = generationOptions;
+                state.Map.Spec = PersistedMapSpec.From(generationOptions);
+                state.Map.GeneratorVersion = Genelife.Map.MapGenerator.GeneratorVersion;
+                // Pre-19 saves carried one Version (the layout version). The old restore path generated
+                // with it, so that is the spec version a v18 world has always been served as; pin it
+                // explicitly.
+                state.Map.SpecVersion = state.Map.Version;
+                state.Map.PassManifest = Genelife.Map.MapGenerator.ComputePassManifest();
+                var legacyOptions = new Genelife.Map.MapOptions
+                {
+                    MapId = state.Map.MapId,
+                    Version = state.Map.SpecVersion,
+                    Seed = state.Map.Seed,
+                    Width = state.Map.Width,
+                    Height = state.Map.Height,
+                    TileSize = state.Map.TileSize
+                };
+                state.Map.SpecFieldDigests = new Dictionary<string, string>(
+                    Genelife.Map.MapGenerator.SpecFieldDigests(legacyOptions, generationOptions),
+                    StringComparer.Ordinal);
+                // v18 never verified its signature, and it restored with the layout version as the spec
+                // version. Pin the signature to what that restore actually serves, so the first v19 save
+                // of this world is self-consistent rather than failing the new check.
+                state.Map.CanonicalSignature =
+                    Genelife.Map.MapGenerator.ComputeSignature(legacyOptions, generationOptions);
+            }
+
+            // No world (or a world just described above) starts with an empty store: v18 never saved
+            // edits, so there is nothing to rehydrate and EditRevision is 0.
             state.Map.EditRevision = 0;
             state.Map.ChunkRevisions = [];
             state.Map.BakedChunks = [];
