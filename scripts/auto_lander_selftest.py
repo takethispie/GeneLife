@@ -39,6 +39,7 @@ Controls
 24. summary is not a marker  : a DONE card whose latest run summary CLAIMS an approval it does not
                               carry is reported as a gap and never merged (the t_cadaca1e shape)
 25. widening is done-only    : todo/ready/blocked cards are never merged, even green and approved
+26. wording is not a claim   : a summary that DOCUMENTS the marker is not read as a claimed approval
 """
 
 from __future__ import annotations
@@ -777,6 +778,27 @@ def t24_summary_is_not_a_marker() -> None:
         check(card_status(db, "t_sum1") == "done", "and the done card is still left done")
 
 
+def t26_summary_wording_is_not_a_claim() -> None:
+    print("26. a summary that merely DOCUMENTS the marker is not treated as a claimed approval")
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        world = World()
+        world.add(SIM, 804, headRefName="chore/main-dev/doc-wording",
+                  title="chore(process): document the workflow (t_doc1)")
+        db = make_db(tmp, [{"id": "t_doc1", "status": "done",
+                            "branch_name": "chore/main-dev/doc-wording"}])
+        # The exact shape that fired on the LIVE board the first time this ran: two done cards
+        # whose summaries DESCRIBE the gate ("the REVIEW-APPROVED <full head sha> marker",
+        # "reaches the REVIEW-APPROVED gate"). Neither claims an approval, so neither is a gap -
+        # a diagnostic that cries wolf is worse than none.
+        add_run(db, "t_doc1", "Documented running->review->done, with the REVIEW-APPROVED <full "
+                              "head sha> marker, the lander merge condition, and the deploy step.")
+        out, _ = tick(db, world, approve=False)
+        check("CLAIM a review approval" not in out,
+              f"the wording alone is not a claim (out={out.strip()[:80]!r})")
+        check(world.merged == [], "and it does not merge anything")
+
+
 def t25_widening_is_done_only() -> None:
     print("25. todo/ready/blocked cards are NEVER merged, even green and approved (done-only widening)")
     with tempfile.TemporaryDirectory() as d:
@@ -814,12 +836,13 @@ def main() -> int:
                  t18_stale_branch_does_not_veto_title, t19_repo_of_card_does_not_guess,
                  t20_dry_run_names_unclaimed_pr, t21_done_card_self_heals,
                  t22_done_card_without_marker, t23_done_card_pr_already_merged,
-                 t24_summary_is_not_a_marker, t25_widening_is_done_only):
+                 t24_summary_is_not_a_marker, t25_widening_is_done_only,
+                 t26_summary_wording_is_not_a_claim):
         test()
     # Control 21: the live queue the cron's landed_apply.py consumes must be byte-identical after a
     # full suite run. Tests redirect L.LANDED_QUEUE per tick, so restore the real path first.
     L.LANDED_QUEUE = REAL_LANDED_QUEUE
-    print("26. a full suite run leaves the live landed-queue.jsonl untouched")
+    print("27. a full suite run leaves the live landed-queue.jsonl untouched")
     check(_queue_fingerprint(REAL_LANDED_QUEUE) == before,
           f"live queue unchanged ({REAL_LANDED_QUEUE})")
     print()

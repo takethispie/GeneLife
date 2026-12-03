@@ -274,12 +274,21 @@ APPROVAL_RE = re.compile(r"REVIEW-APPROVED\s+([0-9a-fA-F]{7,40})", re.IGNORECASE
 # task_id -> [head SHA the tech-leader approved]. Refilled every tick from task_comments.
 APPROVALS: dict[str, list[str]] = {}
 
-# A run summary that TALKS about approval. It is a claim, never a marker: the merge gate above reads
+# A run summary that CLAIMS an approval. It is a claim, never a marker: the merge gate above reads
 # comments only, so a summary saying "reviewed and approved at head <sha>" (t_cadaca1e) authorises
 # nothing and would leave the PR unlandable with no gap visible anywhere on the board. Recognising
-# the wording is the whole point of the diagnostic below - it exists to make the missing comment
-# LOUD, and it never feeds a merge.
-SUMMARY_APPROVAL_RE = re.compile(r"REVIEW-APPROVED|\bapproved at head\b", re.IGNORECASE)
+# the claim is the whole point of the diagnostic below - it exists to make the missing comment LOUD,
+# and it never feeds a merge.
+#
+# A bare mention of the WORDING is not a claim. A summary that documents the workflow ("the lander
+# merge condition, the REVIEW-APPROVED <full head sha> marker") is talking about the gate, and
+# firing on it made the alarm cry wolf on two live cards the first time it ran - the fastest way to
+# have a diagnostic ignored. So the marker form must be followed by an actual head SHA, and the
+# prose form must say the diff was approved AT A HEAD.
+SUMMARY_APPROVAL_RE = re.compile(
+    r"REVIEW-APPROVED\s+[0-9a-fA-F]{7,40}"      # the marker itself, quoted with a real sha
+    r"|\bapproved\s+at\s+head\b",              # "reviewed and approved at head <sha>"
+    re.IGNORECASE)
 
 # A card id as the board issues them (t_ + 8 hex). Used to honour a PR that states which card it
 # belongs to when the card carries no branch_name (scratch workspaces) - see open_prs_without_a_card.
