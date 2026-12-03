@@ -14,6 +14,7 @@ Feature roadmaps (`roadmap-vN`) record delivered implementation only. Production
 | [V6](roadmap-v6/README.md) | Tick performance (dropped ticks, lock contention, parallelism) | Implemented |
 | [V7](roadmap-v7/README.md) | Economic closure & balance bands; operator plane; persistence durability | Defining |
 | [V8](roadmap-v8/README.md) | Desktop client (Godot/C#) — assembly, genos surface, live HUD, interaction parity | Draft (PO review) |
+| [worldgen-rewrite](worldgen-rewrite/README.md) | World generation — the grid becomes state (base + journal + baked chunks), so terrain can change after creation | Plan (PO review) |
 | [release-roadmap-V5](release-roadmap-V5/README.md) | V5 production release checks | Released |
 | [release-roadmap-V8](release-roadmap-V8/README.md) | V8 production release checks | Draft (flat checklist) |
 
