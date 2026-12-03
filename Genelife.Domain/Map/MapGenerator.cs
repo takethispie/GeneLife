@@ -408,47 +408,98 @@ public sealed class MapGenerator
     }
 
     /// <summary>
-    /// Hashes the generator SPEC, not its output. A deterministic function's
-    /// identity is its inputs, so <c>SHA256(MapId | GeneratorVersion | seed |
-    /// size | generation params)</c> identifies the world in a few dozen bytes —
-    /// where hashing the tiles would need gigabytes of text at 32000×32000.
-    /// The same spec string is hashed for the same inputs, so the value is
-    /// stable across processes and machines.
+    /// The canonical spec fields, in signature order, as <c>(name, value)</c>. This is the <b>one</b>
+    /// definition of what a world's identity is: <see cref="ComputeSignature"/> hashes the values joined
+    /// with <c>|</c>, and P4's save writes the same fields explicitly (never as one nullable options
+    /// object), so a restore can recompute the hash <i>and</i> name the field that moved when it cannot
+    /// reproduce it.
     /// </summary>
-    private static string ComputeSignature(MapOptions options, MapGenerationOptions generation)
+    public static IReadOnlyList<(string Field, string Value)> DescribeSpec(
+        MapOptions options,
+        MapGenerationOptions generation)
     {
-        var spec = new StringBuilder()
-            .Append("MapGenerator|").Append(GeneratorVersion).Append('|')
-            .Append(options.MapId).Append('|')
-            .Append(options.Version).Append('|')
-            .Append(options.Seed).Append('|')
-            .Append(options.Width).Append('|')
-            .Append(options.Height).Append('|')
-            .Append(options.TileSize.ToString("R", CultureInfo.InvariantCulture)).Append('|')
-            .Append(generation.RoadSpacing).Append('|')
-            .Append(generation.BlockPadding).Append('|')
-            .Append(generation.WaterFraction.ToString("R", CultureInfo.InvariantCulture)).Append('|')
-            .Append(generation.MinLotTiles).Append('|')
-            .Append(generation.ZoneCellSize).Append('|')
-            .Append(generation.ParkPercent).Append('|')
-            .Append(generation.CommercialPercent).Append('|')
-            .Append(generation.CivicPercent).Append('|')
-            .Append(generation.EducationPercent).Append('|')
-            .Append(generation.MixedPercent).Append('|')
-            .Append(generation.ResidentialPercent).Append('|')
-            .Append(generation.IndustrialPercent).Append('|')
-            .Append(generation.WildernessPercent).Append('|')
-            .Append(generation.RingJitter.ToString("R", CultureInfo.InvariantCulture)).Append('|')
-            .Append(generation.CoreRadius.ToString("R", CultureInfo.InvariantCulture)).Append('|')
-            .Append(generation.ResidentialRadius.ToString("R", CultureInfo.InvariantCulture)).Append('|')
-            .Append(generation.IndustrialRadius.ToString("R", CultureInfo.InvariantCulture)).Append('|')
-            .Append(generation.IndustrialSpacingMultiplier).Append('|')
-            .Append(generation.ArterialCount).Append('|')
-            .Append(generation.CollectorRings).Append('|')
-            .Append(generation.OuterAnchorCount).Append('|')
-            .Append(generation.LaneWaterPenalty.ToString("R", CultureInfo.InvariantCulture));
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(generation);
 
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(spec.ToString())));
+        return
+        [
+            ("generator", "MapGenerator"),
+            ("generatorVersion", GeneratorVersion.ToString(CultureInfo.InvariantCulture)),
+            ("mapId", options.MapId),
+            ("version", options.Version.ToString(CultureInfo.InvariantCulture)),
+            ("seed", options.Seed.ToString(CultureInfo.InvariantCulture)),
+            ("width", options.Width.ToString(CultureInfo.InvariantCulture)),
+            ("height", options.Height.ToString(CultureInfo.InvariantCulture)),
+            ("tileSize", options.TileSize.ToString("R", CultureInfo.InvariantCulture)),
+            ("roadSpacing", generation.RoadSpacing.ToString(CultureInfo.InvariantCulture)),
+            ("blockPadding", generation.BlockPadding.ToString(CultureInfo.InvariantCulture)),
+            ("waterFraction", generation.WaterFraction.ToString("R", CultureInfo.InvariantCulture)),
+            ("minLotTiles", generation.MinLotTiles.ToString(CultureInfo.InvariantCulture)),
+            ("zoneCellSize", generation.ZoneCellSize.ToString(CultureInfo.InvariantCulture)),
+            ("parkPercent", generation.ParkPercent.ToString(CultureInfo.InvariantCulture)),
+            ("commercialPercent", generation.CommercialPercent.ToString(CultureInfo.InvariantCulture)),
+            ("civicPercent", generation.CivicPercent.ToString(CultureInfo.InvariantCulture)),
+            ("educationPercent", generation.EducationPercent.ToString(CultureInfo.InvariantCulture)),
+            ("mixedPercent", generation.MixedPercent.ToString(CultureInfo.InvariantCulture)),
+            ("residentialPercent", generation.ResidentialPercent.ToString(CultureInfo.InvariantCulture)),
+            ("industrialPercent", generation.IndustrialPercent.ToString(CultureInfo.InvariantCulture)),
+            ("wildernessPercent", generation.WildernessPercent.ToString(CultureInfo.InvariantCulture)),
+            ("ringJitter", generation.RingJitter.ToString("R", CultureInfo.InvariantCulture)),
+            ("coreRadius", generation.CoreRadius.ToString("R", CultureInfo.InvariantCulture)),
+            ("residentialRadius", generation.ResidentialRadius.ToString("R", CultureInfo.InvariantCulture)),
+            ("industrialRadius", generation.IndustrialRadius.ToString("R", CultureInfo.InvariantCulture)),
+            ("industrialSpacingMultiplier", generation.IndustrialSpacingMultiplier.ToString(CultureInfo.InvariantCulture)),
+            ("arterialCount", generation.ArterialCount.ToString(CultureInfo.InvariantCulture)),
+            ("collectorRings", generation.CollectorRings.ToString(CultureInfo.InvariantCulture)),
+            ("outerAnchorCount", generation.OuterAnchorCount.ToString(CultureInfo.InvariantCulture)),
+            ("laneWaterPenalty", generation.LaneWaterPenalty.ToString("R", CultureInfo.InvariantCulture))
+        ];
+    }
+
+    /// <summary>
+    /// The world's identity: a SHA-256 over <see cref="DescribeSpec"/>'s values, in order, joined by
+    /// <c>|</c>. Unchanged from the signature every save and client cache already carries — P4 only makes
+    /// its inputs addressable by name.
+    /// </summary>
+    public static string ComputeSignature(MapOptions options, MapGenerationOptions generation)
+    {
+        var spec = string.Join('|', DescribeSpec(options, generation).Select(field => field.Value));
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(spec)));
+    }
+
+    /// <summary>
+    /// A per-field digest of the canonical spec: field name → the first 16 hex characters of
+    /// SHA-256(<c>name=value</c>). A save stores this beside the explicit spec so that when the recomputed
+    /// <see cref="ComputeSignature"/> no longer matches the persisted one, the restore can say <b>which
+    /// field</b> changed instead of only that the hash moved.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> SpecFieldDigests(
+        MapOptions options,
+        MapGenerationOptions generation)
+    {
+        var digests = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (field, value) in DescribeSpec(options, generation))
+            digests[field] = FieldDigest(field, value);
+        return digests;
+    }
+
+    /// <summary>The digest of one canonical spec field. See <see cref="SpecFieldDigests"/>.</summary>
+    public static string FieldDigest(string field, string value) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{field}={value}")))[..16];
+
+    /// <summary>
+    /// The generator half of the world's identity (<c>docs/plans/worldgen-rewrite/README.md</c> §4 P4):
+    /// the ordered pass pipeline as <c>id:passType:version:readRadius:outputLayer</c>, joined by
+    /// <c>;</c>. One world carries exactly one manifest (PO ruling: no dual generator versions), so a
+    /// change here is a migration or a regenerated world — never a per-chunk seam.
+    /// </summary>
+    public static string ComputePassManifest()
+    {
+        var passes = CreatePipeline().Passes;
+        return string.Join(';', passes.Select(pass =>
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"{pass.Id.Value}:{pass.GetType().Name}:{pass.Version}:{pass.ReadRadius}:{pass.Output.Value}")));
     }
 
     private static bool IsWalkable(TileFlags flags) =>

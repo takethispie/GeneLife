@@ -76,8 +76,8 @@ public class SocialPersistenceTests
 
         SnapshotMigrations.Upgrade(state, 14);
 
-        Assert.Equal(18, PersistedWorldState.CurrentSchemaVersion);
-        Assert.Equal(18, state.SchemaVersion);
+        Assert.Equal(19, PersistedWorldState.CurrentSchemaVersion);
+        Assert.Equal(19, state.SchemaVersion);
         Assert.Empty(state.SocialEdges);
         Assert.Empty(state.SocialRequests);
         Assert.Empty(state.SocialRestrictions);

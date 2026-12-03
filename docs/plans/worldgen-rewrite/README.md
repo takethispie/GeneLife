@@ -119,6 +119,13 @@ where it was explored.
 **Exit criterion:** reload equality under fuzz stays green in CI; a save written before a pass change restores
 with that pass's *old* baked chunks intact and only newly materialised chunks using the new pass.
 
+**PO ruling 2026-12-03 overrides the two-version half of this phase (card `t_8710f338`):** one world carries
+exactly one `generatorVersion` + `passManifest`. A save whose generator differs from the running build is
+**refused** with both versions named and "regenerate the world" — no seam, no per-chunk generator
+provenance. The exit criterion that binds the delivered phase is therefore: reload equality under fuzz;
+a schema-18 spec-only save restores with no edits; the explicit spec reproduces its canonical signature or
+the restore names the changed field; and a bumped `generatorVersion` in a fixture is refused.
+
 ### P5 — the neighbourhood class (halo)
 
 Materialise a chunk plus an **8-tile halo**, discard the margin — 1.56× the cost of a local pass

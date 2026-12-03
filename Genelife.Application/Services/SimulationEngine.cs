@@ -8912,22 +8912,14 @@ private readonly NetworkIdRegistry networkIds = new();
             {
                 var options = mapContext.Options;
                 var generated = mapContext.Generated;
-                // Schema v17: persist the generator SPEC, not the tiles. A
-                // 32000x32000 world's tile array is ~1 GB and its lot list ~7e6
-                // objects; both are a deterministic function of the spec below
-                // and are regenerated on restore. See
-                // docs/archive/world-scale-migration-32000.md §4.2.
-                mapState = new PersistedMap
-                {
-                    MapId = options.MapId,
-                    Version = mapContext.Version,
-                    Seed = options.Seed,
-                    Width = options.Width,
-                    Height = options.Height,
-                    TileSize = options.TileSize,
-                    GenerationOptions = mapContext.GenerationOptions,
-                    CanonicalSignature = generated.CanonicalSignature
-                };
+                // Schema v19: persist the explicit generator SPEC plus the chunk store's edits — never
+                // the tiles. A 16000x16000 tile array would be ~1 GB; the spec regenerates the base and
+                // the store snapshot carries only what was changed (docs/plans/worldgen-rewrite P4).
+                mapState = PersistedMapCodec.Capture(
+                    new PersistedMap { Version = mapContext.Version },
+                    options,
+                    mapContext.GenerationOptions,
+                    generated);
 
                 foreach (var pair in mapContext.Map.Placements.OrderBy(pair => pair.Key.Value))
                 {
@@ -9400,24 +9392,34 @@ private readonly NetworkIdRegistry networkIds = new();
                 state.InheritanceOptions,
                 state.GuardianshipOptions);
 
-            // Schema v17 persists the world as its spec; the map is regenerated on
-            // restore. The canonical signature is the "a world exists" signal
-            // (pre-v17 snapshots populated it from their tile-derived generator).
+            // Schema v17+ persists the world as its spec; the map is regenerated on restore. From v19 on,
+            // the save also carries the store's edits, which are rehydrated on top of that regenerated
+            // base. The canonical signature is the "a world exists" signal (pre-v17 snapshots populated
+            // it from their tile-derived generator).
             if (!string.IsNullOrWhiteSpace(state.Map.CanonicalSignature) &&
                 state.Map.Width > 0 && state.Map.Height > 0)
             {
-                var options = new Genelife.Map.MapOptions
+                // Validates the generator identity (refuses a different version/manifest: one world, one
+                // generator), rebuilds the generation options field by field from the explicit spec, and
+                // proves the spec still hashes to the signature the save carries — naming the field that
+                // moved when it does not.
+                var plan = PersistedMapCodec.Read(state.Map);
+
+                var generated = new MapGenerator().Generate(plan.Options, plan.Generation);
+
+                if (plan.HasEdits)
                 {
-                    MapId = state.Map.MapId,
-                    Version = state.Map.Version,
-                    Seed = state.Map.Seed,
-                    Width = state.Map.Width,
-                    Height = state.Map.Height,
-                    TileSize = state.Map.TileSize
-                };
-                var generationOptions = state.Map.GenerationOptions ?? Genelife.Map.MapGenerationOptions.Default;
-                var generated = new MapGenerator().Generate(options, generationOptions);
-                mapContext!.LoadRestored(generated, state.Map.Version);
+                    var store = generated.ChunkStore
+                        ?? throw new InvalidOperationException(
+                            "The persisted world carries edits, but the regenerated map has no chunk store to apply them to.");
+
+                    // Baked records + journal deltas + revisions, with no materialisation. The grid may
+                    // have cached base chunks while spawning; those predate the edits and must go.
+                    store.Rehydrate(plan.Store);
+                    generated.Tiles.InvalidateAll();
+                }
+
+                mapContext!.LoadRestored(generated, plan.LayoutVersion);
             }
 
             var genosEntities = new Dictionary<ulong, Entity>();

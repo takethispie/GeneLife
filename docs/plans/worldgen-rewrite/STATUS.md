@@ -24,14 +24,24 @@ The plan is [`README.md`](README.md); the design of record is
   endpoint, no client change. The store is transparent: every existing golden digest and wire test is
   unchanged.
 
+- **P4 — persistence v1** (`t_8710f338`). Schema **19** saves the explicit generation spec (every
+  `MapGenerationOptions` field as its own named value, plus `generatorVersion`, `passManifest` and
+  per-field digests), then the store additively: the global `editRevision`, only the non-zero chunk
+  revisions, every baked chunk's canonical `ChunkRecord` bytes (base64) and the un-baked journal deltas.
+  Restore regenerates the base from the spec, verifies the recomputed signature (naming the field that
+  moved), refuses a save from a different generator version/manifest, then rehydrates baked records,
+  deltas and revisions without materialising a chunk. A schema-18 save migrates to an explicit spec and
+  an empty store — regenerate, no edits. Measured 1 M edits / 10 % touched chunks: 44.1 MB journal-only,
+  16.4 MB fully compacted (all 4-bit palettes); saves are proportional to change, not world area.
+
 ## Phases
 
 | phase | card | state |
 |---|---|---|
 | P1 chunk store + journal + compaction + revisions | `t_9815847d` | delivered |
-| P2 diff channel (server revision + versions grid; client disk cache) | `t_7ca233fb`, `t_b58c278c` | blocked, designed |
-| P3 mutation command layer | not carded yet | — |
-| P4 persistence v1 + migration | not carded yet | — |
+| P2 diff channel (server revision + versions grid; client disk cache) | `t_7ca233fb`, `t_b58c278c` | server diff delivered; client disk cache not in develop |
+| P3 mutation command layer | `t_cadaca1e` | delivered |
+| P4 persistence v1 + migration | `t_8710f338` | delivered |
 | P5 neighbourhood passes with halo | not carded yet | — |
 | P6 resize + quarantine | deferred (PO decision §7.1) | — |
 

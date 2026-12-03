@@ -116,6 +116,58 @@ public sealed class TileJournal
     }
 
     /// <summary>
+    /// Rebuilds the journal from a save (<c>docs/plans/worldgen-rewrite/README.md</c> §4 P4). Every
+    /// record is re-appended <b>verbatim</b>, in the captured order, carrying its own
+    /// <see cref="TileDelta.Revision"/> — restoring is not "replaying edits", so it must never mint new
+    /// revisions or re-sort by anything. <paramref name="editRevision"/> is the world counter the save
+    /// held, which can exceed the largest delta revision when the tail was baked away.
+    /// </summary>
+    /// <exception cref="InvalidDataException">
+    /// The journal is not empty, the counter is behind a delta's revision, or a chunk's deltas are not in
+    /// strictly increasing revision order (the append order the read path applies them in).
+    /// </exception>
+    public void Restore(IEnumerable<TileDelta> records, int editRevision)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        if (Count != 0 || EditRevision != 0)
+            throw new InvalidOperationException("the journal already holds deltas; restore into an empty store.");
+        if (editRevision < 0)
+            throw new InvalidDataException($"edit revision {editRevision} cannot be negative.");
+
+        var lastRevisionPerChunk = new Dictionary<ChunkKey, int>();
+        foreach (var delta in records)
+        {
+            if (delta.TileIndex >= ChunkStore.TilesPerChunk)
+                throw new InvalidDataException(
+                    $"restored delta in chunk {delta.Chunk} names chunk-local tile {delta.TileIndex}; the maximum is {ChunkStore.TilesPerChunk - 1}.");
+
+            if (delta.Revision <= 0 || delta.Revision > editRevision)
+                throw new InvalidDataException(
+                    $"restored delta in chunk {delta.Chunk} carries revision {delta.Revision}, outside 1..{editRevision}.");
+
+            if (lastRevisionPerChunk.TryGetValue(delta.Chunk, out var previous))
+            {
+                if (delta.Revision <= previous)
+                    throw new InvalidDataException(
+                        $"restored deltas for chunk {delta.Chunk} are out of append order: revision {delta.Revision} follows {previous}.");
+            }
+
+            if (!byChunk.TryGetValue(delta.Chunk, out var recordsForChunk))
+            {
+                recordsForChunk = new List<TileDelta>();
+                byChunk[delta.Chunk] = recordsForChunk;
+                chunkOrder.Add(delta.Chunk);
+            }
+
+            recordsForChunk.Add(delta);
+            lastRevisionPerChunk[delta.Chunk] = delta.Revision;
+            Count++;
+        }
+
+        EditRevision = editRevision;
+    }
+
+    /// <summary>
     /// Truncates one chunk's segment — called only after that chunk has been baked, so the deltas are
     /// already represented in the chunk's record. Returns how many deltas were dropped. O(that chunk's
     /// deltas): no other chunk's segment is scanned or reordered.

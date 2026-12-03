@@ -106,10 +106,11 @@ public class SimulationStartTests
         {
             // A world that was saved with a map and nobody in it: the population went
             // extinct (a legitimate world state) or was created empty by an admin.
+            // Schema 19 requires the explicit save shape — a bare signature is not a world.
             Latest = new PersistedWorldState
             {
                 SchemaVersion = PersistedWorldState.CurrentSchemaVersion,
-                Map = new PersistedMap { Width = 256, Height = 256, Seed = 1, CanonicalSignature = "test-spec" }
+                Map = CreateSavedMap()
             }
         };
         var engine = new SimulationEngine();
@@ -133,6 +134,30 @@ public class SimulationStartTests
         manager.StopSimulation();
         manager.StartSimulation(population: 64);
         Assert.Equal(64, manager.LivingPopulation);
+    }
+
+    /// <summary>
+    /// A minimal but <b>valid</b> schema-19 map: explicit spec, generator identity, canonical
+    /// signature and its field digests, empty store. A spec-only shell would be refused by
+    /// <c>PersistedMapCodec</c>, which is the point of the explicit spec.
+    /// </summary>
+    private static PersistedMap CreateSavedMap()
+    {
+        var options = new Genelife.Map.MapOptions { Width = 256, Height = 256, Seed = 1 };
+        var generation = Genelife.Map.MapGenerationOptions.Default;
+        return new PersistedMap
+        {
+            Width = options.Width,
+            Height = options.Height,
+            Seed = options.Seed,
+            SpecVersion = options.Version,
+            Spec = PersistedMapSpec.From(generation),
+            GeneratorVersion = Genelife.Map.MapGenerator.GeneratorVersion,
+            PassManifest = Genelife.Map.MapGenerator.ComputePassManifest(),
+            CanonicalSignature = Genelife.Map.MapGenerator.ComputeSignature(options, generation),
+            SpecFieldDigests = new Dictionary<string, string>(
+                Genelife.Map.MapGenerator.SpecFieldDigests(options, generation), StringComparer.Ordinal)
+        };
     }
 
     private sealed class InMemorySnapshotStore : ISnapshotStore
