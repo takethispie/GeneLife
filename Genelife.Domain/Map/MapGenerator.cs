@@ -264,6 +264,21 @@ public sealed class MapGenerator
         };
     }
 
+    /// <summary>
+    /// Renders one chunk's tiles: the rasteriser's ground with the pass-8 road layer ORed in.
+    ///
+    /// <para>
+    /// <b>This is the ONE place the pipeline's roads enter the tile contract.</b> The rasteriser
+    /// pass deliberately stamps no roads (it writes ground only), so without this composition
+    /// <see cref="GeneratedMap.FlagsAt"/> — and therefore <c>GET /api/map/chunks</c>, the whole-map
+    /// snapshot and the golden digests — would report open country everywhere while
+    /// <see cref="GeneratedMap.PipelineRoads"/> still holds the network. Nothing throws: the
+    /// overview keeps showing a town and the chunk API answers <c>Road 0</c>. Measured on world
+    /// <c>4F7ED00A…</c> (8x8-chunk town window, 262,144 tiles): 23,693 road tiles = 9.04%, exactly
+    /// the generator's road count; break this line and both numbers become 0.
+    /// <c>MapChunkTileContractTests</c> fails if it is ever removed.
+    /// </para>
+    /// </summary>
     private static TileFlags[] RenderChunk(PassPipeline pipeline, PassContext context, MapBounds chunk)
     {
         var layers = pipeline.Execute(context, chunk);
@@ -277,6 +292,8 @@ public sealed class MapGenerator
             for (var x = chunk.MinX; x <= chunk.MaxX; x++)
             {
                 var value = (TileFlags)raster[x, y];
+                // The tile contract's roads (see this method's summary): a road tile must stay a
+                // road ON its ground — Land|Road, or Water|Road on a bridge.
                 if (roads[x, y] != 0)
                     value |= TileFlags.Road;
                 flags[index++] = value;
