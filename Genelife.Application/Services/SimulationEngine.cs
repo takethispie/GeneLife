@@ -4068,11 +4068,17 @@ private readonly NetworkIdRegistry networkIds = new();
             return status;
         }
 
+        // Occupant places the building must house: units/beds for a property or shelter, seats for
+        // an office, pupils for a school. With the kind and the footprint it is the whole input of
+        // the published floor count.
+        int? places = null;
+
         if (world.Has<Property>(entity))
         {
             var property = world.Get<Property>(entity);
             status.Name = property.Name;
             status.District = property.District;
+            places = property.UnitCount;
             if (property.Owner != Entity.Null && world.IsAlive(property.Owner) &&
                 networkIds.TryGetNetworkId(property.Owner, out var ownerId))
                 status.OwnerNetworkId = ownerId.Value;
@@ -4082,6 +4088,7 @@ private readonly NetworkIdRegistry networkIds = new();
             var office = world.Get<Office>(entity);
             status.Name = office.OfficeName;
             status.District = "Central";
+            places = office.Capacity;
             if (world.IsAlive(office.Company) &&
                 networkIds.TryGetNetworkId(office.Company, out var companyId))
                 status.OwnerNetworkId = companyId.Value;
@@ -4091,9 +4098,16 @@ private readonly NetworkIdRegistry networkIds = new();
             var school = world.Get<School>(entity);
             status.Name = school.Name;
             status.District = school.District;
+            places = school.Capacity;
         }
 
-        fingerprint = BuildingFingerprint(world, entity);
+        // The storey count is derived, never stored: kind + placed footprint + the places the
+        // building must house (card t_059c0c14). A building whose component we could not read
+        // publishes null rather than a fabricated 0.
+        if (places is int occupantPlaces)
+            status.Floors = BuildingFloors.For(placement.Kind, placement.Footprint, occupantPlaces);
+
+        fingerprint = BuildingFingerprint(world, entity, placement);
         status.Revision = ObserveRevision(networkId.Value, fingerprint);
         return status;
     }
@@ -4102,11 +4116,15 @@ private readonly NetworkIdRegistry networkIds = new();
     private readonly record struct BuildingRevision(string Fingerprint, int Value);
 
     /// <summary>
-    /// A stable fingerprint of every attribute a building component carries — the change detector
-    /// behind the per-building revision (card t_6090bf22). Culture-invariant, so the same world
-    /// fingerprints identically on every machine.
+    /// A stable fingerprint of every attribute a building carries — the change detector behind the
+    /// per-building revision (card t_6090bf22). Culture-invariant, so the same world fingerprints
+    /// identically on every machine.
+    ///
+    /// <para>It covers the PLACEMENT as well as the component: kind and footprint are published
+    /// (Width/Height) and are the inputs of the derived floor count, so a re-placement must move the
+    /// revision even though no component field changed.</para>
     /// </summary>
-    private static string BuildingFingerprint(World world, Entity entity)
+    private static string BuildingFingerprint(World world, Entity entity, Placement placement)
     {
         var text = new StringBuilder(160);
         if (world.Has<Property>(entity))
@@ -4147,6 +4165,12 @@ private readonly NetworkIdRegistry networkIds = new();
         {
             text.Append("none");
         }
+
+        // Kind and footprint are published (as Kind/Width/Height) and they decide the derived
+        // floor count, so they belong in the fingerprint too.
+        text.Append("|map:").Append(placement.Kind.ToString())
+            .Append('|').Append(placement.Footprint.Width.ToString(CultureInfo.InvariantCulture))
+            .Append('x').Append(placement.Footprint.Height.ToString(CultureInfo.InvariantCulture));
         return text.ToString();
     }
 

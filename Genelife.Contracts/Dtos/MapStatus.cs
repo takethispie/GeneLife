@@ -72,6 +72,21 @@ public sealed class MapBuildingStatus
     /// the maximum over the buildings of a chunk is that chunk's revision.</para>
     /// </summary>
     public int Revision { get; set; }
+
+    /// <summary>
+    /// The building's storey count as a DISPLAY fact: how many floors it occupies.
+    ///
+    /// <para><b>null means "not published" and is never a floor count.</b> A server that predates
+    /// this field omits it (deserialises as null); the current server publishes an integer &gt;= 1
+    /// for every placed building, derived from the building's kind, footprint and capacity in
+    /// <c>BuildingFloors</c> — never stored, never maintained by a tick. 0 is not a value either:
+    /// a building has at least one floor.</para>
+    ///
+    /// <para>It is not a simulation axis: no z coordinate, no chunk dimension, no selectable
+    /// interior floor. It rides the per-building detail surface, and a client treats a change like
+    /// any other attribute — through <see cref="Revision"/>.</para>
+    /// </summary>
+    public int? Floors { get; set; }
 }
 
 public sealed class MapTileStatus
