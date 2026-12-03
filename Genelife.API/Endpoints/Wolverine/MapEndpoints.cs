@@ -202,6 +202,69 @@ public static class MapEndpoints
     }
 
     /// <summary>
+    /// The per-chunk <b>revisions</b> of one chunk rectangle — the cheap cache probe beside
+    /// <c>/api/map/chunks</c>.
+    ///
+    /// <para><c>since</c> omitted or 0: the <b>dense</b> grid, one revision per chunk, rows
+    /// <c>y0..y1</c> outer and <c>x0..x1</c> inner (the client's own row-major order), so a cold
+    /// client seeds <c>(specHash, revision)</c> cache keys in one round trip.</para>
+    ///
+    /// <para><c>since=R</c>: only the chunks whose revision is <b>greater than R</b>, as
+    /// <c>changed: [[cx, cy, revision]]</c>; when none moved the answer is
+    /// <c>{ specHash, layoutVersion, now, unchanged: true }</c> and the client keeps its cache.
+    /// <c>now</c> is the world's current global edit revision — send it back as the next
+    /// <c>since</c>.</para>
+    ///
+    /// <para>The payload is always 2D (floors are a building property, not a map axis) and carries
+    /// no tiles: the server compares one int per chunk, so polling a parked viewport is cheap.
+    /// Failure semantics match <c>/chunks</c>: 400 for an inverted/out-of-grid range, 409 for no
+    /// world, and 409 for a stale <paramref name="specHash"/>.</para>
+    /// </summary>
+    [WolverineGet("/api/map/chunks/versions")]
+    [Authorize(Policy = AuthPolicies.Player)]
+    public static IResult GetChunkVersions(
+        int x0,
+        int y0,
+        int x1,
+        int y1,
+        int? since,
+        string? specHash,
+        SimulationManager simulationManager)
+    {
+        var manifest = simulationManager.GetMapManifest();
+        if (!manifest.HasMap)
+            return Results.Conflict(new { code = "no-map", message = "No map is loaded." });
+
+        if (specHash is not null && !string.Equals(specHash, manifest.SpecHash, StringComparison.OrdinalIgnoreCase))
+        {
+            return Results.Conflict(new
+            {
+                code = "spec-mismatch",
+                message = "The world was regenerated; re-fetch the manifest.",
+                specHash = manifest.SpecHash
+            });
+        }
+
+        if (x1 < x0 || y1 < y0)
+            return Results.BadRequest(new { code = "invalid-range", message = "Chunk range is inverted." });
+
+        if (x0 < 0 || y0 < 0 || x1 >= manifest.ChunksPerSideX || y1 >= manifest.ChunksPerSideY)
+        {
+            return Results.BadRequest(new
+            {
+                code = "out-of-range",
+                message = $"Chunk range ({x0},{y0})..({x1},{y1}) is outside the " +
+                          $"{manifest.ChunksPerSideX}×{manifest.ChunksPerSideY} grid."
+            });
+        }
+
+        var versions = simulationManager.GetMapChunkVersions(x0, y0, x1, y1, since);
+        return versions is null
+            ? Results.Conflict(new { code = "no-map", message = "No map is loaded." })
+            : Results.Ok(versions);
+    }
+
+    /// <summary>
     /// The coarse world overview raster (one dominant-terrain code per chunk).
     /// Fetched once when the map opens, on its own endpoint rather than riding the
     /// manifest, and stable for a given spec hash.

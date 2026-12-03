@@ -33,6 +33,7 @@ using Genelife.Family;
 using Genelife.Housing;
 using Genelife.Life;
 using Genelife.Map;
+using Genelife.Map.Store;
 using Genelife.Messages.Events;
 using Genelife.Player;
 using Genelife.Social;
@@ -3522,6 +3523,9 @@ private readonly NetworkIdRegistry networkIds = new();
             var tileMaxY = Math.Min(MapChunkProtocol.ChunkOrigin(bounds.MinY, cyMax) + MapChunkProtocol.ChunkSize - 1, bounds.MaxY);
 
             var layout = mapContext.Map.Layout;
+            // The world's chunk store — the single owner of the per-chunk revision counters. Null only
+            // for a world restored from bytes, which has no store yet (P4's business, not this card's).
+            var chunkStore = mapContext.Generated.ChunkStore;
             var batch = new MapChunkBatch
             {
                 SpecHash = mapContext.Generated.CanonicalSignature,
@@ -3555,6 +3559,15 @@ private readonly NetworkIdRegistry networkIds = new();
                         ? plane
                         : new List<MapBuildingTileRef>();
 
+                    // The chunk's per-chunk revision (P1's ChunkStore): an ADDITIVE field. The tile
+                    // bytes and the encoding version are untouched — a client that predates the field
+                    // ignores it, and a client that uses it can key its cache on (specHash, cx, cy,
+                    // revision) and re-fetch only the chunks /chunks/versions reports as changed.
+                    chunk.Revision = chunkStore is not null
+                                     && chunkStore.TryGetRevision(new ChunkKey(cx, cy), out var revision)
+                        ? revision
+                        : 0;
+
                     batch.Chunks.Add(chunk);
                 }
             }
@@ -3567,6 +3580,48 @@ private readonly NetworkIdRegistry networkIds = new();
             }
 
             return batch;
+        }
+    }
+
+    /// <summary>
+    /// The per-chunk revisions of one chunk rectangle, as the dense grid (cold client) or the deltas
+    /// since a revision the client already holds — <c>GET /api/map/chunks/versions</c>.
+    ///
+    /// <para>
+    /// This is the cheap half of the cache protocol: it reads one int per chunk from the world's
+    /// <c>ChunkStore</c> and <b>never materialises a tile</b>, so an unchanged range is an O(range)
+    /// compare and the answer is a few hundred bytes. Returns <c>null</c> when no world is loaded and
+    /// throws <see cref="ArgumentOutOfRangeException"/> for an inverted/out-of-grid range, so the
+    /// endpoint answers the same defined 400/409 its sibling <c>/chunks</c> does.
+    /// </para>
+    /// </summary>
+    public MapChunkVersions? BuildMapChunkVersions(int x0, int y0, int x1, int y1, int? since)
+    {
+        using (WriteLock())
+        {
+            if (mapContext is null)
+                return null;
+
+            var options = mapContext.Options;
+            var perSideX = MapChunkProtocol.ChunksPerSide(options.Width);
+            var perSideY = MapChunkProtocol.ChunksPerSide(options.Height);
+
+            if (x0 < 0 || y0 < 0 || x1 < x0 || y1 < y0 || x1 >= perSideX || y1 >= perSideY)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(x0),
+                    $"Chunk range ({x0},{y0})..({x1},{y1}) is outside the {perSideX}×{perSideY} grid.");
+            }
+
+            return MapChunkVersionGrid.Build(
+                mapContext.Generated.ChunkStore,
+                mapContext.Generated.CanonicalSignature,
+                options.Version,
+                x0,
+                y0,
+                x1,
+                y1,
+                since);
         }
     }
 
