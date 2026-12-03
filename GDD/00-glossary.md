@@ -40,7 +40,7 @@
 ## 0.4 Clients & contracts
 | Term | Meaning |
 |---|---|
-| **Browser client** | The PixiJS prototype in `clients/browser`. A **stepping stone**. |
+| **Browser client** | The PixiJS prototype in `clients/browser` — **deleted 2026-12-03**; its admin Playwright harness survives as `clients/admin-e2e`. |
 | **Desktop client** | The real renderer: **Godot, C#, desktop-only**. |
 | **Wire contract** | `Genelife.Contracts` / `Genelife.Messages` — the only client-shared surface. |
 | **Server authority** | The client never mutates the world; it sends intents and renders results. |

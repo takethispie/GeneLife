@@ -27,7 +27,7 @@ and send intents. There is no separate simulation service and no client-side sim
 | API | `Genelife.API` | HTTP endpoints (`Endpoints/Wolverine/*`), the SignalR `WorldHub`, request handlers. |
 | Operator plane | `Genelife.Web` | Blazor admin/observer surface — 11 pages today (Economy, Housing, Family, Lifecycle, Consumption, Social, Players, Appearance, Map, Data, Home). |
 | Wire | `Genelife.Contracts` + `Genelife.Messages` | Snapshots, DTOs, intents, commands, events, queries. Both `net10.0`. **Shared with clients.** |
-| Client (browser) | `clients/browser` | PixiJS + SignalR prototype slice. Retired as the renderer, kept as a stepping stone. |
+| Client (browser) | `clients/browser` | PixiJS + SignalR prototype slice. **Deleted 2026-12-03**; the admin Playwright harness survives as `clients/admin-e2e`, and the desktop client (Godot) is the renderer. |
 | Client (desktop) | `GeneLife.Desktop` (**separate repo**) | Godot 4.7 .NET, C#. Shares `Genelife.Contracts`/`Genelife.Messages`, never the Domain. |
 
 ### 8.1.1 The tick loop
