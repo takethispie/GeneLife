@@ -180,6 +180,148 @@ public sealed class ChunkStore
         return true;
     }
 
+    // ---------------------------------------------------------------- persistence (P4)
+
+    /// <summary>
+    /// Captures the store's editable state for a save
+    /// (<c>docs/plans/worldgen-rewrite/README.md</c> §4 P4): the global counter, only the chunks whose
+    /// revision is non-zero, every baked record's canonical bytes and every live journal delta — never
+    /// the tile grid. The result is canonical (see <see cref="ChunkStoreSnapshot"/>), so capturing twice
+    /// and capturing after a reload can be compared directly.
+    /// </summary>
+    public ChunkStoreSnapshot Capture()
+    {
+        var revisions = new List<ChunkRevisionEntry>();
+        for (var cy = 0; cy < ChunksPerSideY; cy++)
+        {
+            for (var cx = 0; cx < ChunksPerSideX; cx++)
+            {
+                var revision = chunkRevision[(cy * ChunksPerSideX) + cx];
+                if (revision != 0)
+                    revisions.Add(new ChunkRevisionEntry(new ChunkKey(cx, cy), revision));
+            }
+        }
+
+        var bakedChunks = baked
+            .OrderBy(pair => pair.Key.Cy)
+            .ThenBy(pair => pair.Key.Cx)
+            .Select(pair => new BakedChunkRecord(pair.Key, pair.Value.Bytes.ToArray()))
+            .ToList();
+
+        var journalChunks = journal.TouchedChunks
+            .Select(chunk => new JournalChunkDeltas(chunk, journal.ForChunk(chunk).ToArray()))
+            .ToList();
+
+        return new ChunkStoreSnapshot(EditRevision, revisions, bakedChunks, journalChunks);
+    }
+
+    /// <summary>
+    /// Rehydrates a store from a save: baked records as-is, journal deltas re-appended in their captured
+    /// order with their original revisions, the global counter and every per-chunk revision restored.
+    /// Nothing is materialised and the base renderer is <b>not called</b> — a restore is O(what changed),
+    /// not O(world area).
+    ///
+    /// <para>
+    /// Only an empty store may be rehydrated into; the caller builds the world from the persisted spec
+    /// first (exactly today's regeneration path) and then applies the save on top.
+    /// </para>
+    /// </summary>
+    /// <exception cref="InvalidDataException">
+    /// The payload names a chunk outside the grid, a baked record whose extent disagrees with the world,
+    /// a delta outside its chunk, a duplicate chunk, or revisions that cannot have been captured by this
+    /// store.
+    /// </exception>
+    public void Rehydrate(ChunkStoreSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        if (EditRevision != 0 || baked.Count != 0 || journal.Count != 0)
+            throw new InvalidOperationException("the store already holds state; rehydrate into a freshly generated world.");
+
+        if (snapshot.EditRevision < 0)
+            throw new InvalidDataException($"saved edit revision {snapshot.EditRevision} cannot be negative.");
+
+        var seenRevisions = new HashSet<ChunkKey>();
+        foreach (var entry in snapshot.ChunkRevisions)
+        {
+            if (!Contains(entry.Chunk))
+                throw new InvalidDataException(
+                    $"saved revision names chunk {entry.Chunk}, outside the {ChunksPerSideX}x{ChunksPerSideY} grid.");
+            if (!seenRevisions.Add(entry.Chunk))
+                throw new InvalidDataException($"saved revisions name chunk {entry.Chunk} twice.");
+            if (entry.Revision <= 0 || entry.Revision > snapshot.EditRevision)
+                throw new InvalidDataException(
+                    $"saved revision {entry.Revision} for chunk {entry.Chunk} is outside 1..{snapshot.EditRevision}.");
+        }
+
+        var seenBaked = new HashSet<ChunkKey>();
+        foreach (var bakedChunk in snapshot.BakedChunks)
+        {
+            ArgumentNullException.ThrowIfNull(bakedChunk.Bytes, nameof(bakedChunk.Bytes));
+            if (!Contains(bakedChunk.Chunk))
+                throw new InvalidDataException(
+                    $"saved baked chunk {bakedChunk.Chunk} is outside the {ChunksPerSideX}x{ChunksPerSideY} grid.");
+            if (!seenBaked.Add(bakedChunk.Chunk))
+                throw new InvalidDataException($"saved baked chunk {bakedChunk.Chunk} appears twice.");
+
+            var record = ChunkRecord.FromBytes(bakedChunk.Bytes);
+            var bounds = BoundsOf(bakedChunk.Chunk);
+            if (record.Width != bounds.Width || record.Height != bounds.Height)
+                throw new InvalidDataException(
+                    $"saved baked chunk {bakedChunk.Chunk} is {record.Width}x{record.Height}, but the world's chunk is {bounds.Width}x{bounds.Height}.");
+
+            baked[bakedChunk.Chunk] = record;
+        }
+
+        var deltas = new List<TileDelta>();
+        var seenJournalChunks = new HashSet<ChunkKey>();
+        foreach (var segment in snapshot.Journal)
+        {
+            ArgumentNullException.ThrowIfNull(segment.Deltas, nameof(segment.Deltas));
+            if (!Contains(segment.Chunk))
+                throw new InvalidDataException(
+                    $"saved journal chunk {segment.Chunk} is outside the {ChunksPerSideX}x{ChunksPerSideY} grid.");
+            if (!seenJournalChunks.Add(segment.Chunk))
+                throw new InvalidDataException($"saved journal names chunk {segment.Chunk} twice.");
+
+            // A chunk baked once and edited again legitimately holds BOTH a baked record and a live
+            // segment; Materialise forks from the record and applies these deltas since. Only a duplicate
+            // segment is invalid.
+            var bounds = BoundsOf(segment.Chunk);
+            foreach (var delta in segment.Deltas)
+            {
+                if (delta.Chunk != segment.Chunk)
+                    throw new InvalidDataException(
+                        $"saved delta names chunk {delta.Chunk} inside chunk {segment.Chunk}'s segment.");
+                var localX = delta.TileIndex & (ChunkSize - 1);
+                var localY = delta.TileIndex >> 6;
+                if (localX >= bounds.Width || localY >= bounds.Height)
+                    throw new InvalidDataException(
+                        $"saved delta in chunk {segment.Chunk} names tile {delta.TileIndex}, outside its {bounds.Width}x{bounds.Height} extent.");
+                deltas.Add(delta);
+            }
+        }
+
+        // Revisions must exist for every chunk the save wrote; a write always bumps its chunk.
+        foreach (var chunk in seenBaked)
+        {
+            if (!seenRevisions.Contains(chunk))
+                throw new InvalidDataException($"saved baked chunk {chunk} has no revision.");
+        }
+
+        globalRevision = snapshot.EditRevision;
+        journal.Restore(deltas, snapshot.EditRevision);
+
+        foreach (var chunk in seenJournalChunks)
+        {
+            if (!seenRevisions.Contains(chunk))
+                throw new InvalidDataException($"saved journal chunk {chunk} has no revision.");
+        }
+
+        foreach (var entry in snapshot.ChunkRevisions)
+            chunkRevision[ChunkIndex(entry.Chunk)] = entry.Revision;
+    }
+
     // ---------------------------------------------------------------- reads
 
     /// <summary>

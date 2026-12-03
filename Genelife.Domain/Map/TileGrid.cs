@@ -140,6 +140,26 @@ public sealed class TileGrid : IReadOnlyList<TileFlags>
             return chunks.Remove(key);
     }
 
+    /// <summary>
+    /// Drops every cached chunk so the next read re-renders from the renderer.
+    ///
+    /// <para>
+    /// Used by P4's restore: the world is regenerated from its spec (which materialises a few chunks while
+    /// building spawn points) and the saved store state is then rehydrated behind the same grid. Every
+    /// chunk cached before that rehydrate came from the un-edited base, so it must not survive it.
+    /// Returns the number of cached chunks dropped.
+    /// </para>
+    /// </summary>
+    public int InvalidateAll()
+    {
+        lock (chunkLock)
+        {
+            var dropped = chunks.Count;
+            chunks.Clear();
+            return dropped;
+        }
+    }
+
     private MapBounds ChunkBounds(TileCoord tile)
     {
         var minX = Bounds.MinX + ((tile.X - Bounds.MinX) / chunkSize) * chunkSize;

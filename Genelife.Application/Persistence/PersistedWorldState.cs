@@ -2,7 +2,14 @@ namespace Genelife.Api.Persistence;
 
 public sealed class PersistedWorldState
 {
-    public const int CurrentSchemaVersion = 18;
+    /// <summary>
+    /// 19 — the mutable world is saved: the explicit generation spec plus the chunk store's baked
+    /// records, journal deltas and revisions (<c>docs/plans/worldgen-rewrite/README.md</c> §4 P4).
+    /// 18 and earlier carried the spec only ("the seed is the save"), so every edit was lost on restart;
+    /// the 18 → 19 migration synthesises the explicit spec and an empty store, which is exactly what
+    /// those saves described.
+    /// </summary>
+    public const int CurrentSchemaVersion = 19;
 
     public int SchemaVersion { get; set; }
     public long Tick { get; set; }
@@ -639,16 +646,241 @@ public sealed class PersistedHousingSnapshot
     public decimal ShelterOccupancy { get; set; }
 }
 
+/// <summary>
+/// The world half of a save (<c>docs/plans/worldgen-rewrite/README.md</c> §4 P4).
+///
+/// <para>
+/// <b>The spec plus the edits — never the tiles.</b> The world's identity and generation parameters are
+/// written explicitly (<see cref="Spec"/>), the generator that produced it is named
+/// (<see cref="GeneratorVersion"/>, <see cref="PassManifest"/>), and the chunk store's mutable state is
+/// appended additively (<see cref="EditRevision"/>, <see cref="ChunkRevisions"/>,
+/// <see cref="BakedChunks"/>, <see cref="Journal"/>) — only what was edited, so a save stays
+/// proportional to change, not to <c>Width × Height</c>.
+/// </para>
+///
+/// <para>
+/// <see cref="CanonicalSignature"/> is now a <b>check</b>, not the source of truth: a restore rebuilds
+/// the world from <see cref="Spec"/> and verifies the recomputed signature matches this one, naming the
+/// field that moved when it does not. <see cref="SpecFieldDigests"/> is what makes that naming possible
+/// without trusting a single hash.
+/// </para>
+/// </summary>
 public sealed class PersistedMap
 {
     public string MapId { get; set; } = "world";
+
+    /// <summary>
+    /// The <b>layout</b> version (<c>WorldMap.Version</c>): bumped whenever a building is placed. It is
+    /// not part of the world's identity and must not be confused with <see cref="SpecVersion"/>.
+    /// </summary>
     public int Version { get; set; } = 1;
+
+    /// <summary>
+    /// The <c>MapOptions.Version</c> the world was generated with — the version that is part of
+    /// <see cref="CanonicalSignature"/>. Persisted separately because the layout version moves as the
+    /// world is built on: a world whose layout is at 5 still has spec version 1, and the signature is
+    /// only reproducible from the spec.
+    /// </summary>
+    public int SpecVersion { get; set; }
+
     public int Seed { get; set; } = 1;
     public int Width { get; set; } = 32000;
     public int Height { get; set; } = 32000;
     public float TileSize { get; set; } = 1f;
+
+    /// <summary>
+    /// The legacy, structurally-typed generation options. Kept so a schema-18 payload deserialises and
+    /// migrates; <b>a schema-19 restore never reads it</b> — it reads <see cref="Spec"/>, where every
+    /// field is its own named value and a partial payload cannot silently become
+    /// <c>MapGenerationOptions.Default</c>.
+    /// </summary>
     public Genelife.Map.MapGenerationOptions? GenerationOptions { get; set; }
+
+    /// <summary>The explicit generation spec. Required from schema 19 on.</summary>
+    public PersistedMapSpec? Spec { get; set; }
+
+    /// <summary>
+    /// The generator version that produced this world (<c>MapGenerator.GeneratorVersion</c>). A save whose
+    /// version differs from the running build is <b>refused</b>, not migrated at read time: one world
+    /// carries one generator (PO ruling — no dual-version seam).
+    /// </summary>
+    public int GeneratorVersion { get; set; }
+
+    /// <summary>
+    /// The ordered pass manifest that produced this world (<c>MapGenerator.ComputePassManifest()</c>).
+    /// Checked with <see cref="GeneratorVersion"/>; see there.
+    /// </summary>
+    public string PassManifest { get; set; } = string.Empty;
+
+    /// <summary>The spec hash every client caches on and every save carries. A check, not the truth.</summary>
     public string CanonicalSignature { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Per-field digests of the canonical spec (field → 16 hex chars). A restore recomputes each and
+    /// names the fields whose digest moved when the signature cannot be reproduced, so a partial or
+    /// hand-edited spec fails loudly instead of silently regenerating a different world.
+    /// </summary>
+    public Dictionary<string, string> SpecFieldDigests { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>The world's single monotonic edit counter at save time; 0 = no edit ever applied.</summary>
+    public int EditRevision { get; set; }
+
+    /// <summary>Only the chunks whose revision is non-zero — never a dense chunk grid.</summary>
+    public List<PersistedChunkRevision> ChunkRevisions { get; set; } = [];
+
+    /// <summary>Every baked chunk's canonical <c>ChunkRecord.Bytes</c>, base64.</summary>
+    public List<PersistedBakedChunk> BakedChunks { get; set; } = [];
+
+    /// <summary>The un-baked deltas, grouped per chunk, in append order within the chunk.</summary>
+    public List<PersistedJournalChunk> Journal { get; set; } = [];
+}
+
+/// <summary>
+/// Every <see cref="Genelife.Map.MapGenerationOptions"/> field as its <b>own named value</b> — the card's
+/// explicit-spec rule. There is deliberately no nullable options object here: a payload missing a field
+/// leaves that C# property at its type default (0 / 0f), and the spec-field digests then refuse the
+/// restore, naming the field, rather than falling back to <c>MapGenerationOptions.Default</c>.
+/// </summary>
+public sealed class PersistedMapSpec
+{
+    public int RoadSpacing { get; set; }
+    public int BlockPadding { get; set; }
+    public float WaterFraction { get; set; }
+    public int MinLotTiles { get; set; }
+    public int ZoneCellSize { get; set; }
+    public int ParkPercent { get; set; }
+    public int CommercialPercent { get; set; }
+    public int CivicPercent { get; set; }
+    public int EducationPercent { get; set; }
+    public int MixedPercent { get; set; }
+    public int ResidentialPercent { get; set; }
+    public int IndustrialPercent { get; set; }
+    public int WildernessPercent { get; set; }
+    public float RingJitter { get; set; }
+    public float CoreRadius { get; set; }
+    public float ResidentialRadius { get; set; }
+    public float IndustrialRadius { get; set; }
+    public int IndustrialSpacingMultiplier { get; set; }
+    public int ArterialCount { get; set; }
+    public int CollectorRings { get; set; }
+    public int OuterAnchorCount { get; set; }
+    public float LaneWaterPenalty { get; set; }
+
+    /// <summary>Writes every generation option explicitly. The one place the spec is captured.</summary>
+    public static PersistedMapSpec From(Genelife.Map.MapGenerationOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return new PersistedMapSpec
+        {
+            RoadSpacing = options.RoadSpacing,
+            BlockPadding = options.BlockPadding,
+            WaterFraction = options.WaterFraction,
+            MinLotTiles = options.MinLotTiles,
+            ZoneCellSize = options.ZoneCellSize,
+            ParkPercent = options.ParkPercent,
+            CommercialPercent = options.CommercialPercent,
+            CivicPercent = options.CivicPercent,
+            EducationPercent = options.EducationPercent,
+            MixedPercent = options.MixedPercent,
+            ResidentialPercent = options.ResidentialPercent,
+            IndustrialPercent = options.IndustrialPercent,
+            WildernessPercent = options.WildernessPercent,
+            RingJitter = options.RingJitter,
+            CoreRadius = options.CoreRadius,
+            ResidentialRadius = options.ResidentialRadius,
+            IndustrialRadius = options.IndustrialRadius,
+            IndustrialSpacingMultiplier = options.IndustrialSpacingMultiplier,
+            ArterialCount = options.ArterialCount,
+            CollectorRings = options.CollectorRings,
+            OuterAnchorCount = options.OuterAnchorCount,
+            LaneWaterPenalty = options.LaneWaterPenalty
+        };
+    }
+
+    /// <summary>Rebuilds the generation options from the persisted values, field for field.</summary>
+    public Genelife.Map.MapGenerationOptions ToOptions() => new()
+    {
+        RoadSpacing = RoadSpacing,
+        BlockPadding = BlockPadding,
+        WaterFraction = WaterFraction,
+        MinLotTiles = MinLotTiles,
+        ZoneCellSize = ZoneCellSize,
+        ParkPercent = ParkPercent,
+        CommercialPercent = CommercialPercent,
+        CivicPercent = CivicPercent,
+        EducationPercent = EducationPercent,
+        MixedPercent = MixedPercent,
+        ResidentialPercent = ResidentialPercent,
+        IndustrialPercent = IndustrialPercent,
+        WildernessPercent = WildernessPercent,
+        RingJitter = RingJitter,
+        CoreRadius = CoreRadius,
+        ResidentialRadius = ResidentialRadius,
+        IndustrialRadius = IndustrialRadius,
+        IndustrialSpacingMultiplier = IndustrialSpacingMultiplier,
+        ArterialCount = ArterialCount,
+        CollectorRings = CollectorRings,
+        OuterAnchorCount = OuterAnchorCount,
+        LaneWaterPenalty = LaneWaterPenalty
+    };
+}
+
+/// <summary>
+/// One non-zero per-chunk revision. Chunks at revision 0 are simply absent.
+///
+/// <para>
+/// Property names are shortened on the wire (<c>[JsonPropertyName]</c>) because a save can hold
+/// hundreds of thousands of these records: "revision" repeated 250k times is megabytes of key text, not
+/// data. This is not compression — the values stay plain JSON — it is the field name the format pays for
+/// once per record instead of every byte of it.
+/// </para>
+/// </summary>
+public sealed class PersistedChunkRevision
+{
+    [System.Text.Json.Serialization.JsonPropertyName("x")] public int Cx { get; set; }
+    [System.Text.Json.Serialization.JsonPropertyName("y")] public int Cy { get; set; }
+    [System.Text.Json.Serialization.JsonPropertyName("r")] public int Revision { get; set; }
+}
+
+/// <summary>
+/// One baked chunk: its canonical <c>ChunkRecord</c> bytes, base64 — the consolidated palette +
+/// bit-packed tiles, not a second encoding. P4 writes these verbatim.
+/// </summary>
+public sealed class PersistedBakedChunk
+{
+    [System.Text.Json.Serialization.JsonPropertyName("x")] public int Cx { get; set; }
+    [System.Text.Json.Serialization.JsonPropertyName("y")] public int Cy { get; set; }
+    [System.Text.Json.Serialization.JsonPropertyName("b")] public string Bytes { get; set; } = string.Empty;
+}
+
+/// <summary>One chunk's un-baked journal segment, in append order.</summary>
+public sealed class PersistedJournalChunk
+{
+    [System.Text.Json.Serialization.JsonPropertyName("x")] public int Cx { get; set; }
+    [System.Text.Json.Serialization.JsonPropertyName("y")] public int Cy { get; set; }
+    [System.Text.Json.Serialization.JsonPropertyName("d")] public List<PersistedTileDelta> Deltas { get; set; } = [];
+}
+
+/// <summary>
+/// One journal delta exactly as P1 holds it: the chunk-local index, the authoritative value, the intent
+/// recorded beside it and the revision it was appended under.
+/// </summary>
+public sealed class PersistedTileDelta
+{
+    /// <summary>Chunk-local tile index — <c>(y &amp; 63) * 64 + (x &amp; 63)</c>, never a world index.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("i")] public ushort TileIndex { get; set; }
+
+    /// <summary>The tile's authoritative value (the byte of <c>TileFlags</c>).</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("v")] public byte Value { get; set; }
+
+    /// <summary>The append revision this delta was recorded under.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("r")] public int Revision { get; set; }
+
+    /// <summary>What the edit meant (P3's <c>TileEditKind</c>). Persisted; undo is still not built.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("k")] public Genelife.Map.Store.TileEditKind IntentKind { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("a")] public short IntentParameter0 { get; set; }
+    [System.Text.Json.Serialization.JsonPropertyName("b")] public short IntentParameter1 { get; set; }
 }
 
 public sealed class PersistedPlacement

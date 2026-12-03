@@ -32,7 +32,7 @@ public class AppearancePersistenceTests
         });
 
         var state = engine.CaptureState(engine.NetworkIds);
-        Assert.Equal(18, PersistedWorldState.CurrentSchemaVersion);
+        Assert.Equal(19, PersistedWorldState.CurrentSchemaVersion);
         var saved = state.Genoses.Single(genos => genos.NetworkId == genosNetworkId);
         Assert.True(saved.AppearanceMigrated);
         Assert.Equal((int)skin, saved.SkinTone);
