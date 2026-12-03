@@ -23,10 +23,45 @@ public sealed class TestApplicationFactory : WebApplicationFactory<Program>
     public const string JwtKey = "integration-test-signing-key-0123456789abcdef";
     public const string AdminSecret = "integration-test-admin-secret";
 
-    private readonly string schemaName = "test_" + Guid.NewGuid().ToString("N");
-    private readonly string snapshotPath = Path.Combine(
-        Path.GetTempPath(),
-        $"genelife-tests-{Guid.NewGuid():N}.db");
+    private readonly string schemaName;
+    private readonly string snapshotPath;
+    private readonly bool cleanup;
+
+    /// <summary>The default: a fresh schema and snapshot file, both removed on dispose.</summary>
+    public TestApplicationFactory()
+        : this(snapshotPath: null, schemaName: null, cleanup: true)
+    {
+    }
+
+    /// <summary>
+    /// A factory over caller-chosen storage, for tests that must <b>restart the process</b> and see the
+    /// same snapshot and Marten schema on the other side: construct the first host with
+    /// <paramref name="cleanup"/>=<c>false</c>, dispose it, then construct the second over the same
+    /// <paramref name="snapshotPath"/> and <paramref name="schemaName"/> with <c>cleanup</c>=<c>true</c>.
+    /// </summary>
+    private TestApplicationFactory(string? snapshotPath, string? schemaName, bool cleanup)
+    {
+        this.snapshotPath = snapshotPath ?? Path.Combine(
+            Path.GetTempPath(),
+            $"genelife-tests-{Guid.NewGuid():N}.db");
+        this.schemaName = schemaName ?? "test_" + Guid.NewGuid().ToString("N");
+        this.cleanup = cleanup;
+    }
+
+    /// <summary>
+    /// A host over caller-chosen storage, for restart tests: the first host takes
+    /// <paramref name="cleanup"/>=<c>false</c> and keeps its snapshot/schema, the second takes the same
+    /// storage with <c>cleanup</c>=<c>true</c>. A static factory rather than a public constructor because
+    /// xUnit requires a single public constructor on an <c>IClassFixture</c>.
+    /// </summary>
+    public static TestApplicationFactory OverStorage(string snapshotPath, string schemaName, bool cleanup) =>
+        new(snapshotPath, schemaName, cleanup);
+
+    /// <summary>The SQLite snapshot file this host reads and writes.</summary>
+    public string SnapshotPath => snapshotPath;
+
+    /// <summary>The Marten schema this host uses.</summary>
+    public string SchemaName => schemaName;
 
     /// <summary>The database this run uses - temporary per-run by default (see <see cref="TestDatabase"/>).</summary>
     private static string ConnectionString => TestDatabase.ConnectionString;
@@ -72,7 +107,7 @@ public sealed class TestApplicationFactory : WebApplicationFactory<Program>
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (!disposing)
+        if (!disposing || !cleanup)
             return;
 
         try
