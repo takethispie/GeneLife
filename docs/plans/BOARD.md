@@ -90,8 +90,9 @@ right. A write-lock → read-lock switch passed all four checks and shipped a da
 surfaced days later as a 500 on an unrelated PR. CI cannot see the question a reviewer asks:
 *who else writes inside the region I just opened?*
 
-**What is deliberately NOT a gate (PO ruling 2026-12-03).** The **integration** suite may be run
-locally and still runs in CI, but it does not withhold a merge: *"integration test MAY be run
+**What is deliberately NOT a gate (PO ruling 2026-12-03).** The **integration** suite is a
+**local-only tool**: the job was removed from `.github/workflows/ci.yml` entirely (#253), so CI
+runs `unit` and `admin-e2e` and nothing else. It never withholds a merge: *"integration test MAY be run
 locally but we don't consider them mandatory, we need to move fast until a first useable version
 (roadmap versions are not releases)"*. Only `unit` and `admin-e2e` are required checks on
 `develop`; the ruleset and the lander's `REQUIRED_CHECKS` list are two copies of that one gate and

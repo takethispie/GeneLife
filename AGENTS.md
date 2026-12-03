@@ -44,9 +44,9 @@ Just use the tools or commands; there's no need to mention memory checks in your
 - **Put the card id in the PR title.** On a kanban-driven team the card's work is associated with the board through the PR title; a card id that appears only in the PR body has been mis-attributed (a PR quoting the origin card was credited to it instead of its own card).
 - Keep CI green (`.github/workflows/ci.yml`). `develop` and `master` are both PR-protected with **two**
   required checks — `unit` and `admin-e2e` — so a direct push is rejected.
-- **Integration suites are advisory, not a gate** (PO ruling 2026-12-03: runnable locally, not
-  mandatory — move fast until a first usable version). They still run in CI; a red integration job does
-  not block a merge, so run them yourself (`dotnet run --project
+- **Integration suites are a local tool, not a gate** (PO ruling 2026-12-03: runnable locally, not
+  mandatory — move fast until a first usable version). The job is no longer in CI at all (#253), so
+  nothing will run it for you: run it yourself (`dotnet run --project
   Genelife.Api.IntegrationTests/Genelife.Api.IntegrationTests.csproj`) when your change touches
   persistence, the API wire or a cross-layer contract.
 - Merging is not your job: the auto-lander merges a green PR once the card behind it is `done`. Agents never merge their own PRs, and **only the product owner merges `master`**, by hand.
