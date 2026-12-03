@@ -165,6 +165,75 @@ public sealed class MapChunk
     /// no buildings carries an empty list — never null.</para>
     /// </summary>
     public List<MapBuildingTileRef>? BuildingIds { get; set; }
+
+    /// <summary>
+    /// The chunk's current <b>revision</b> (<see cref="Genelife.Map.Store.ChunkStore.RevisionOf"/>
+    /// equivalent): the world edit revision its most recent tile write was appended under, or 0 for a
+    /// chunk that has never been edited. <b>Additive</b> — the tile bytes and the encoding version are
+    /// unchanged, so a client that predates the field ignores it and the cache key
+    /// <c>(specHash, cx, cy, revision)</c> still works.
+    ///
+    /// <para>One int per chunk is what makes a per-chunk cache possible without a full purge: a
+    /// building placement moves the revisions of only the chunks it touched, and
+    /// <c>GET /api/map/chunks/versions?since=&lt;prev&gt;</c> reports exactly those.</para>
+    /// </summary>
+    public int Revision { get; set; }
+}
+
+/// <summary>
+/// The answer to <c>GET /api/map/chunks/versions</c>: the per-chunk revisions of one chunk rectangle,
+/// either as a dense grid (a cold client) or as the deltas since a revision the client already has.
+///
+/// <para>
+/// The client fetches this on its viewport cadence, cheaper than another <c>/chunks</c> round trip:
+/// the server compares one int per chunk and answers <see cref="Unchanged"/> when nothing in range
+/// moved, so a parked viewport costs a few hundred bytes and a handful of seconds of nothing.
+/// <see cref="Now"/> is the world's current global edit revision — the value to send back as the next
+/// <c>since</c>.
+/// </para>
+///
+/// <para>
+/// <b>Exactly one of <see cref="Grid"/> and <see cref="Changed"/> is populated</b> (plus
+/// <see cref="Unchanged"/> when the diff is empty). The ranges are inclusive and 2D: floors are a
+/// building property, not a map axis.
+/// </para>
+/// </summary>
+public sealed class MapChunkVersions
+{
+    /// <summary>The generator-spec signature; a mismatch is a 409 that tells the client to re-fetch the manifest.</summary>
+    public string SpecHash { get; set; } = string.Empty;
+
+    /// <summary>The map layout version (<c>MapOptions.Version</c>) the revisions address.</summary>
+    public int LayoutVersion { get; set; }
+
+    /// <summary>The world's current global edit revision — feed this back as the next <c>since</c>.</summary>
+    public int Now { get; set; }
+
+    /// <summary>Inclusive chunk rectangle this payload answers.</summary>
+    public int X0 { get; set; }
+    public int Y0 { get; set; }
+    public int X1 { get; set; }
+    public int Y1 { get; set; }
+
+    /// <summary>
+    /// <b>Dense</b> revisions for the range — one inner row per chunk row, <c>Y0..Y1</c> outer and
+    /// <c>X0..X1</c> inner (the client's own row-major order). Populated only when <c>since</c> was
+    /// omitted or 0; <c>grid[cy - Y0][cx - X0]</c> is that chunk's revision.
+    /// </summary>
+    public List<List<int>>? Grid { get; set; }
+
+    /// <summary>
+    /// <b>Deltas</b> only — each entry is <c>[cx, cy, revision]</c> for a chunk whose revision is
+    /// greater than the <c>since</c> the client sent. Populated only for a positive <c>since</c> with at
+    /// least one change; an empty diff sets <see cref="Unchanged"/> instead of an empty list.
+    /// </summary>
+    public List<int[]>? Changed { get; set; }
+
+    /// <summary>
+    /// <b>True means "nothing in this range changed since your <c>since</c>"</b> and is the entire
+    /// body's meaning: no <see cref="Grid"/>, no <see cref="Changed"/>. The client keeps its cache.
+    /// </summary>
+    public bool Unchanged { get; set; }
 }
 
 /// <summary>

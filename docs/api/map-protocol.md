@@ -1,13 +1,14 @@
 # The map protocol - manifest, chunks, overview and land use
 
-The world map is served over six idempotent HTTP GET endpoints. Nothing viewport-shaped is
+The world map is served over seven idempotent HTTP GET endpoints. Nothing viewport-shaped is
 streamed as pixels: the server publishes the **world** and the **rule** for what to draw; the
 client owns the pixels.
 
 | Endpoint | Returns |
 |---|---|
 | `GET /api/map/manifest` | `MapManifest` - the world extent, the tile-encoding version, the chunk grid, the zoom-tier thresholds and the generator's land-use **palette**. Fetched once per session. |
-| `GET /api/map/chunks?cxMin&cyMin&cxMax&cyMax[&specHash]` | `MapChunkBatch` - the RLE tiles (and the buildings) for one viewport's chunk rect, plus Layer A's sparse **building-id plane** per chunk. |
+| `GET /api/map/chunks?cxMin&cyMin&cxMax&cyMax[&specHash]` | `MapChunkBatch` - the RLE tiles (and the buildings) for one viewport's chunk rect, plus Layer A's sparse **building-id plane** per chunk. Every chunk also carries its `revision` (additive). |
+| `GET /api/map/chunks/versions?x0&y0&x1&y1[&since=R]&specHash` | `MapChunkVersions` - the per-chunk **revisions** of one chunk rect: the dense grid for a cold client, or the deltas since `R` (or `unchanged: true`). No tiles. |
 | `GET /api/map/overview[?specHash]` | `MapOverview` - the coarse whole-world raster, one built-density class per chunk (Tier A, encoding v2). |
 | `GET /api/map/landuse[?specHash]` | `MapLandUse` - the coarse whole-world **land-use** raster, one palette fill index per chunk (Tier A ground colour, encoding v1). |
 | `GET /api/map/buildings[?ids=a,b,c][&since=N]` | The building **index** (no `ids`) or the **batch detail read** (with `ids`) — Layer B, fetched only for what the player is looking at. |
@@ -31,6 +32,37 @@ The shared constants and the chunk<->tile transform live in
 | `chunksPerSideX`, `chunksPerSideY` | chunks | Chunk-grid dimensions. |
 | `zoomTiers` | object | The zoom-tier thresholds - see below. |
 | `palette` | object | The generator's land-use palette: 49 fills (`index`, `family`, `variant`, `name`, `hex`, `rgb`). The client's colour authority — the ground is coloured from this table, never a client-side copy. `null` only against a pre-palette server, which the client renders as a stated no-data fallback. |
+
+## Per-chunk revisions (`GET /api/map/chunks/versions`)
+
+A viewport's tiles are cheap to *read* and expensive to *re-send*: a 15×10-chunk rect is ~2.4 MB
+of runs. A client that already has them only needs to know **which chunks moved**. Every world
+keeps one revision counter per chunk, fed from a single monotonic world counter
+(`ChunkStore.RevisionOf`), and `/chunks/versions` publishes exactly that — no tiles, no generator
+run, no building scan.
+
+| Query | Answer |
+|---|---|
+| `x0&y0&x1&y1` (inclusive chunk rect) | Required; same 400/409 semantics as `/chunks`. |
+| *(no `since`, or `since=0`)* | `grid`: the **dense** revisions, one inner row per chunk row (`y0..y1` outer, `x0..x1` inner — the client's own row-major order). `grid[cy - y0][cx - x0]`. |
+| `since=R` (positive) | The **deltas**: `changed: [[cx, cy, revision], ...]` for every chunk whose revision is greater than `R` — or `{ ..., unchanged: true }` (no `grid`, no `changed`) when none moved. |
+| `specHash` | Optional; a mismatch is the same `409 spec-mismatch` as `/chunks` — the client re-fetches the manifest. |
+
+The body always carries `specHash`, `layoutVersion` and `now` (the world's current global edit
+revision). **`now` is the client's next `since`**: poll with the previous `now`, apply the deltas,
+store the new `now`. `since = 0` deliberately means "no revision yet" (the dense grid) rather than
+"everything changed", so a cold client can seed its cache in one round trip.
+
+**The chunk payload's `revision`** (additive on `MapChunk`) is the same number, so a client that
+fetches a chunk stores `(specHash, cx, cy, revision)` and re-fetches only chunks the diff names.
+`tileEncodingVersion` is unchanged — the tile bytes are untouched, so no cache is invalidated by
+this channel.
+
+**Cost.** O(chunks in range) int reads: measured on a 1024×640 world, a 15×10 dense grid is 498 B
+and ~0.24 ms end to end, an `unchanged` answer 180 B and ~0.23 ms, against ~2.46 MB and ~48 ms for
+the same rect's `/chunks`. There is deliberately no aggregate (max-revision) tree: a viewport poll
+is a few hundred int reads, and a hierarchy is only worth building the day a far-zoom request is
+**measured** as too expensive. The grid is 2D only — floors are a building property, not a map axis.
 
 ## Zoom-tier thresholds (`zoomTiers`)
 

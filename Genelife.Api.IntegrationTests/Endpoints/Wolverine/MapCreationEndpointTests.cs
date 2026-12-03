@@ -279,6 +279,89 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
     }
 
     /// <summary>
+    /// The cache probe beside <c>/chunks</c>: a cold client gets the DENSE per-chunk revision grid in
+    /// the client's row-major order, a client that already holds a revision gets <c>unchanged</c> (no
+    /// grid, no tiles), and the failure semantics match its sibling (<c>409</c> stale spec, <c>400</c>
+    /// inverted/out-of-grid). The per-chunk <c>revision</c> also rides <c>/chunks</c>, additively.
+    /// </summary>
+    [Fact]
+    public async Task Chunk_versions_answer_a_dense_grid_then_unchanged()
+    {
+        var client = CreateClient(AdminToken());
+        await EnsureSimulationRunning(client);
+
+        var created = await client.PostAsJsonAsync(
+            "/api/map/create",
+            Request(confirm: true, seed: 91, population: 0),
+            CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+
+        var player = CreateClient(PlayerToken());
+        var manifest = await player.GetFromJsonAsync<MapManifest>("/api/map/manifest", CancellationToken);
+        Assert.NotNull(manifest);
+
+        var status = await player.GetFromJsonAsync<MapStatus>("/api/map", CancellationToken);
+        Assert.NotNull(status);
+
+        var x1 = manifest!.ChunksPerSideX - 1;
+        var y1 = manifest.ChunksPerSideY - 1;
+
+        // 1. Cold client: the dense grid, one row per chunk row, one entry per chunk.
+        var denseResponse = await player.GetAsync(
+            $"/api/map/chunks/versions?x0=0&y0=0&x1={x1}&y1={y1}&specHash={manifest.SpecHash}",
+            CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, denseResponse.StatusCode);
+
+        var denseBody = await denseResponse.Content.ReadAsStringAsync(CancellationToken);
+        var dense = await denseResponse.Content.ReadFromJsonAsync<MapChunkVersions>(CancellationToken);
+        Assert.NotNull(dense);
+        Assert.Equal(manifest.SpecHash, dense!.SpecHash);
+        Assert.Equal(status!.LayoutVersion, dense.LayoutVersion);
+        Assert.NotNull(dense.Grid);
+        Assert.Equal(manifest.ChunksPerSideY, dense.Grid!.Count);
+        Assert.All(dense.Grid, row => Assert.Equal(manifest.ChunksPerSideX, row.Count));
+        Assert.All(dense.Grid, row => Assert.All(row, revision => Assert.Equal(0, revision)));
+        Assert.Null(dense.Changed);
+        Assert.False(dense.Unchanged);
+
+        // A fresh world has no edits, and the payload carries no tiles — it is a handful of ints.
+        Assert.Equal(0, dense.Now);
+        Assert.DoesNotContain("\"tiles\"", denseBody);
+
+        // 2. A client that already holds a revision polls the range: nothing here has moved past it
+        //    (a fresh world is at 0), so the answer is the empty `unchanged` marker and the client
+        //    keeps every cached chunk.
+        var idle = await player.GetFromJsonAsync<MapChunkVersions>(
+            $"/api/map/chunks/versions?x0=0&y0=0&x1={x1}&y1={y1}&since=1",
+            CancellationToken);
+        Assert.NotNull(idle);
+        Assert.True(idle!.Unchanged);
+        Assert.Null(idle.Grid);
+        Assert.Null(idle.Changed);
+
+        // 3. The added per-chunk revision rides /chunks, and agrees with the grid.
+        var batch = await player.GetFromJsonAsync<MapChunkBatch>(
+            $"/api/map/chunks?cxMin=0&cyMin=0&cxMax={x1}&cyMax={y1}",
+            CancellationToken);
+        Assert.NotNull(batch);
+        Assert.All(batch!.Chunks, chunk => Assert.Equal(0, chunk.Revision));
+
+        // 4. Failure semantics are the sibling endpoint's: stale spec, inverted, out of grid.
+        var stale = await player.GetAsync(
+            $"/api/map/chunks/versions?x0=0&y0=0&x1=0&y1=0&specHash=deadbeef",
+            CancellationToken);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+
+        var inverted = await player.GetAsync("/api/map/chunks/versions?x0=1&y0=0&x1=0&y1=0", CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, inverted.StatusCode);
+
+        var outside = await player.GetAsync(
+            $"/api/map/chunks/versions?x0=0&y0=0&x1={manifest.ChunksPerSideX}&y1=0",
+            CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, outside.StatusCode);
+    }
+
+    /// <summary>
     /// Layer A's sparse plane must be ON the wire: every chunk carries one entry per anchored
     /// building (an empty list is authoritative, never null), and the whole batch's planes cost no
     /// more than 64 bytes of verbose JSON per building.

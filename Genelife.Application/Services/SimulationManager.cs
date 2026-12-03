@@ -558,6 +558,14 @@ public class SimulationManager : IHostedService, IDisposable
     public MapChunkBatch? GetMapChunks(int cxMin, int cyMin, int cxMax, int cyMax) =>
         engine.BuildMapChunks(cxMin, cyMin, cxMax, cyMax);
 
+    /// <summary>
+    /// Per-chunk revisions for one chunk rect: the dense grid when <paramref name="since"/> is
+    /// omitted/0, the deltas (or <c>Unchanged</c>) otherwise. See
+    /// <see cref="SimulationEngine.BuildMapChunkVersions"/>.
+    /// </summary>
+    public MapChunkVersions? GetMapChunkVersions(int x0, int y0, int x1, int y1, int? since) =>
+        engine.BuildMapChunkVersions(x0, y0, x1, y1, since);
+
     public MapOverview? GetMapOverview() => engine.BuildMapOverview();
 
     public MapLandUse? GetMapLandUse() => engine.BuildMapLandUse();
