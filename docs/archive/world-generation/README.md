@@ -1,3 +1,12 @@
+> **ARCHIVED — AND ONE OF ITS DECISIONS HAS BEEN REVERSED.** This is the 2026-11-30 world-generation study
+> (six research streams + the architecture that integrates them), kept as history: its pipeline, its rules
+> ("no global RNG stream", "fields then tiles") and its numbers are still the basis of the shipped generator.
+> **Decision #8 and §1.1 below — "the map is never stored, the seed is the save" — no longer hold.** The terrain
+> is becoming state (base + journal deltas + baked chunks) because it can be edited after creation; the
+> successor for that question is [`docs/research/grid-map-mutation.md`](../../research/grid-map-mutation.md),
+> phased in [`docs/plans/worldgen-rewrite/README.md`](../../plans/worldgen-rewrite/README.md). The text below is
+> left exactly as written, so the original reasoning stays auditable — amend by banner, never by rewriting.
+
 # World generation — research index and integration decisions
 
 **Date:** 2026-11-30 · **Status:** research complete for ground / water / parks / roads.
