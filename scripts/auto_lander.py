@@ -19,8 +19,9 @@ lander merges once checks are green AND the card is in review, and `done` is app
 merge by `landed_apply.py` through `landed-queue.jsonl`. `done` cards are still accepted so the
 existing board and any worker that has not been updated keep landing.
 
-**Merge requires a TECH-LEADER APPROVAL** (`REVIEW-APPROVED <head-sha>`, a comment on the card
-written by the tech-leader). `review` is not "CI is green": it is "the diff has been read". A
+**Merge requires a REVIEWER APPROVAL** (`REVIEW-APPROVED <head-sha>`, a comment on the card
+written by a reviewer - never by the card's own worker; see REVIEWER_ALLOWLIST / is_reviewer()).
+`review` is not "CI is green": it is "the diff has been read". A
 green run proves the tests pass, never that the change is right - a write-lock -> read-lock
 switch (t_7a31c312) passed all four checks and shipped a data race that surfaced later, as a
 500 on an unrelated PR. The marker pins the SHA it reviewed, exactly like the gate receipt, so
@@ -60,7 +61,8 @@ What it does, per tick
 Safety
 ------
 - Never merges a card that is not `review`/`done`, nor one whose link is only a prose guess.
-- Never merges when the head drifted since verification, or when checks are pending/failing.
+- Never merges when the head drifted since verification, or when checks are pending/failing, or
+  when the only REVIEW-APPROVED marker for that head was written by the card's own assignee.
 - Report-once bookkeeping for problems, so a stuck PR doesn't repeat every tick.
 - Read-only on the board DB: card state is changed only through the `hermes`/`gh` CLIs.
 - `done` is never applied here. The merge is recorded in `landed-queue.jsonl` and
@@ -267,12 +269,31 @@ LANDED_QUEUE = Path(__file__).with_name("landed-queue.jsonl")
 LANDABLE_STATUSES = ("review", "done")
 PR_URL_RE = re.compile(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/\d+")
 
-# A tech-leader approval of a specific head SHA: "REVIEW-APPROVED <sha>", a comment on the card.
+# A reviewer approval of a specific head SHA: "REVIEW-APPROVED <sha>", a comment on the card.
 # Pinned to the SHA it reviewed (7-40 hex) so approving commit A cannot land commit B.
 APPROVAL_RE = re.compile(r"REVIEW-APPROVED\s+([0-9a-fA-F]{7,40})", re.IGNORECASE)
 
-# task_id -> [head SHA the tech-leader approved]. Refilled every tick from task_comments.
-APPROVALS: dict[str, list[str]] = {}
+# WHO may author that marker. The gate is the one thing between a worker's claim and develop, so a
+# marker accepted from the CLAIMANT is not a gate at all: a worker that approves its own PR has
+# simply deleted the review step (t_ccdce799 posted two such markers on its own card, one of them
+# opening with the words "Independent review"). An approval therefore needs an author that is
+#   (1) IN this explicit allowlist - named, small and reviewable, so widening who may approve is a
+#       visible diff instead of an inline string buried in the gate, and
+#   (2) NOT the card's own WORKER. An operator/reviewer identity MAY approve a card it is assigned:
+#       `docs/plans/BOARD.md` documents the tech-leader reviewing its own cards as the review of last
+#       resort ("the tech-leader's own cards are approved by the tech-leader too ... so nothing lands
+#       unread"), so disqualifying every author==assignee pair made every tech-leader-assigned card
+#       permanently unmergeable. A producer/bot profile is still never a reviewer: no bot may approve
+#       the work it produced, own card or not.
+REVIEWER_ALLOWLIST: frozenset[str] = frozenset({"tech-leader", "user"})
+
+# Identities that may review a card they are themselves assigned to (see is_reviewer).
+OPERATOR_IDENTITIES: frozenset[str] = REVIEWER_ALLOWLIST
+
+# task_id -> [(head SHA, comment author)] for every REVIEW-APPROVED comment on the card. The AUTHOR
+# is kept because the gate must reject the card's own worker; recording only the SHA made a
+# self-approval indistinguishable from a review. Refilled every tick from task_comments.
+APPROVALS: dict[str, list[tuple[str, str]]] = {}
 
 # A run summary that CLAIMS an approval. It is a claim, never a marker: the merge gate above reads
 # comments only, so a summary saying "reviewed and approved at head <sha>" (t_cadaca1e) authorises
@@ -336,7 +357,7 @@ def save_state(state: dict) -> None:
 
 
 def record_landing(card: dict, *, repo: str | None, number: str, head_sha: str,
-                   checks: str) -> None:
+                   checks: str, approved_by: str = "") -> None:
     """Append one landing to `landed-queue.jsonl`, de-duplicated by (card, PR).
 
     Append-only and idempotent: a line is only ever written after `gh pr merge` returned 0, and
@@ -352,6 +373,10 @@ def record_landing(card: dict, *, repo: str | None, number: str, head_sha: str,
         "head_sha": head_sha,
         "checks": checks,
         "status_at_merge": card.get("status"),
+        # WHO authorised the merge. The queue is the durable record of a landing, so the merge's
+        # authority must be auditable from it - not inferred later from a comment that may since
+        # have been edited or deleted.
+        "approved_by": approved_by,
     }
     try:
         existing = LANDED_QUEUE.read_text(encoding="utf-8").splitlines() if LANDED_QUEUE.exists() else []
@@ -758,12 +783,32 @@ def link_pr_to_card(url: str, row: dict | None, claimed_ids: set[str],
     return None
 
 
-def load_approvals() -> None:
-    """Refill APPROVALS: task_id -> every head SHA a REVIEW-APPROVED comment on that card names.
+def is_reviewer(author: str, assignee: str) -> bool:
+    """True when `author` may approve the card assigned to `assignee`.
 
-    Comments only, ordered by id: an approval is a human-authored statement on the card, not a
+    Two conditions, both required: the author is not the card's own worker (self-approval is the
+    hole this closes - a marker written by the claimant authorises nothing, whatever it says), and
+    the author is in the explicit REVIEWER_ALLOWLIST. An empty/unknown author is never a reviewer:
+    "whoever the board failed to record" must not be the most powerful identity in the gate.
+    """
+    who = (author or "").strip().lower()
+    if not who or who not in REVIEWER_ALLOWLIST:
+        return False
+    # The claimant is disqualified — unless the claimant is an operator/reviewer identity, whose
+    # self-review is the documented last resort (BOARD.md). A worker never is.
+    if who == (assignee or "").strip().lower():
+        return who in OPERATOR_IDENTITIES
+    return True
+
+
+def load_approvals() -> None:
+    """Refill APPROVALS: task_id -> [(head SHA, author)] from REVIEW-APPROVED comments on the card.
+
+    Comments only, ordered by id: an approval is a reviewer-authored statement on the card, not a
     prose guess from a PR. Several approvals may exist (a re-review after a fix); the merge gate
-    matches the one that names the CURRENT head, so an approval of an older commit is inert.
+    matches the one that names the CURRENT head, so an approval of an older commit is inert. The
+    comment's AUTHOR travels with the SHA because the gate refuses a marker written by the card's
+    own assignee (is_reviewer).
     """
     APPROVALS.clear()
     if not BOARD_DB.exists():
@@ -771,9 +816,11 @@ def load_approvals() -> None:
     try:
         con = sqlite3.connect(f"file:{BOARD_DB}?mode=ro", uri=True)
         try:
-            for tid, body in con.execute("SELECT task_id, body FROM task_comments ORDER BY id"):
+            for tid, author, body in con.execute(
+                    "SELECT task_id, author, body FROM task_comments ORDER BY id"):
                 for m in APPROVAL_RE.finditer(str(body or "")):
-                    APPROVALS.setdefault(str(tid), []).append(m.group(1).lower())
+                    APPROVALS.setdefault(str(tid), []).append(
+                        (m.group(1).lower(), str(author or "").strip()))
         finally:
             con.close()
     except Exception:
@@ -1037,20 +1084,41 @@ def main() -> int:
                 problem(card, note)
             return "skip"
 
-        # ---- MERGE GATE: the diff has been read, not just tested ---------------------------
+        # ---- MERGE GATE: the diff has been read, by a REVIEWER ------------------------------
         # `review` means "CI green"; it does not mean "right". A write-lock -> read-lock switch
-        # passed all four checks and shipped a data race (t_7a31c312), so the merger now needs the
-        # tech-leader's approval comment pinned to the head it reviewed: REVIEW-APPROVED <sha>.
+        # passed all four checks and shipped a data race (t_7a31c312), so the merger needs a
+        # REVIEW-APPROVED <sha> comment pinned to the head it reviewed.
+        #
+        # The AUTHOR matters as much as the SHA: on t_ccdce799 the card's own worker posted two
+        # markers on its own card (one opening "Independent review") and the lander would have
+        # merged on them. A marker written by the assignee - or by anyone outside
+        # REVIEWER_ALLOWLIST - is IGNORED, and reported ONCE naming the author: silently ignoring
+        # it would be indistinguishable from "no approval yet" and nobody would fix the process.
         # Checked BEFORE the expensive checks call: it is a local read of the board.
-        approved = [a for a in APPROVALS.get(card["task_id"], [])
-                    if (str(head).lower().startswith(a) if len(a) < 40 else str(head).lower() == a)]
+        assignee = str(card.get("assignee") or "")
+        markers = APPROVALS.get(card["task_id"], [])
+        at_head = [(sha, who) for sha, who in markers
+                   if (str(head).lower().startswith(sha) if len(sha) < 40
+                       else str(head).lower() == sha)]
+        approved = [(sha, who) for sha, who in at_head if is_reviewer(who, assignee)]
         if not approved:
-            note = (f"{card['pr_url']} has no tech-leader approval for head {str(head)[:8]} - waiting "
-                    f"for a 'REVIEW-APPROVED {str(head)[:8]}' comment on {card['task_id']}")
+            if at_head:
+                who = at_head[-1][1] or "(unknown author)"
+                if who.strip().lower() == assignee.strip().lower():
+                    why = "is the card's own assignee - a worker cannot approve its own work"
+                else:
+                    why = (f"is not a reviewer (allowed: {', '.join(sorted(REVIEWER_ALLOWLIST))})")
+                note = (f"{card['pr_url']} has a 'REVIEW-APPROVED {str(head)[:8]}' marker authored by "
+                        f"'{who}', but that author {why}; waiting for a reviewer to approve head "
+                        f"{str(head)[:8]} on {card['task_id']}")
+            else:
+                note = (f"{card['pr_url']} has no tech-leader approval for head {str(head)[:8]} - "
+                        f"waiting for a 'REVIEW-APPROVED {str(head)[:8]}' comment on {card['task_id']}")
             if state.get(key) != note:
                 state[key] = note
                 problem(card, note)
             return "skip"
+        approving_author = approved[-1][1]
 
         # The gate's receipt is NOT enough on a private repo: it only knows the checks the repo declares
         # as required, and GeneLife.Desktop (private, permanently) can declare none, so its receipt can
@@ -1082,11 +1150,12 @@ def main() -> int:
             # board's own side drains (`landed_apply.py`: review -> done, AFTER the merge).
             pr_number = str(card["pr_url"]).rsplit("/", 1)[-1]
             record_landing(card, repo=repo_of(card["pr_url"]), number=pr_number,
-                           head_sha=str(head or ""), checks=check_note)
+                           head_sha=str(head or ""), checks=check_note,
+                           approved_by=approving_author)
             merged.append(
                 f"  Auto-landed: merged PR #{pr_number} (repo: {repo_of(card['pr_url'])}, squash, "
                 f"branch deleted) {card['pr_url']} [{card['task_id']} {card['title']}] after "
-                f"verifying {check_note} at {str(head)[:8]}"
+                f"verifying {check_note} at {str(head)[:8]}, approved by {approving_author}"
                 + ("" if card.get("status") == "review"
                    else "  (card was ALREADY done - reported, not closed by the merge)"))
             return "merged"

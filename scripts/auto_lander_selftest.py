@@ -40,6 +40,8 @@ Controls
                               carry is reported as a gap and never merged (the t_cadaca1e shape)
 25. widening is done-only    : todo/ready/blocked cards are never merged, even green and approved
 26. wording is not a claim   : a summary that DOCUMENTS the marker is not read as a claimed approval
+27. marker author is a reviewer : a worker's marker on its OWN card does not merge and says who
+                              wrote it; a reviewer's marker at the head does   (t_ccdce799 shape)
 """
 
 from __future__ import annotations
@@ -799,6 +801,78 @@ def t26_summary_wording_is_not_a_claim() -> None:
         check(world.merged == [], "and it does not merge anything")
 
 
+def t27_approval_must_come_from_a_reviewer() -> None:
+    print("27. a REVIEW-APPROVED marker counts only when a REVIEWER wrote it, not the card's worker")
+    # (d) the reviewer set is a NAMED, non-empty constant - not an inline string in the gate. An
+    # allowlist that nobody is in (or everybody is) is the same bug as no author check at all, and
+    # a literal buried in attempt() cannot be audited by a reviewer.
+    allow = getattr(L, "REVIEWER_ALLOWLIST", None)
+    check(isinstance(allow, frozenset) and len(allow) > 0,
+          f"REVIEWER_ALLOWLIST is a named, non-empty constant (got {allow!r})")
+    check("tech-leader" in (allow or ()), "the tech-leader is a reviewer")
+    # An operator/reviewer MAY approve a card it is assigned: BOARD.md documents the tech-leader
+    # reviewing its own cards as the review of last resort, and disqualifying that pair made every
+    # tech-leader-assigned card unmergeable. A WORKER approving its own card is the hole, always.
+    check(L.is_reviewer("tech-leader", "tech-leader"),
+          "a tech-leader card IS approvable by the tech-leader (BOARD.md review of last resort)")
+    check(not L.is_reviewer("main-dev", "main-dev"),
+          "a worker may never approve its own card")
+    check(not L.is_reviewer("", "main-dev"), "an unknown author is never a reviewer")
+
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        world = World()
+        head = "d" * 40
+        url = world.add(SIM, 900, headRefName="chore/main-dev/self-approved",
+                        title="chore(process): self-approved (t_selfapp)", headRefOid=head)
+        db = make_db(tmp, [{"id": "t_selfapp", "status": "review", "assignee": "main-dev",
+                            "branch_name": "chore/main-dev/self-approved"}])
+        con = sqlite3.connect(db)
+        # The t_ccdce799 shape: the card's OWN worker posts the marker, and it opens with the words
+        # "Independent review" - which is exactly why the wording must not be what the gate reads.
+        con.execute("INSERT INTO task_comments (task_id, author, body) VALUES (?,?,?)",
+                    ("t_selfapp", "main-dev", f"Independent review: REVIEW-APPROVED {head}"))
+        con.commit()
+        con.close()
+        out, st = tick(db, world, approve=False)
+        check(world.merged == [],
+              f"a worker-authored marker on its own card does NOT merge (merged={world.merged})")
+        check("authored by 'main-dev'" in out,
+              f"the diagnostic NAMES the author (out={out.strip()[:120]!r})")
+        check("cannot approve its own work" in out,
+              "and says why it was ignored (silent ignoring would look like 'no approval yet')")
+        check(str(world.prs[url]["state"]) == "OPEN", "the PR is still OPEN afterwards")
+        out2, _ = tick(db, world, st, approve=False)
+        check("authored by 'main-dev'" not in out2, "the diagnostic is reported once, not every tick")
+
+        # A non-assignee outside the allowlist is still not a reviewer: no bot approves its producer.
+        con = sqlite3.connect(db)
+        con.execute("INSERT INTO task_comments (task_id, author, body) VALUES (?,?,?)",
+                    ("t_selfapp", "landing-bot", f"REVIEW-APPROVED {head}"))
+        con.commit()
+        con.close()
+        out3, st3 = tick(db, world, st, approve=False)
+        check(world.merged == [], "a marker from a non-allowlisted author does not merge either")
+        check("authored by 'landing-bot'" in out3 and "not a reviewer" in out3,
+              "that author is named too, with the allowlist")
+
+        # (b) the SAME head, approved by a reviewer, merges - and the landing records WHO approved,
+        # so a merge's authority is auditable from the queue instead of inferable from a comment.
+        con = sqlite3.connect(db)
+        con.execute("INSERT INTO task_comments (task_id, author, body) VALUES (?,?,?)",
+                    ("t_selfapp", "tech-leader", f"REVIEW-APPROVED {head}"))
+        con.commit()
+        con.close()
+        out4, st4 = tick(db, world, st3, approve=False)
+        check(world.merged == [url], f"a reviewer marker at the head DOES merge (merged={world.merged})")
+        q = tmp / "landed-queue.jsonl"
+        lines = ([json.loads(x) for x in q.read_text(encoding="utf-8").splitlines() if x.strip()]
+                 if q.exists() else [])
+        check(len(lines) == 1 and lines[0].get("approved_by") == "tech-leader",
+              f"the landing records approved_by='tech-leader' (got {[l.get('approved_by') for l in lines]})")
+        check("approved by tech-leader" in out4, "the merge line names the approving author")
+
+
 def t25_widening_is_done_only() -> None:
     print("25. todo/ready/blocked cards are NEVER merged, even green and approved (done-only widening)")
     with tempfile.TemporaryDirectory() as d:
@@ -837,12 +911,13 @@ def main() -> int:
                  t20_dry_run_names_unclaimed_pr, t21_done_card_self_heals,
                  t22_done_card_without_marker, t23_done_card_pr_already_merged,
                  t24_summary_is_not_a_marker, t25_widening_is_done_only,
-                 t26_summary_wording_is_not_a_claim):
+                 t26_summary_wording_is_not_a_claim,
+                 t27_approval_must_come_from_a_reviewer):
         test()
     # Control 21: the live queue the cron's landed_apply.py consumes must be byte-identical after a
     # full suite run. Tests redirect L.LANDED_QUEUE per tick, so restore the real path first.
     L.LANDED_QUEUE = REAL_LANDED_QUEUE
-    print("27. a full suite run leaves the live landed-queue.jsonl untouched")
+    print("28. a full suite run leaves the live landed-queue.jsonl untouched")
     check(_queue_fingerprint(REAL_LANDED_QUEUE) == before,
           f"live queue unchanged ({REAL_LANDED_QUEUE})")
     print()
