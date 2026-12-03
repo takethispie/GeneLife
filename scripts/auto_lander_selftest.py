@@ -810,8 +810,14 @@ def t27_approval_must_come_from_a_reviewer() -> None:
     check(isinstance(allow, frozenset) and len(allow) > 0,
           f"REVIEWER_ALLOWLIST is a named, non-empty constant (got {allow!r})")
     check("tech-leader" in (allow or ()), "the tech-leader is a reviewer")
-    check(not L.is_reviewer("tech-leader", "tech-leader"),
-          "not even a reviewer may approve a card assigned to itself")
+    # An operator/reviewer MAY approve a card it is assigned: BOARD.md documents the tech-leader
+    # reviewing its own cards as the review of last resort, and disqualifying that pair made every
+    # tech-leader-assigned card unmergeable. A WORKER approving its own card is the hole, always.
+    check(L.is_reviewer("tech-leader", "tech-leader"),
+          "a tech-leader card IS approvable by the tech-leader (BOARD.md review of last resort)")
+    check(not L.is_reviewer("main-dev", "main-dev"),
+          "a worker may never approve its own card")
+    check(not L.is_reviewer("", "main-dev"), "an unknown author is never a reviewer")
 
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)

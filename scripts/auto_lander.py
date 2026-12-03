@@ -277,11 +277,18 @@ APPROVAL_RE = re.compile(r"REVIEW-APPROVED\s+([0-9a-fA-F]{7,40})", re.IGNORECASE
 # marker accepted from the CLAIMANT is not a gate at all: a worker that approves its own PR has
 # simply deleted the review step (t_ccdce799 posted two such markers on its own card, one of them
 # opening with the words "Independent review"). An approval therefore needs an author that is
-#   (1) NOT the card's assignee, and
-#   (2) IN this explicit allowlist - named, small and reviewable, so widening who may approve is a
-#       visible diff instead of an inline string buried in the gate.
-# A producer/bot profile is deliberately NOT a reviewer: no bot may approve the work it produced.
+#   (1) IN this explicit allowlist - named, small and reviewable, so widening who may approve is a
+#       visible diff instead of an inline string buried in the gate, and
+#   (2) NOT the card's own WORKER. An operator/reviewer identity MAY approve a card it is assigned:
+#       `docs/plans/BOARD.md` documents the tech-leader reviewing its own cards as the review of last
+#       resort ("the tech-leader's own cards are approved by the tech-leader too ... so nothing lands
+#       unread"), so disqualifying every author==assignee pair made every tech-leader-assigned card
+#       permanently unmergeable. A producer/bot profile is still never a reviewer: no bot may approve
+#       the work it produced, own card or not.
 REVIEWER_ALLOWLIST: frozenset[str] = frozenset({"tech-leader", "user"})
+
+# Identities that may review a card they are themselves assigned to (see is_reviewer).
+OPERATOR_IDENTITIES: frozenset[str] = REVIEWER_ALLOWLIST
 
 # task_id -> [(head SHA, comment author)] for every REVIEW-APPROVED comment on the card. The AUTHOR
 # is kept because the gate must reject the card's own worker; recording only the SHA made a
@@ -785,9 +792,13 @@ def is_reviewer(author: str, assignee: str) -> bool:
     "whoever the board failed to record" must not be the most powerful identity in the gate.
     """
     who = (author or "").strip().lower()
-    if not who or who == (assignee or "").strip().lower():
+    if not who or who not in REVIEWER_ALLOWLIST:
         return False
-    return who in REVIEWER_ALLOWLIST
+    # The claimant is disqualified — unless the claimant is an operator/reviewer identity, whose
+    # self-review is the documented last resort (BOARD.md). A worker never is.
+    if who == (assignee or "").strip().lower():
+        return who in OPERATOR_IDENTITIES
+    return True
 
 
 def load_approvals() -> None:
