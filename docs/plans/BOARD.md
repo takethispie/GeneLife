@@ -63,7 +63,8 @@ ready -> running -> [PR opened] -> review -> done
 
    The SHA matters: the approval authorises *that commit*. A later push is unapproved again.
 3. **Auto-lander** (cron, 5 min). Merges only when ALL of these hold: card in `review`,
-   PR open against `develop`, mergeable + CLEAN, the four required checks green at the head,
+   PR open against `develop`, mergeable + CLEAN, the **two required checks** (`unit`,
+   `admin-e2e`) green at the head,
    head unchanged since it was verified, **and a `REVIEW-APPROVED <head>` comment exists**.
    It merges, records the landing, and `landed_apply.py` closes the card → `done`.
 
@@ -71,6 +72,20 @@ ready -> running -> [PR opened] -> review -> done
 right. A write-lock → read-lock switch passed all four checks and shipped a data race that
 surfaced days later as a 500 on an unrelated PR. CI cannot see the question a reviewer asks:
 *who else writes inside the region I just opened?*
+
+**What is deliberately NOT a gate (PO ruling 2026-12-03).** The **integration** suite may be run
+locally and still runs in CI, but it does not withhold a merge: *"integration test MAY be run
+locally but we don't consider them mandatory, we need to move fast until a first useable version
+(roadmap versions are not releases)"*. Only `unit` and `admin-e2e` are required checks on
+`develop`; the ruleset and the lander's `REQUIRED_CHECKS` list are two copies of that one gate and
+must move together. Run it yourself before a PR that touches persistence, the API wire or a
+cross-layer contract:
+
+```bash
+dotnet run --project Genelife.Api.IntegrationTests/Genelife.Api.IntegrationTests.csproj
+```
+
+(`dotnet test` is rejected by this SDK - always `dotnet run --project`.)
 
 **Approval is not a formality, and it is not self-service.** A card is approved by the
 tech-leader; the tech-leader's own cards are approved by the tech-leader too (a second pass

@@ -127,12 +127,14 @@ def stamp_branch(task_id: str, branch: str, *, source: str = "card-pr",
 # --------------------------------------------------------------------------------------
 # Repos and their required checks
 # --------------------------------------------------------------------------------------
-# GeneLife is PUBLIC and declares four required checks through its ruleset. GeneLife.Desktop
+# GeneLife is PUBLIC and declares TWO required checks through its ruleset (unit, admin-e2e).
+# Integration suites are advisory since the PO ruling of 2026-12-03: runnable locally, never a
+# merge gate, so a PR may land while they are red. GeneLife.Desktop
 # is PRIVATE AND STAYS PRIVATE (PO, 2026-11-28): on this GitHub plan a private repo can
 # declare neither branch protection nor rulesets, so verification must happen HERE instead of
 # trusting a gate receipt that can only ever say "no checks required".
 REQUIRED_CHECKS: dict[str, list[str]] = {
-    "takethispie/GeneLife": ["unit", "integration", "client", "admin-e2e"],
+    "takethispie/GeneLife": ["unit", "admin-e2e"],
     "takethispie/GeneLife.Desktop": ["build", "runtime"],
 }
 

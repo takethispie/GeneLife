@@ -85,7 +85,11 @@ REQUIRED_CHECKS: dict[str, list[str]] = {
     # its required check). Keeping it here made EVERY sim PR report "required checks not green:
     # client=missing" and the lander silently refused to merge anything - this list is a second copy
     # of the develop ruleset, and the two must move together.
-    "takethispie/GeneLife": ["unit", "integration", "admin-e2e"],
+    # PO RULING 2026-12-03: integration suites are NOT a merge gate — "integration test MAY be
+    # run locally but we don't consider them mandatory; we need to move fast until a first
+    # usable version (roadmap versions are not releases)". The job still runs in CI as ADVISORY
+    # signal; it is simply absent from this list, so it cannot withhold a merge.
+    "takethispie/GeneLife": ["unit", "admin-e2e"],
     "takethispie/GeneLife.Desktop": ["build", "runtime"],
 }
 
