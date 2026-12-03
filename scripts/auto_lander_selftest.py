@@ -30,6 +30,15 @@ Controls
 14. done card, PR still open : the board/develop divergence is reported once
 15. named-branch theft guard : naming another card's branch does not steal its PR; the card's own
                               PR url still wins
+21. done-card self-heal      : a DONE card with an open, green, approved PR IS merged, the card
+                              stays done and the landing is recorded      (acceptance a)
+22. done card, no marker     : a DONE card with an open PR and NO approval comment is NOT merged,
+                              says why once, and the PR is still open after (acceptance b)
+23. done card, PR merged     : a DONE card whose PR is already merged is a no-op, not an error
+                                                                         (acceptance c)
+24. summary is not a marker  : a DONE card whose latest run summary CLAIMS an approval it does not
+                              carry is reported as a gap and never merged (the t_cadaca1e shape)
+25. widening is done-only    : todo/ready/blocked cards are never merged, even green and approved
 """
 
 from __future__ import annotations
@@ -142,6 +151,10 @@ def make_db(tmp: Path, cards: list[dict], comments=(), events=()) -> Path:
                 " author TEXT, body TEXT)")
     con.execute("CREATE TABLE task_events (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT,"
                 " kind TEXT, payload TEXT)")
+    # Only the columns the lander's summary diagnostic reads: a run summary is a CLAIM about an
+    # approval, never the marker itself, so the fixture needs no more of task_runs' real shape.
+    con.execute("CREATE TABLE task_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT,"
+                " summary TEXT)")
     for c in cards:
         con.execute("INSERT INTO tasks VALUES (?,?,?,?,?,?,?)",
                     (c["id"], c.get("title", "card " + c["id"]), c.get("assignee", "main-dev"),
@@ -156,6 +169,23 @@ def make_db(tmp: Path, cards: list[dict], comments=(), events=()) -> Path:
     con.commit()
     con.close()
     return db
+
+
+def add_run(db: Path, task_id: str, summary: str) -> None:
+    """Append a run row carrying `summary` - the shape of a worker's completion handoff."""
+    con = sqlite3.connect(db)
+    con.execute("INSERT INTO task_runs (task_id, summary) VALUES (?,?)", (task_id, summary))
+    con.commit()
+    con.close()
+
+
+def card_status(db: Path, task_id: str) -> str:
+    con = sqlite3.connect(db)
+    try:
+        row = con.execute("SELECT status FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    finally:
+        con.close()
+    return str(row[0]) if row else ""
 
 
 def set_status(db: Path, task_id: str, status: str) -> None:
@@ -656,6 +686,114 @@ def t20_dry_run_names_unclaimed_pr() -> None:
         check(world.merged == [], "and merges nothing")
 
 
+def t21_done_card_self_heals() -> None:
+    print("21. a DONE card with an open, green, approved PR IS self-healed (merged; card stays done)")
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        world = World()
+        url = world.add(SIM, 800, headRefName="chore/main-dev/self-heal-a-card",
+                        title="chore(process): self-heal (t_self1)")
+        # The shape that stranded sim #246/#248: the worker COMPLETED the card, then the PR merged
+        # by hand - or never. `reopen-review` refuses a done card, so only this path can land it.
+        db = make_db(tmp, [{"id": "t_self1", "status": "done",
+                            "branch_name": "chore/main-dev/self-heal-a-card"}])
+        out, state = tick(db, world)
+        check(world.merged == [url], f"the stranded PR is merged in one pass (merged={world.merged})")
+        check(card_status(db, "t_self1") == "done",
+              "the card is left done: self-healing never reopens or re-completes it")
+        q = tmp / "landed-queue.jsonl"
+        lines = ([json.loads(x) for x in q.read_text(encoding="utf-8").splitlines() if x.strip()]
+                 if q.exists() else [])
+        check(len(lines) == 1 and lines[0].get("pr_url") == url,
+              f"exactly one landing is recorded in the queue (got {len(lines)})")
+        check(bool(lines) and lines[0].get("status_at_merge") == "done",
+              "the landing records the status it healed (done)")
+        check("Auto-landed" in out and url in out, "the landing is announced in the summary")
+        out2, _ = tick(db, world, state)
+        check(out2.strip() == "", f"the next tick is silent (got {out2.strip()[:60]!r})")
+
+
+def t22_done_card_without_marker() -> None:
+    print("22. a DONE card with an open PR and NO approval comment is NOT merged, and says why once")
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        world = World()
+        url = world.add(SIM, 801, headRefName="fix/main-dev/no-marker",
+                        title="fix: unapproved (t_nom1)")
+        db = make_db(tmp, [{"id": "t_nom1", "status": "done",
+                            "branch_name": "fix/main-dev/no-marker"}])
+        out, state = tick(db, world, approve=False)
+        check(world.merged == [], f"nothing merged (merged={world.merged})")
+        check("no tech-leader approval" in out and url in out,
+              "the missing REVIEW-APPROVED marker is reported, not silent")
+        check(str(world.prs[url]["state"]) == "OPEN", "the PR is still OPEN afterwards")
+        out2, _ = tick(db, world, state, approve=False)
+        check("no tech-leader approval" not in out2, "the note is reported once, not every tick")
+
+
+def t23_done_card_pr_already_merged() -> None:
+    print("23. a DONE card whose PR is ALREADY merged is a no-op, not an error")
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        world = World()
+        url = world.add(SIM, 802, state="MERGED", title="already landed (t_done2)")
+        db = make_db(tmp, [{"id": "t_done2", "status": "done",
+                            "body": f"Landed as deadbee via {url}."}])
+        out, state = tick(db, world)
+        check(world.merged == [], "nothing is merged twice")
+        check(out.strip() == "", f"no problem line, no error (got {out.strip()[:80]!r})")
+        check(state.get(url) == "merged", "the PR is recorded as merged, silently")
+
+
+def t24_summary_is_not_a_marker() -> None:
+    print("24. an approval that exists ONLY in a run summary is reported as a gap, never merged")
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        world = World()
+        url = world.add(SIM, 803, headRefName="fix/main-dev/summary-claim",
+                        title="fix: summary claimed (t_sum1)")
+        db = make_db(tmp, [{"id": "t_sum1", "status": "done",
+                            "branch_name": "fix/main-dev/summary-claim"}])
+        # t_cadaca1e: the run summary said "Review and approved at head f3b835b" and NO
+        # REVIEW-APPROVED comment existed. The gate must not accept the prose - but the gap must
+        # be visible, which is the whole point of this control.
+        add_run(db, "t_sum1", "Reviewed and approved at head f3b835b (PR #803, base develop).")
+        out, state = tick(db, world, approve=False)
+        check(world.merged == [], f"a summary authorises nothing (merged={world.merged})")
+        check("CLAIM a review approval" in out and "t_sum1" in out,
+              f"the summary-only approval is reported (out={out.strip()[:90]!r})")
+        check(str(world.prs[url]["state"]) == "OPEN", "the PR is still OPEN afterwards")
+        out2, state2 = tick(db, world, state, approve=False)
+        check("CLAIM a review approval" not in out2, "reported once, not every tick")
+
+        # The WRITTEN marker (not the prose) is what unlocks the merge.
+        con = sqlite3.connect(db)
+        con.execute("INSERT INTO task_comments (task_id, author, body) VALUES (?,?,?)",
+                    ("t_sum1", "tech-leader", "REVIEW-APPROVED " + "a" * 40))
+        con.commit()
+        con.close()
+        out3, state3 = tick(db, world, state2, approve=False)
+        check(world.merged == [url], f"the comment unlocks it (merged={world.merged})")
+        check(card_status(db, "t_sum1") == "done", "and the done card is still left done")
+
+
+def t25_widening_is_done_only() -> None:
+    print("25. todo/ready/blocked cards are NEVER merged, even green and approved (done-only widening)")
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        world = World()
+        urls = [world.add(SIM, 810 + i, headRefName=f"fix/main-dev/wip-{i}",
+                          title=f"work in flight {i}") for i in range(3)]
+        db = make_db(tmp, [
+            {"id": "t_todo1", "status": "todo", "branch_name": "fix/main-dev/wip-0"},
+            {"id": "t_ready1", "status": "ready", "branch_name": "fix/main-dev/wip-1"},
+            {"id": "t_block1", "status": "blocked", "branch_name": "fix/main-dev/wip-2"},
+        ])
+        out, state = tick(db, world)  # tick() writes a valid approval for every card
+        check(world.merged == [], f"no non-done/review card's PR is merged (merged={world.merged})")
+        check(all(str(world.prs[u]["state"]) == "OPEN" for u in urls), "all three PRs are untouched")
+
+
 def _queue_fingerprint(path: Path) -> tuple[bool, int, int, bytes]:
     """(exists, size, mtime_ns, bytes) of the LIVE landed-queue.jsonl, or (False, ...) if absent."""
     if not path.exists():
@@ -674,12 +812,14 @@ def main() -> int:
                  t14_stale_done_card_pr_open, t15_named_branch_cannot_steal_owned_pr,
                  t16_inflight_card_is_not_card_free, t17_review_gate_requires_approval,
                  t18_stale_branch_does_not_veto_title, t19_repo_of_card_does_not_guess,
-                 t20_dry_run_names_unclaimed_pr):
+                 t20_dry_run_names_unclaimed_pr, t21_done_card_self_heals,
+                 t22_done_card_without_marker, t23_done_card_pr_already_merged,
+                 t24_summary_is_not_a_marker, t25_widening_is_done_only):
         test()
     # Control 21: the live queue the cron's landed_apply.py consumes must be byte-identical after a
     # full suite run. Tests redirect L.LANDED_QUEUE per tick, so restore the real path first.
     L.LANDED_QUEUE = REAL_LANDED_QUEUE
-    print("21. a full suite run leaves the live landed-queue.jsonl untouched")
+    print("26. a full suite run leaves the live landed-queue.jsonl untouched")
     check(_queue_fingerprint(REAL_LANDED_QUEUE) == before,
           f"live queue unchanged ({REAL_LANDED_QUEUE})")
     print()

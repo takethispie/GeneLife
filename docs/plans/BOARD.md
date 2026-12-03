@@ -43,7 +43,6 @@ than the CLI — the dispatcher injects them plus the worker lifecycle guidance.
 **A card in `ready` costs a spawned agent.** Park work with `--initial-status blocked`
 and release it deliberately; never leave a card `ready` unless it should run now.
 
-<<<<<<< HEAD
 ## The workflow a card travels (and who does what)
 
 ```
@@ -62,11 +61,29 @@ ready -> running -> [PR opened] -> review -> done
    ```
 
    The SHA matters: the approval authorises *that commit*. A later push is unapproved again.
-3. **Auto-lander** (cron, 5 min). Merges only when ALL of these hold: card in `review`,
-   PR open against `develop`, mergeable + CLEAN, the **two required checks** (`unit`,
-   `admin-e2e`) green at the head,
-   head unchanged since it was verified, **and a `REVIEW-APPROVED <head>` comment exists**.
-   It merges, records the landing, and `landed_apply.py` closes the card → `done`.
+3. **Auto-lander** (cron, 5 min). Merges only when ALL of these hold: card in `review`
+   (or `done` — see below), PR open against `develop`, mergeable + CLEAN, **the two required checks**
+   (`unit`, `admin-e2e`) green at the head, head unchanged since it was verified, **and a `REVIEW-APPROVED <head>`
+   comment exists on the card**. It merges, records the landing, and `landed_apply.py` closes the
+   card → `done`.
+
+   **`done` is scanned too — a self-heal, not a bypass.** A card completed before its PR merged
+   (three times in one day: sim #246, #248, client #91-adjacent) strands a green, approved PR:
+   `done` is terminal and `reopen-review` refuses it. So the lander also considers `done` cards
+   whose PR is still OPEN, through the *identical* gate above — it leaves the card `done`, records
+   the landing, and a `done` card with an open PR and no approval comment is untouched and reported
+   once. `blocked`/`todo`/`ready` are never merged.
+
+   **The marker is a comment, never a run summary.** "Reviewed and approved at head <sha>" written
+   into a run summary authorises nothing — on t_cadaca1e the summary claimed the approval while the
+   card carried no `REVIEW-APPROVED` comment, so the gate would have waited forever. The lander
+   reports that gap as a diagnostic instead of leaving it silent.
+
+   **An approval comes from a reviewer, never from the card's own worker.** A `REVIEW-APPROVED`
+   comment authored by the assignee of the card it approves is not an approval: on
+   `t_ccdce799` the worker posted its own marker, text and all, and the gate would have
+   honoured it. Until the lander checks the author, treat any such marker as void and
+   re-review the diff yourself.
 
 **Why the approval exists:** green checks prove the tests pass, never that the change is
 right. A write-lock → read-lock switch passed all four checks and shipped a data race that
@@ -98,7 +115,7 @@ queue applier that closes cards, the PR helper that opens them, the board librar
 their tests:
 
 ```
-scripts/auto_lander.py            merges a review card whose PR is green AND approved
+scripts/auto_lander.py            merges a review/done card whose PR is green AND approved
 scripts/landed_apply.py           applies landed-queue.jsonl: review -> done
 scripts/card_pr.py               opens the PR, writes branch_name, moves the card to review
 scripts/board_link.py            the board/gh/hermes access every one of them shares
