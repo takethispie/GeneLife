@@ -183,20 +183,26 @@ public sealed class ChunkStore
     // ---------------------------------------------------------------- reads
 
     /// <summary>
-    /// The chunk's tiles: the baked record if the chunk has one, otherwise its base ⊕ its deltas. This is
+    /// The chunk's tiles: fork from its baked record if it has one, otherwise from its base — then apply
+    /// the deltas appended <b>since</b> that fork (a chunk baked once and edited again has both). This is
     /// the <b>only</b> read path.
     /// </summary>
     public TileFlags[] Materialise(ChunkKey chunk)
     {
         var bounds = BoundsOf(chunk);
 
+        TileFlags[] tiles;
         if (baked.TryGetValue(chunk, out var record))
-            return record.Decode();
-
-        var tiles = baseRenderer(bounds);
-        if (tiles.Length != bounds.Area)
-            throw new InvalidOperationException(
-                $"the base renderer returned {tiles.Length} tiles for chunk {chunk} of {bounds.Width}x{bounds.Height}.");
+        {
+            tiles = record.Decode();
+        }
+        else
+        {
+            tiles = baseRenderer(bounds);
+            if (tiles.Length != bounds.Area)
+                throw new InvalidOperationException(
+                    $"the base renderer returned {tiles.Length} tiles for chunk {chunk} of {bounds.Width}x{bounds.Height}.");
+        }
 
         var deltas = journal.ForChunk(chunk);
         if (deltas.Count == 0)

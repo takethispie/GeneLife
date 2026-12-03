@@ -47,8 +47,8 @@ public sealed class TileJournal
     /// <summary>Approximate bytes one delta costs in memory: 8 packed + revision + intent + list overhead.</summary>
     public const int EstimatedBytesPerDelta = 24;
 
-    private readonly List<TileDelta> deltas = new();
     private readonly Dictionary<ChunkKey, List<TileDelta>> byChunk = new();
+    private readonly List<ChunkKey> chunkOrder = new();
 
     /// <summary>
     /// The world's edit revision: one monotonic counter, bumped by every append. Zero means "no edits
@@ -57,16 +57,29 @@ public sealed class TileJournal
     public int EditRevision { get; private set; }
 
     /// <summary>Number of live deltas (after any truncations).</summary>
-    public int Count => deltas.Count;
+    public int Count { get; private set; }
 
-    /// <summary>Every live delta, in append order.</summary>
-    public IReadOnlyList<TileDelta> Records => deltas;
+    /// <summary>
+    /// Every live delta, grouped by chunk in first-touch order and in append order within a chunk — the
+    /// order <see cref="ChunkStore.Materialise(ChunkKey)"/> applies.
+    /// </summary>
+    public IEnumerable<TileDelta> Records
+    {
+        get
+        {
+            foreach (var chunk in chunkOrder)
+            {
+                foreach (var delta in byChunk[chunk])
+                    yield return delta;
+            }
+        }
+    }
 
-    /// <summary>The keys of the chunks that currently hold at least one delta.</summary>
-    public IEnumerable<ChunkKey> TouchedChunks => byChunk.Keys;
+    /// <summary>The keys of the chunks that currently hold at least one delta, in first-touch order.</summary>
+    public IEnumerable<ChunkKey> TouchedChunks => chunkOrder;
 
     /// <summary>Approximate resident bytes: deltas plus the per-chunk index.</summary>
-    public long EstimatedBytes => (long)deltas.Count * EstimatedBytesPerDelta
+    public long EstimatedBytes => (long)Count * EstimatedBytesPerDelta
                                   + (long)byChunk.Count * (2 * sizeof(int) + 8);
 
     /// <summary>The number of live deltas for one chunk.</summary>
@@ -89,22 +102,23 @@ public sealed class TileJournal
 
         var revision = ++EditRevision;
         var delta = new TileDelta(chunk, tileIndex, value, revision, intent);
-        deltas.Add(delta);
 
         if (!byChunk.TryGetValue(chunk, out var records))
         {
             records = new List<TileDelta>();
             byChunk[chunk] = records;
+            chunkOrder.Add(chunk);
         }
 
         records.Add(delta);
+        Count++;
         return delta;
     }
 
     /// <summary>
     /// Truncates one chunk's segment — called only after that chunk has been baked, so the deltas are
-    /// already represented in the chunk's record. Returns how many deltas were dropped. The global
-    /// append order of the remaining deltas is preserved.
+    /// already represented in the chunk's record. Returns how many deltas were dropped. O(that chunk's
+    /// deltas): no other chunk's segment is scanned or reordered.
     /// </summary>
     public int Drop(ChunkKey chunk)
     {
@@ -113,9 +127,8 @@ public sealed class TileJournal
 
         var dropped = records.Count;
         byChunk.Remove(chunk);
-        if (dropped > 0)
-            deltas.RemoveAll(delta => delta.Chunk == chunk);
-
+        chunkOrder.Remove(chunk);
+        Count -= dropped;
         return dropped;
     }
 }
