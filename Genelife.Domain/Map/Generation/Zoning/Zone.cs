@@ -2,7 +2,7 @@ namespace Genelife.Map.Generation.Zoning;
 
 /// <summary>
 /// The land-use vocabulary of
-/// <c>docs/research/world-generation/02-settlements-and-zoning/README.md</c> §12 (the study's own
+/// <c>docs/archive/world-generation/02-settlements-and-zoning/README.md</c> §12 (the study's own
 /// C# shape). One value per zone tile; <see cref="Zone.Nature"/> is the <b>default class</b>, never
 /// a fill (§10): a tile is nature because no other field claimed it, which is what makes the
 /// countryside continuous and the settlements carved out of it.

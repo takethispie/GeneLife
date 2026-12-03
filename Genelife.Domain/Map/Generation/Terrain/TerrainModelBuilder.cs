@@ -2,7 +2,7 @@
 
 /// <summary>
 /// Builds the coarse terrain model — world-generation passes 1–5 of
-/// <c>docs/research/world-generation/00-architecture.md</c> §3 — as a pure,
+/// <c>docs/archive/world-generation/00-architecture.md</c> §3 — as a pure,
 /// deterministic function of <c>(worldBounds, seed, options)</c>:
 ///
 /// <list type="number">

@@ -249,7 +249,7 @@ private readonly NetworkIdRegistry networkIds = new();
     /// — a small pre-creation placeholder — not the product default
     /// (<see cref="Genelife.Map.MapOptions.Default"/>), which a real world gets
     /// when it is created. See the Phase-4 note in
-    /// <c>docs/research/world-scale-migration-32000.md</c> §5.2.
+    /// <c>docs/archive/world-scale-migration-32000.md</c> §5.2.
     /// </summary>
     public Genelife.Map.MapOptions MapOptions { get; set; } = Genelife.Map.MapOptions.Scaffold;
     public Genelife.Map.MapGenerationOptions MapGenerationOptions { get; set; } = Genelife.Map.MapGenerationOptions.Default;
@@ -3353,7 +3353,7 @@ private readonly NetworkIdRegistry networkIds = new();
     /// Above <see cref="MapChunkProtocol.WholeMapSnapshotTileBudget"/> the world is
     /// served by the chunk protocol only, so the whole-map build/broadcast is
     /// skipped rather than materialising an <c>O(area)</c> payload
-    /// (docs/research/world-scale-migration-32000.md §4.2).
+    /// (docs/archive/world-scale-migration-32000.md §4.2).
     /// </summary>
     public bool IsWholeMapSnapshotSupported()
     {
@@ -3371,7 +3371,7 @@ private readonly NetworkIdRegistry networkIds = new();
     /// corner as the origin (so runs are chunk-local). The
     /// algorithm is the historical per-row RLE unchanged — only its input domain
     /// shrinks, which is what makes a viewport servable without materialising the
-    /// world (docs/research/world-scale-migration-32000.md §4.2).
+    /// world (docs/archive/world-scale-migration-32000.md §4.2).
     /// </summary>
     private static List<MapTileRun> BuildMapTileRuns(GeneratedMap layout, MapBounds rect, int originX, int originY)
     {
@@ -8784,7 +8784,7 @@ private readonly NetworkIdRegistry networkIds = new();
                 // 32000x32000 world's tile array is ~1 GB and its lot list ~7e6
                 // objects; both are a deterministic function of the spec below
                 // and are regenerated on restore. See
-                // docs/research/world-scale-migration-32000.md §4.2.
+                // docs/archive/world-scale-migration-32000.md §4.2.
                 mapState = new PersistedMap
                 {
                     MapId = options.MapId,

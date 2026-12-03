@@ -4,7 +4,7 @@ namespace Genelife.Map.Generation.Terrain;
 /// The terrain model's noise, in 16.16 fixed point over an integer hash lattice.
 ///
 /// <para>
-/// <c>docs/research/world-generation/04-minecraft-style-pipeline/README.md</c> §6.2
+/// <c>docs/archive/world-generation/04-minecraft-style-pipeline/README.md</c> §6.2
 /// asks for the coarse value path to be integer-only: "Tier G fields are computed in
 /// 32-bit fixed point (16.16) with an integer hash lattice and integer interpolation.
 /// No <c>double</c> anywhere in the value path." This is that primitive. Every

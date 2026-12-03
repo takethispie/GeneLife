@@ -6,10 +6,10 @@
 > extent is now **`MapOptions.Default`** (`Genelife.Domain/Map/MapOptions.cs`). This dossier is kept
 > verbatim as the record of the phase-6 pathing decision — read every "32000" below as the extent in
 > force when it was written, not as today's — and its section references still resolve against
-> `docs/research/world-scale-migration-32000.md`.
+> `docs/archive/world-scale-migration-32000.md`.
 
 > **MIGRATION PHASE 6 (the last phase).** This is the decision the phase table calls *"Hierarchical/chunk pathing
-> **or** the local-movement rule"* (`docs/research/world-scale-migration-32000.md:285`), raised as open item **D-A**
+> **or** the local-movement rule"* (`docs/archive/world-scale-migration-32000.md:285`), raised as open item **D-A**
 > at `:341-343`. It answers §3.3's last row (`:148`): what happens to `TilePathfinder`'s 4096-tile budget when the
 > world is 32000 tiles wide.
 
@@ -316,7 +316,7 @@ Ranked, decisive first. (D-A is the *question*; these are its boundaries.)
 
 Codebase claims are cited inline as `file:line` against `develop` @ `82b4e6b`. Companion documents:
 
-[1] `docs/research/world-scale-migration-32000.md` — §3.3 (`:143-150`, the migration row), §4.1–§4.4 (the
+[1] `docs/archive/world-scale-migration-32000.md` — §3.3 (`:143-150`, the migration row), §4.1–§4.4 (the
     streaming rules and the shared chunk constant), §5.2 (`:285`, the phase-6 row), §5.5, and D-A (`:341-343`).
 [2] `GDD/03-world-and-space.md` — §3.1–§3.3 and §3.5–§3.6 (the tile world, roads/lots, movement and presence,
     "where you are matters").

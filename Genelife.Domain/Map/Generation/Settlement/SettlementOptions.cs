@@ -2,7 +2,7 @@ namespace Genelife.Map.Generation.Settlement;
 
 /// <summary>
 /// Tuning for settlement siting (world-generation pass 6 of
-/// <c>docs/research/world-generation/00-architecture.md</c> §3).
+/// <c>docs/archive/world-generation/00-architecture.md</c> §3).
 ///
 /// <para>
 /// The defaults are the §3.1 suitability weights, re-anchored for the two rulings that

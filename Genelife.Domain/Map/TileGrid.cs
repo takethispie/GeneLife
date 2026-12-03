@@ -5,7 +5,7 @@ namespace Genelife.Map;
 /// <summary>
 /// A lazy, read-only view of the tile flags of one map.
 ///
-/// Rule 1 of <c>docs/research/world-scale-migration-32000.md</c> (§4.1) makes
+/// Rule 1 of <c>docs/archive/world-scale-migration-32000.md</c> (§4.1) makes
 /// generation a pure function of the coordinate, so the world is never held as
 /// a dense <c>TileFlags[width * height]</c> array — at 32000×32000 that array
 /// is ~1 GB and cannot exist. A grid is therefore normally classified on demand

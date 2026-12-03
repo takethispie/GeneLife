@@ -15,7 +15,7 @@ public readonly record struct RiverPoint(double X, double Y, double Width);
 /// coarse terrain model's flow graph (<c>Downstream</c> over the river cells),
 /// and the rasteriser's first smoothing stage runs Chaikin corner-cutting over
 /// the points before the band is stamped
-/// (<c>docs/research/world-generation/README.md</c> §10.2, stage 1).
+/// (<c>docs/archive/world-generation/README.md</c> §10.2, stage 1).
 /// </summary>
 public sealed class RiverPolyline
 {

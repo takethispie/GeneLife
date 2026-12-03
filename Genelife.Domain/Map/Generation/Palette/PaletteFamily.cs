@@ -2,9 +2,9 @@ namespace Genelife.Map.Generation.Palette;
 
 /// <summary>
 /// The <b>family</b> of a land-use fill — the hue axis of
-/// <c>docs/research/world-generation/06-colored-tile-style/README.md</c> §4.1
+/// <c>docs/archive/world-generation/06-colored-tile-style/README.md</c> §4.1
 /// ("hue = what kind of ground"), and the thirteen families the visual target draws
-/// (<c>docs/research/world-generation/12-visual-target.md</c> §"Numbers behind the
+/// (<c>docs/archive/world-generation/12-visual-target.md</c> §"Numbers behind the
 /// picture"): water 4, forest 5, grass 5, pasture 3, arable 4, dry 4, rock 4, snow 2,
 /// urban 6, industrial 4, park 3, plaza 3, orchard 2.
 ///

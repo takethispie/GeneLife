@@ -32,7 +32,7 @@ public sealed class InvariantReport
 
 /// <summary>
 /// The four invariants the riverbank smoothing must not break, from
-/// <c>docs/research/world-generation/README.md</c> §10.2:
+/// <c>docs/archive/world-generation/README.md</c> §10.2:
 /// <list type="number">
 /// <item><description>river continuity — each river's water stays one 4-connected component;</description></item>
 /// <item><description>minimum width — no river section narrows below 3 tiles;</description></item>

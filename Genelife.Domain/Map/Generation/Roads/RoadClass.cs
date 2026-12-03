@@ -2,7 +2,7 @@ namespace Genelife.Map.Generation.Roads;
 
 /// <summary>
 /// The five road width classes of
-/// <c>docs/research/world-generation/03-roads-rectilinear/README.md</c> §0 (the study's own C#
+/// <c>docs/archive/world-generation/03-roads-rectilinear/README.md</c> §0 (the study's own C#
 /// shape). The numeric values are part of the road layer (a byte per tile), so the order is fixed
 /// and new classes are appended.
 ///

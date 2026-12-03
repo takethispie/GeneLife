@@ -2,7 +2,7 @@ namespace Genelife.Map.Generation.Raster;
 
 /// <summary>
 /// Chaikin corner-cutting on a river centreline — the first of the two bank
-/// smoothing stages (<c>docs/research/world-generation/README.md</c> §10.2:
+/// smoothing stages (<c>docs/archive/world-generation/README.md</c> §10.2:
 /// "before rasterising — smooth the bank curve"). Each segment is replaced by
 /// its two quarter points, so a staircase polyline becomes a curve whose
 /// tangents vary; endpoints are preserved so the river still starts at its

@@ -6,7 +6,7 @@ namespace Genelife.UnitTests.Map;
 /// <summary>
 /// Pins the water contract that replaced the global sequential rejection sample
 /// (<see cref="MapGenerator"/>'s <c>WaterField</c>, Rule 1 of
-/// <c>docs/research/world-scale-migration-32000.md</c> §4.1).
+/// <c>docs/archive/world-scale-migration-32000.md</c> §4.1).
 ///
 /// <para>
 /// The layout is not, and cannot be, preserved bit-for-bit — a sequential sample

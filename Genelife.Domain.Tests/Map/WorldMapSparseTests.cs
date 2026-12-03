@@ -6,7 +6,7 @@ namespace Genelife.UnitTests.Map;
 
 /// <summary>
 /// Phase 2 of the world-scale migration
-/// (<c>docs/research/world-scale-migration-32000.md</c> §5.2): WorldMap's
+/// (<c>docs/archive/world-scale-migration-32000.md</c> §5.2): WorldMap's
 /// occupancy and lot reservations are sparse, and terrain is served by the lazy
 /// <see cref="TileGrid"/> — so loading a world never materialises an
 /// <c>O(area)</c> tile array.

@@ -3,7 +3,7 @@ using Genelife.Map;
 namespace Genelife.UnitTests.Map;
 
 /// <summary>
-/// The tiered road network of <c>docs/research/road-network-zoning.md</c> §6.2-6.4.
+/// The tiered road network of <c>docs/archive/road-network-zoning.md</c> §6.2-6.4.
 /// These pin the properties the card's acceptance criteria name: the four region
 /// classes are all expressible and produce different structure, the residential
 /// band keeps the historic lattice exactly, nature has no lattice at all, the

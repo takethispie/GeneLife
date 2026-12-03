@@ -2,12 +2,12 @@ namespace Genelife.Map.Generation.Terrain;
 
 /// <summary>
 /// Tuning for the coarse terrain model (world-generation passes 1–5 of
-/// <c>docs/research/world-generation/00-architecture.md</c> §3).
+/// <c>docs/archive/world-generation/00-architecture.md</c> §3).
 ///
 /// <para>
 /// Every field is a knob a designer may move; nothing here is derived from the
 /// current implementation. The defaults are the reconciled values from
-/// <c>docs/research/world-generation/README.md</c> §4, re-anchored for the two
+/// <c>docs/archive/world-generation/README.md</c> §4, re-anchored for the two
 /// withdrawn rulings (no coasts; relief anchored on the map edge) that
 /// <c>01-terrain-and-climate/README.md</c> and <c>README.md</c> §10.1 record.
 /// </para>

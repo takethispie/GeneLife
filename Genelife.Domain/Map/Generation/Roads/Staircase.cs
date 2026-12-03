@@ -2,7 +2,7 @@ namespace Genelife.Map.Generation.Roads;
 
 /// <summary>
 /// The generator's parameters, reconciled in
-/// <c>docs/research/world-generation/README.md</c> §4 and
+/// <c>docs/archive/world-generation/README.md</c> §4 and
 /// <c>03-roads-rectilinear/</c> §6, §8. Every value is a study number, not a taste knob: the pitches
 /// are Scheme B, the jitter is §6.1's ±10–15 %, and the clearance is §2.4(d)'s "minimum separation
 /// between parallel bands" (≥ 2 free tiles; ≥ 4 in practice so a building footprint fits).

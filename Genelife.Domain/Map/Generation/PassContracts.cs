@@ -12,7 +12,7 @@ namespace Genelife.Map.Generation;
 ///
 /// <para>
 /// The contract (from
-/// <c>docs/research/world-generation/04-minecraft-style-pipeline/README.md</c>
+/// <c>docs/archive/world-generation/04-minecraft-style-pipeline/README.md</c>
 /// §3.2, §3.5) is small on purpose:
 /// </para>
 /// <list type="bullet">

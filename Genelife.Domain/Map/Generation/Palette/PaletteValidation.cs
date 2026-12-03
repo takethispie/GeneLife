@@ -4,7 +4,7 @@ using Genelife.Map.Generation.Zoning;
 namespace Genelife.Map.Generation.Palette;
 
 /// <summary>
-/// The measured colour criteria of <c>docs/research/world-generation/06-colored-tile-style/README.md</c>
+/// The measured colour criteria of <c>docs/archive/world-generation/06-colored-tile-style/README.md</c>
 /// (§4.5 contrast budget, §8.2 the shared ladder, §9 acceptance tests) plus the card's own acceptance
 /// ("the 49 fills / 13 families of the visual target are reachable"), reported as numbers so the
 /// claims are gates and not adjectives.

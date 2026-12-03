@@ -26,7 +26,7 @@ public enum MaterialId : byte
 
 /// <summary>
 /// The coarse terrain model produced by world-generation passes 1–5
-/// (<c>docs/research/world-generation/00-architecture.md</c> §3): macro landform,
+/// (<c>docs/archive/world-generation/00-architecture.md</c> §3): macro landform,
 /// elevation, hydrology, climate and biomes, one value per <see cref="CoarseGrid"/>
 /// cell.
 ///

@@ -8,8 +8,8 @@ namespace Genelife.UnitTests.Map.Generation.Palette;
 
 /// <summary>
 /// The acceptance gate for world-generation card 6/6 — land-use colouring with <b>no colour cap</b>
-/// (<c>docs/research/world-generation/06-colored-tile-style/README.md</c>, PO ruling 2026-11-30, and
-/// the visual target <c>docs/research/world-generation/visual-target.html</c>): the 49 fills across
+/// (<c>docs/archive/world-generation/06-colored-tile-style/README.md</c>, PO ruling 2026-11-30, and
+/// the visual target <c>docs/archive/world-generation/visual-target.html</c>): the 49 fills across
 /// 13 families are the palette, <b>every</b> fill is reachable from land use, one tile is one colour,
 /// and the result is deterministic.
 ///

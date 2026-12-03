@@ -17,7 +17,7 @@ namespace Genelife.Map;
 /// spawn points; never creates buildings.
 ///
 /// Generation is a pure function of the coordinate (Rule 1 of
-/// <c>docs/research/world-scale-migration-32000.md</c> §4.1): the generator no
+/// <c>docs/archive/world-scale-migration-32000.md</c> §4.1): the generator no
 /// longer materialises a dense <c>TileFlags[width * height]</c> grid, so a world
 /// can be classified for a coordinate without the world existing as an array.
 /// Water is no longer the exception that rule left behind — it is a per-coordinate
@@ -38,7 +38,7 @@ public sealed class MapGenerator
     /// the tiles into the signature to "prove" a change.<br/>
     /// <b>5</b> — zoning moved from a lot-index quota to a spatial rule
     /// (centre-distance bands + coarse hash); see
-    /// <c>docs/research/road-network-zoning.md</c> §6.1. The terrain is unchanged
+    /// <c>docs/archive/road-network-zoning.md</c> §6.1. The terrain is unchanged
     /// (the tile digests do not move), but the lots' zones and the signature do.<br/>
     /// <b>6</b> — the road network became tiered over a density/region field
     /// (§6.2-6.4): arterials + ring collectors + the dense core grid, the
@@ -73,7 +73,7 @@ public sealed class MapGenerator
     /// the product extent.
     /// <br/>
     /// <b>10</b> — the road hierarchy is rebuilt as a tree (<c>t_b6593e57</c>,
-    /// <c>docs/research/road-network-zoning.md</c> §12): highways are a minimum-spanning
+    /// <c>docs/archive/road-network-zoning.md</c> §12): highways are a minimum-spanning
     /// tree over the top settlements plus extra long non-crossing branches, boulevards a
     /// landmark tree, arterials short connectors to the nearest trunk node, and
     /// collectors/locals confined to the settled fabric. Version 9 had already consumed a

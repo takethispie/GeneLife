@@ -4,7 +4,7 @@ namespace Genelife.Map;
 /// Per-kind building footprints, sized to hold a real interior floor plan
 /// rather than to an envelope around the building's content count.
 ///
-/// This is the derivation of <c>docs/research/building-sizing-and-world-scale.md</c>
+/// This is the derivation of <c>docs/archive/building-sizing-and-world-scale.md</c>
 /// Part 1 (the MINIMUM VIABLE column of the per-kind table). A roof-cutaway
 /// interior is an index over the building's own footprint tiles, so the
 /// footprint must be able to hold the rooms the domain already asks for:

@@ -8,7 +8,7 @@ namespace Genelife.UnitTests.Map.Generation.Zoning;
 
 /// <summary>
 /// The §14 "ring test" of
-/// <c>docs/research/world-generation/02-settlements-and-zoning/README.md</c>, asserted rather than
+/// <c>docs/archive/world-generation/02-settlements-and-zoning/README.md</c>, asserted rather than
 /// described: "the rings are gone" is a gate, not a claim. One zoned world is built at the product
 /// extent and measured once for the whole class.
 /// </summary>

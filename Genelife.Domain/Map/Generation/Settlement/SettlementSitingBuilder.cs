@@ -4,7 +4,7 @@ namespace Genelife.Map.Generation.Settlement;
 
 /// <summary>
 /// Solves world-generation pass 6 — settlement siting
-/// (<c>docs/research/world-generation/02-settlements-and-zoning/README.md</c> §3, §12 step A).
+/// (<c>docs/archive/world-generation/02-settlements-and-zoning/README.md</c> §3, §12 step A).
 ///
 /// <para>
 /// The shape is Azgaar's, which the study recommends stealing almost verbatim (§3.1): score

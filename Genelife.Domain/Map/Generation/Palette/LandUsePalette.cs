@@ -6,8 +6,8 @@ namespace Genelife.Map.Generation.Palette;
 /// <summary>
 /// The land-use palette: <b>one tile = one colour, and no cap on how many colours exist</b>
 /// (PO ruling 2026-11-30). This is world-generation card 6/6 — the colouring of
-/// <c>docs/research/world-generation/06-colored-tile-style/README.md</c>, and the palette the
-/// visual target <c>docs/research/world-generation/visual-target.html</c> is drawn with.
+/// <c>docs/archive/world-generation/06-colored-tile-style/README.md</c>, and the palette the
+/// visual target <c>docs/archive/world-generation/visual-target.html</c> is drawn with.
 ///
 /// <para>
 /// <b>The table is the visual target's.</b> Forty-nine fills across thirteen families, taken

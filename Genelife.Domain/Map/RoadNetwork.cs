@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 namespace Genelife.Map;
 
 /// <summary>
-/// The tiered road network of <c>docs/research/road-network-zoning.md</c> §6.2–6.4:
+/// The tiered road network of <c>docs/archive/road-network-zoning.md</c> §6.2–6.4:
 /// a density/region field as a pure seeded function (no storage), plus a compact,
 /// class-tagged <see cref="RoadSegment"/> list generated once per world and
 /// bucketed by chunk so <see cref="MapGenerator"/>'s per-tile <c>Classify</c> stays

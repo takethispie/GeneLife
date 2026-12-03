@@ -8,7 +8,7 @@ namespace Genelife.Map.Generation;
 /// access, so a pass that tries to write outside its own chunk fails loudly at
 /// the write, with the coordinate and the chunk it belonged to. That is the
 /// framework half of the cross-chunk guarantee in
-/// <c>docs/research/world-generation/04-minecraft-style-pipeline/README.md</c>
+/// <c>docs/archive/world-generation/04-minecraft-style-pipeline/README.md</c>
 /// §5.2: cross-chunk content must travel as data (a feature list resolved by a
 /// deterministic merge), never as a poke into a neighbour's buffer.
 /// </para>

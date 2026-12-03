@@ -8,7 +8,7 @@ namespace Genelife.Api.DTOs;
 /// 256-scale protocol and for old clients (versioned, not feature-flagged). At
 /// 32000x32000 it is infeasible (~11 GB of runs), which is why the
 /// viewport/chunk protocol (<c>MapChunk</c>, see
-/// <c>docs/research/world-scale-migration-32000.md</c> §4.2) is the path the
+/// <c>docs/archive/world-scale-migration-32000.md</c> §4.2) is the path the
 /// client uses. Coordinates are <c>int32</c> tiles and <c>float32</c> world
 /// units (exact to +/-16000 tiles / +/-1.02e6 px); the wire encodings are
 /// specified by <c>MapChunkProtocol</c>.

@@ -7,7 +7,7 @@ namespace Genelife.Map.Generation.Zoning;
 /// <summary>
 /// The land-use layer of a world — world-generation pass 7, the structural fix for the
 /// concentric-ring complaint at the heart of
-/// <c>docs/research/world-generation/02-settlements-and-zoning/README.md</c>.
+/// <c>docs/archive/world-generation/02-settlements-and-zoning/README.md</c>.
 ///
 /// <para>
 /// A tile's class is <b>the argmax of independent per-class score fields</b> (§2):

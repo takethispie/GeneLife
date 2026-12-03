@@ -2,7 +2,7 @@ namespace Genelife.Map.Generation.Zoning;
 
 /// <summary>
 /// The per-class taste that makes the argmax of
-/// <c>docs/research/world-generation/02-settlements-and-zoning/README.md</c> §2 produce
+/// <c>docs/archive/world-generation/02-settlements-and-zoning/README.md</c> §2 produce
 /// districts instead of rings — the direct analogue of Groenewegen's per-type coefficients.
 ///
 /// <para>

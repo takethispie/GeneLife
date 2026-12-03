@@ -6,7 +6,7 @@ namespace Genelife.Map.Generation.Zoning;
 /// <summary>
 /// The measured §14 "ring test" for a <see cref="LandUseModel"/>. Every field is one row of the
 /// validation table in
-/// <c>docs/research/world-generation/02-settlements-and-zoning/README.md</c> §14, measured rather than
+/// <c>docs/archive/world-generation/02-settlements-and-zoning/README.md</c> §14, measured rather than
 /// asserted, so "the rings are gone" is a gate and not a claim.
 /// </summary>
 public sealed record ZoneReport
