@@ -202,7 +202,11 @@ public sealed class ChunkStore
             }
         }
 
+        // Baked records with a zero revision are the base chunk re-encoded (compact() on a never-written
+        // chunk is a no-op that still stores a record). They are identical to regenerating that chunk,
+        // so they are not persisted — the save never grows because somebody compacted an empty chunk.
         var bakedChunks = baked
+            .Where(pair => chunkRevision[ChunkIndex(pair.Key)] != 0)
             .OrderBy(pair => pair.Key.Cy)
             .ThenBy(pair => pair.Key.Cx)
             .Select(pair => new BakedChunkRecord(pair.Key, pair.Value.Bytes.ToArray()))

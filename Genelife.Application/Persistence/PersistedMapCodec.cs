@@ -41,7 +41,9 @@ public static class PersistedMapCodec
         target.Width = options.Width;
         target.Height = options.Height;
         target.TileSize = options.TileSize;
-        target.GenerationOptions = generation;          // legacy shape, written for readability only
+        // Deliberately NOT written: the legacy nullable options object. Schema 19 writes the explicit
+        // spec below, where every field is named and a partial payload cannot become Default.
+        target.GenerationOptions = null;
         target.Spec = PersistedMapSpec.From(generation); // the source of truth from schema 19
         target.GeneratorVersion = MapGenerator.GeneratorVersion;
         target.PassManifest = MapGenerator.ComputePassManifest();

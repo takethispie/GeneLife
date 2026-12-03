@@ -91,7 +91,7 @@ public class AppearancePersistenceTests
         saved.FaceShape = 0;
 
         SnapshotMigrations.Upgrade(state, 12);
-        Assert.Equal(18, state.SchemaVersion);
+        Assert.Equal(19, state.SchemaVersion);
 
         using var first = new SimulationEngine();
         first.Restore(state, first.NetworkIds);
