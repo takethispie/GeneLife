@@ -103,6 +103,38 @@ Deploy after merging a change to any of those files. This is not decoration: the
 (`REVIEW-APPROVED <head>`) used to exist only in `~/AppData/Local/hermes/profiles/tech-leader/`,
 so a profile rebuild silently reverted the team to merging on green CI.
 
+## Deleting a card is an operator action, and it is watched
+
+A card can be **archived** by anyone — an archived card keeps its body, its comments and its
+events, and `list --archived` still finds it. **Hard-deleting is different**: the board's delete
+path removes the task row *and* every row that references it (`task_links`, `task_comments`,
+`task_events`, `task_runs`), and it writes **no audit record at all**. After a delete there is
+nothing left to read, nothing to restore, and no way to tell who ran it.
+
+**Rule: nothing but an operator (the PO, or the tech-leader acting for the PO) hard-deletes a
+card.** Agents — including every worker and every cron lane — archive; they never delete. A card
+whose premise has died is archived with a comment saying why, so the finding survives the card.
+
+**Why the rule needs a watcher and not just good intentions.** On 2026-12-03 two cards vanished
+this way (`t_7ca233fb`, the P2 revision-wire design; `t_f7475eed`, the `ChunkTerrain.Dominant`
+performance finding) and neither could be attributed to a process — no script under `scripts/`
+deletes, and the board records nothing. Both had to be rebuilt from a session record by hand.
+
+So a daily job (`scripts/kanban_backup.py`, cron, no agent) now does two things and delivers one line.
+The versioned copy is in this repo; `deploy_automation.py`'s file list does not include it yet, so the
+profile copy that cron actually runs is currently kept in step by hand — extending that list is the
+fix, and until then a change to this script must be copied both ways:
+
+- it snapshots the board with sqlite3's **online-backup API** (WAL-safe — copying `kanban.db`
+  alone can catch a torn state), verifies `pragma integrity_check`, and keeps 14 copies under
+  `~/AppData/Local/hermes/kanban/backups/`;
+- it diffs the live task ids against the newest previous snapshot and prints
+  `deleted task <id> | <status: title>` for every card that has disappeared.
+
+A line in that job's output is a deletion to investigate: it is the only place the team can see
+one. `KANBAN_BOARD_DB` and `KANBAN_BACKUP_DIR` override the paths, so the detector can be tested
+against a copy instead of the live board (do that, not a real delete).
+
 ## History
 
 This replaces two earlier boards: the git file `docs/plans/BOARD.json` (retired
