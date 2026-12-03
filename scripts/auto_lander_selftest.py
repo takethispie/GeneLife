@@ -87,6 +87,10 @@ class World:
         self.merged: list[str] = []
         self.comments: list[list[str]] = []
         self.comment_fails = False
+        # `gh api repos/<repo>/compare/<base>...<head>` payload per spec, and the paths that still
+        # exist on the base branch (the contents endpoint answers 200 for those, 404 otherwise).
+        self.compare: dict[str, dict] = {}
+        self.existing: set[str] = set()
 
     def add(self, repo: str, number: int, **kw) -> str:
         url = f"https://github.com/{repo}/pull/{number}"
@@ -128,11 +132,28 @@ def make_run(world: World):
             if p is None:
                 return Result(1, "", "GraphQL: Could not resolve to a PullRequest with the number of X.")
             keys = ("state", "mergeable", "mergeStateStatus", "headRefOid", "baseRefName")
-            return Result(0, json.dumps({k: p[k] for k in keys}))
+            out = {k: p[k] for k in keys}
+            out["files"] = p.get("files", [])
+            out["headRefName"] = p.get("headRefName", "")
+            return Result(0, json.dumps(out))
         if sub == "checks":
             p = world.prs[args[1]]
             names = L.REQUIRED_CHECKS.get(p["repo"], [])
             return Result(0, json.dumps([{"name": n, "state": "SUCCESS"} for n in names]))
+        if sub == "api":
+            target = args[1] if len(args) > 1 else ""
+            if "/compare/" in target:
+                key = target.split("/compare/", 1)[1]
+                spec = world.compare.get(key)
+                if spec is None:
+                    return Result(1, "", "Not Found")
+                return Result(0, json.dumps(spec))
+            if "/contents/" in target:
+                path = target.split("/contents/", 1)[1].split("?", 1)[0]
+                if path in world.existing:
+                    return Result(0, json.dumps({"path": path}))
+                return Result(1, "", "Not Found")
+            return Result(1, "", f"unhandled api call: {target}")
         if sub == "merge":
             p = world.prs[args[1]]
             p["state"] = "MERGED"
@@ -873,6 +894,49 @@ def t27_approval_must_come_from_a_reviewer() -> None:
         check("approved by tech-leader" in out4, "the merge line names the approving author")
 
 
+def t29_stale_base_may_not_delete_a_merged_file() -> None:
+    print("29. a STALE base may not delete a file develop still has - green checks do not cover it")
+    # The live shape (2026-12-03): t_8710f338 was cut one minute before PR #257 landed, so its diff
+    # deleted BuildingFloors.cs (48 lines) and its 196-line test while unit+admin-e2e stayed green
+    # and the PR read CLEAN/MERGEABLE. Nothing in the gate noticed; a human did.
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        world = World()
+        head = "e" * 40
+        stale = {"merge_base_commit": {"sha": "1" * 40}, "base_commit": {"sha": "2" * 40}}
+        current = {"merge_base_commit": {"sha": "2" * 40}, "base_commit": {"sha": "2" * 40}}
+        f = "Genelife.Domain/Map/BuildingFloors.cs"
+        url_stale = world.add(SIM, 950, headRefName="chore/main-dev/stale", headRefOid=head,
+                              title="stale base deletes a merged file (t_stale1)",
+                              files=[{"path": f, "changeType": "DELETED"}])
+        world.compare["develop...chore/main-dev/stale"] = stale
+        world.existing.add(f)
+        # A REBASED branch deleting the same file on purpose must be allowed: deletion is legitimate.
+        url_ok = world.add(SIM, 951, headRefName="chore/main-dev/rebased", headRefOid=head,
+                           title="rebased deliberate delete (t_reb1)",
+                           files=[{"path": f, "changeType": "DELETED"}])
+        world.compare["develop...chore/main-dev/rebased"] = current
+        # A stale branch that deletes NOTHING must be untouched: the check must not block ordinary work.
+        url_nodel = world.add(SIM, 952, headRefName="chore/main-dev/stale-nodel", headRefOid=head,
+                              title="stale, deletes nothing (t_stale2)", files=[])
+        world.compare["develop...chore/main-dev/stale-nodel"] = stale
+        db = make_db(tmp, [
+            {"id": "t_stale1", "status": "review", "branch_name": "chore/main-dev/stale"},
+            {"id": "t_reb1", "status": "review", "branch_name": "chore/main-dev/rebased"},
+            {"id": "t_stale2", "status": "review", "branch_name": "chore/main-dev/stale-nodel"},
+        ])
+        out, state = tick(db, world)
+        check(url_stale not in world.merged,
+              f"the stale-base deletion is NOT merged (merged={[u.rsplit('/',1)[-1] for u in world.merged]})")
+        check("STALE BASE" in out and f in out,
+              f"the refusal names the file and says the base is behind (out={out.strip()[:140]!r})")
+        check(url_ok in world.merged, "a rebased PR deleting the same file deliberately IS merged")
+        check(url_nodel in world.merged, "a stale PR that deletes nothing is unaffected")
+        # Reported once per state, like every other refusal: a repeating alarm gets ignored.
+        out2, _ = tick(db, world, state)
+        check("STALE BASE" not in out2, "the stale-base refusal is reported once, not every tick")
+
+
 def t25_widening_is_done_only() -> None:
     print("25. todo/ready/blocked cards are NEVER merged, even green and approved (done-only widening)")
     with tempfile.TemporaryDirectory() as d:
@@ -912,7 +976,8 @@ def main() -> int:
                  t22_done_card_without_marker, t23_done_card_pr_already_merged,
                  t24_summary_is_not_a_marker, t25_widening_is_done_only,
                  t26_summary_wording_is_not_a_claim,
-                 t27_approval_must_come_from_a_reviewer):
+                 t27_approval_must_come_from_a_reviewer,
+                 t29_stale_base_may_not_delete_a_merged_file):
         test()
     # Control 21: the live queue the cron's landed_apply.py consumes must be byte-identical after a
     # full suite run. Tests redirect L.LANDED_QUEUE per tick, so restore the real path first.

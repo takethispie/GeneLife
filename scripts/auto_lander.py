@@ -257,6 +257,63 @@ def verify_checks(gh: str, pr_url: str) -> tuple[bool, str]:
     return True, "required checks green: " + ", ".join(required)
 
 
+def verify_no_stale_deletions(gh: str, pr_url: str) -> tuple[bool, str]:
+    """A PR whose base is behind the target may not delete files the target still has.
+
+    A worker that cuts its branch a minute before someone else lands a commit produces a diff whose
+    context predates that commit, so the PR DELETES the new file while every check stays green and
+    the PR reads CLEAN/MERGEABLE. That happened on 2026-12-03: t_8710f338 was cut one minute before
+    PR #257 landed and its diff dropped `BuildingFloors.cs` (48 lines) plus its 196-line test.
+
+    Deleting a file is a legitimate change - so the rule only bites when the branch is BEHIND:
+    rebase, then delete. A rebased branch has `merge_base == base`, and is left alone.
+
+    Fails closed when a deleting PR's staleness cannot be determined (a refusal that says which call
+    failed is better than a merge nobody checked). A PR that deletes nothing costs one call.
+    """
+    repo = repo_of(pr_url)
+    if not repo:
+        return False, f"no repo for {pr_url}; refusing to merge an unchecked diff"
+    res = run([gh, "pr", "view", pr_url, "--json", "files,baseRefName,headRefName"])
+    if res.returncode != 0:
+        return False, f"could not read files ({(res.stderr or res.stdout or '').strip()[:80]})"
+    try:
+        row = json.loads(res.stdout)
+    except Exception:
+        return False, "could not parse the PR's file list"
+    deleted = [str(f.get("path", "")) for f in (row.get("files") or [])
+               if str(f.get("changeType", "")).upper() in ("DELETED", "REMOVED")]
+    if not deleted:
+        return True, "the PR deletes nothing"
+    base = str(row.get("baseRefName") or "develop")
+    head = str(row.get("headRefName") or "")
+    cmp_res = run([gh, "api", f"repos/{repo}/compare/{base}...{head}"])
+    if cmp_res.returncode != 0:
+        return False, (f"deletes {len(deleted)} file(s) and its base could not be compared "
+                       f"({(cmp_res.stderr or cmp_res.stdout or '').strip()[:80]}); refusing")
+    try:
+        cmp_row = json.loads(cmp_res.stdout)
+        merge_base = str((cmp_row.get("merge_base_commit") or {}).get("sha") or "")
+        base_tip = str((cmp_row.get("base_commit") or {}).get("sha") or "")
+    except Exception:
+        return False, "deletes files and its compare payload could not be parsed; refusing"
+    if not merge_base or not base_tip:
+        return False, "deletes files and its merge-base is unknown; refusing"
+    if merge_base == base_tip:
+        return True, "deletes file(s) from a current base (deliberate)"
+    # Stale base: only refuse for the deletions that would take out something still on the base.
+    still_there = []
+    for path in deleted:
+        chk = run([gh, "api", f"repos/{repo}/contents/{path}?ref={base}"])
+        if chk.returncode == 0:
+            still_there.append(path)
+    if still_there:
+        return False, (f"STALE BASE: its base is {merge_base[:8]} but {base} is at {base_tip[:8]}, and "
+                       f"merging would DELETE {', '.join(still_there)} which {base} still has - "
+                       f"rebase onto {base}, keep both sides, re-run checks and re-approve")
+    return True, "deletes only files that are already gone from the base"
+
+
 BOARD_DB = Path(os.path.expanduser("~")) / "AppData/Local/hermes/kanban/boards/genelife/kanban.db"
 STATE_FILE = Path(__file__).with_name("auto_lander_state.json")
 # The seam between "GitHub says merged" and "the board says done". This script cannot mutate the
@@ -1126,6 +1183,16 @@ def main() -> int:
         ok_checks, check_note = verify_checks(gh, card["pr_url"])
         if not ok_checks:
             note = f"{card['pr_url']} {check_note}"
+            if state.get(key) != note:
+                state[key] = note
+                problem(card, note)
+            return "skip"
+
+        # Green checks are not enough: a branch cut before a recent landing DELETES that landing
+        # while every check passes (t_8710f338 dropped BuildingFloors.cs this way, 2026-12-03).
+        ok_del, del_note = verify_no_stale_deletions(gh, card["pr_url"])
+        if not ok_del:
+            note = f"{card['pr_url']} {del_note}"
             if state.get(key) != note:
                 state[key] = note
                 problem(card, note)
