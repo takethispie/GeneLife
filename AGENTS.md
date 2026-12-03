@@ -42,7 +42,13 @@ Just use the tools or commands; there's no need to mention memory checks in your
 - **Commit as you go — checkpoints are MANDATORY.** Commit on your branch after each meaningful step, and at least every ~10 minutes, including work that does not build yet, and push it. A run that is killed, times out or is blocked loses every uncommitted file, and the next attempt redoes the whole investigation from zero — three consecutive runs of one card did exactly that. `wip:` messages are fine; the point is that the state survives. An empty branch after a long run reads as the task not being worked.
 - Push the branch and open a PR **against `develop`**: `gh pr create --fill` (fill the PR template).
 - **Put the card id in the PR title.** On a kanban-driven team the card's work is associated with the board through the PR title; a card id that appears only in the PR body has been mis-attributed (a PR quoting the origin card was credited to it instead of its own card).
-- Keep CI green (`.github/workflows/ci.yml`). `develop` and `master` are both PR-protected with four required checks, so a direct push is rejected.
+- Keep CI green (`.github/workflows/ci.yml`). `develop` and `master` are both PR-protected with **two**
+  required checks — `unit` and `admin-e2e` — so a direct push is rejected.
+- **Integration suites are advisory, not a gate** (PO ruling 2026-12-03: runnable locally, not
+  mandatory — move fast until a first usable version). They still run in CI; a red integration job does
+  not block a merge, so run them yourself (`dotnet run --project
+  Genelife.Api.IntegrationTests/Genelife.Api.IntegrationTests.csproj`) when your change touches
+  persistence, the API wire or a cross-layer contract.
 - Merging is not your job: the auto-lander merges a green PR once the card behind it is `done`. Agents never merge their own PRs, and **only the product owner merges `master`**, by hand.
 - **Work in your OWN worktree, never in the shared clone — MANDATORY.** `G:/dev/GeneLife` and `G:/dev/GeneLife.Desktop` are the primary checkouts that the team builds, measures and screenshots from. Editing them directly means: any agent that resets them to `develop` deletes your uncommitted work, and any build taken from them silently contains someone else's half-finished change. Create `../.worktrees/<card>` (or `../GeneLife-<handle>`) on your branch, work there, and leave the shared clone on `develop` and clean when you finish. A worker found editing the shared clone has its work moved to a worktree before it continues.
 - After the merge, refresh your worktree: `git fetch origin && git rebase origin/develop`.
