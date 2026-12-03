@@ -2,6 +2,8 @@ using Genelife.Api.Auth;
 using Genelife.Api.Commands;
 using Genelife.Api.DTOs;
 using Genelife.Api.Services;
+using Genelife.Map;
+using Genelife.Map.Store.Commands;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Wolverine.Http;
@@ -263,6 +265,129 @@ public static class MapEndpoints
             ? Results.Conflict(new { code = "no-map", message = "No map is loaded." })
             : Results.Ok(versions);
     }
+
+    /// <summary>
+    /// Applies one <b>terrain mutation command</b> — the one path by which the world's ground changes
+    /// after generation (<c>docs/plans/worldgen-rewrite/README.md</c> §4 P3). Body:
+    /// <see cref="MapEditRequest"/> (a tile rectangle + a ground-cover name); answer:
+    /// <see cref="MapEditResponse"/> (<c>{ accepted, editRevision, tilesChanged, chunksTouched }</c>).
+    ///
+    /// <para>
+    /// <b>Synchronous on purpose.</b> The <c>202 Accepted + /api/commands/{id}</c> shape is V7-T2's
+    /// contract and does not exist in this codebase; at this size (one command ≤ one chunk) a 200 with
+    /// the applied result is the honest shape, and the deviation is stated in the PR.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Refusals are values, not 500s.</b> The command layer validates bounds, the ground-cover domain,
+    /// building occupancy and the area cap <i>before</i> appending anything, and answers a structured
+    /// refusal; this endpoint maps it to <c>422</c> with the code and the offending tile/count. Nothing
+    /// was written, so <c>editRevision</c> in the body is the world's unchanged revision.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Admin, like the other map mutation.</b> <c>/api/map/create</c> is the only other endpoint that
+    /// changes the world, and it is <see cref="AuthPolicies.Admin"/>; terrain painting is tooling today,
+    /// not a player action, so it uses the same policy rather than inventing one.
+    /// </para>
+    /// </summary>
+    [WolverinePost("/api/map/edits")]
+    [Authorize(Policy = AuthPolicies.Admin)]
+    public static IResult PostEdit(MapEditRequest request, SimulationManager simulationManager)
+    {
+        if (!TryParseGroundCover(request.Value, out var value))
+        {
+            return Results.UnprocessableEntity(new MapEditResponse
+            {
+                Refusal = new MapEditRefusal
+                {
+                    Code = "unknown-value",
+                    Message = $"'{request.Value}' is not a ground-cover name; use soil, pave, water, none, " +
+                              "occupied or reserved."
+                }
+            });
+        }
+
+        var command = TerrainEditCommand.PaintGround(
+            new MapBounds(request.MinX, request.MinY, request.MaxX, request.MaxY),
+            value);
+
+        var result = simulationManager.ApplyTerrainEdit(command);
+        if (result is null)
+            return Results.Conflict(new { code = "no-map", message = "No map is loaded." });
+
+        var response = ToResponse(result);
+        return result.Accepted ? Results.Ok(response) : Results.UnprocessableEntity(response);
+    }
+
+    /// <summary>
+    /// The wire's closed ground-cover vocabulary → <see cref="TileFlags"/>. <c>soil</c> is bare land,
+    /// <c>pave</c> is a road surface over land; the other four names exist so the command layer can
+    /// refuse them <b>by name</b> (water is the PO ruling's control) instead of the edge silently
+    /// dropping them.
+    /// </summary>
+    private static bool TryParseGroundCover(string? name, out TileFlags value)
+    {
+        switch (name?.Trim().ToLowerInvariant())
+        {
+            case "soil":
+                value = TileFlags.Land;
+                return true;
+            case "pave":
+                value = TileFlags.Land | TileFlags.Road;
+                return true;
+            case "water":
+                value = TileFlags.Water;
+                return true;
+            case "none":
+                value = TileFlags.None;
+                return true;
+            case "occupied":
+                value = TileFlags.Occupied;
+                return true;
+            case "reserved":
+                value = TileFlags.Reserved;
+                return true;
+            default:
+                value = TileFlags.None;
+                return false;
+        }
+    }
+
+    private static MapEditResponse ToResponse(TerrainEditResult result)
+    {
+        var response = new MapEditResponse
+        {
+            Accepted = result.Accepted,
+            EditRevision = result.EditRevision,
+            TilesChanged = result.TilesChanged,
+            ChunksTouched = result.ChunksTouched
+        };
+
+        if (result.Refusal is { } refusal)
+        {
+            response.Refusal = new MapEditRefusal
+            {
+                Code = RefusalCode(refusal.Code),
+                Message = refusal.Message,
+                X = refusal.Tile?.X,
+                Y = refusal.Tile?.Y,
+                Count = refusal.Count
+            };
+        }
+
+        return response;
+    }
+
+    private static string RefusalCode(TerrainEditRefusalCode code) => code switch
+    {
+        TerrainEditRefusalCode.InvalidRect => "invalid-rect",
+        TerrainEditRefusalCode.OutOfBounds => "out-of-bounds",
+        TerrainEditRefusalCode.NotGroundCover => "not-ground-cover",
+        TerrainEditRefusalCode.Occupied => "occupied",
+        TerrainEditRefusalCode.AreaTooLarge => "area-too-large",
+        _ => "refused"
+    };
 
     /// <summary>
     /// The coarse world overview raster (one dominant-terrain code per chunk).

@@ -4,6 +4,7 @@ using Genelife.Api.Repositories;
 using Genelife.Components.Gen;
 using Genelife.Messages.Events;
 using Genelife.Map;
+using Genelife.Map.Store.Commands;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
@@ -565,6 +566,14 @@ public class SimulationManager : IHostedService, IDisposable
     /// </summary>
     public MapChunkVersions? GetMapChunkVersions(int x0, int y0, int x1, int y1, int? since) =>
         engine.BuildMapChunkVersions(x0, y0, x1, y1, since);
+
+    /// <summary>
+    /// Applies one terrain mutation command (<c>POST /api/map/edits</c>, P3): validated first, then
+    /// appended tile by tile through the world's <c>ChunkStore</c>, all under the engine's world write
+    /// lock. <c>null</c> when no world (or no chunk store) is loaded.
+    /// </summary>
+    public TerrainEditResult? ApplyTerrainEdit(TerrainEditCommand command) =>
+        engine.ApplyTerrainEdit(command);
 
     public MapOverview? GetMapOverview() => engine.BuildMapOverview();
 

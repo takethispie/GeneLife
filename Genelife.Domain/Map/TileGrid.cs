@@ -123,6 +123,23 @@ public sealed class TileGrid : IReadOnlyList<TileFlags>
         return index >= 0 && index < data.Length ? data[index] : TileFlags.None;
     }
 
+    /// <summary>
+    /// Drops the cached tiles of one chunk rectangle so the next read re-renders it.
+    ///
+    /// <para>
+    /// A terrain edit writes through the <see cref="Genelife.Map.Store.ChunkStore"/>, which is this
+    /// grid's renderer: the store is then correct, but this cache would keep serving the pre-edit chunk
+    /// to every reader that goes through <see cref="GeneratedMap.FlagsAt"/>. The command layer calls this
+    /// for each chunk it touched. Returns false when the chunk was not cached.
+    /// </para>
+    /// </summary>
+    public bool InvalidateChunk(MapBounds chunk)
+    {
+        var key = ((long)chunk.MinY << 32) ^ (uint)chunk.MinX;
+        lock (chunkLock)
+            return chunks.Remove(key);
+    }
+
     private MapBounds ChunkBounds(TileCoord tile)
     {
         var minX = Bounds.MinX + ((tile.X - Bounds.MinX) / chunkSize) * chunkSize;
