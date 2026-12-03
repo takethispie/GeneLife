@@ -1,6 +1,7 @@
 using Arch.Core;
 using Genelife.Components.Gen;
 using Genelife.Components.Map;
+using Genelife.Map.Store.Commands;
 
 namespace Genelife.Map;
 
@@ -9,7 +10,7 @@ namespace Genelife.Map;
 /// owns occupancy and lot reservations, and can be rebuilt from the world.
 /// It is never serialized as authoritative state.
 /// </summary>
-public sealed class WorldMap
+public sealed class WorldMap : IOccupancyLayer
 {
     private readonly Dictionary<NetworkId, Placement> placements = new();
     private readonly Dictionary<TileCoord, NetworkId> occupiedBy = new();
@@ -164,6 +165,33 @@ public sealed class WorldMap
 
     public NetworkId BuildingAt(TileCoord tile) =>
         occupiedBy.TryGetValue(tile, out var id) ? id : default;
+
+    /// <summary>
+    /// True when a building's footprint owns <paramref name="tile"/> — the occupancy layer (Layer A).
+    /// The terrain command layer (<see cref="TerrainEditService"/>) asks this so paving under a building
+    /// is <b>refused</b> rather than silently allowed.
+    /// </summary>
+    public bool IsOccupied(TileCoord tile) => occupiedBy.ContainsKey(tile);
+
+    /// <summary>
+    /// The first tile of <paramref name="rect"/> a building footprint owns, if any
+    /// (<see cref="IOccupancyLayer.TryFindOccupiedTile"/>). The index is sparse, so this costs
+    /// O(occupied tiles) and never scans the rectangle.
+    /// </summary>
+    public bool TryFindOccupiedTile(MapBounds rect, out TileCoord tile)
+    {
+        foreach (var pair in occupiedBy)
+        {
+            if (!rect.Contains(pair.Key))
+                continue;
+
+            tile = pair.Key;
+            return true;
+        }
+
+        tile = default;
+        return false;
+    }
 
     public IEnumerable<NetworkId> BuildingsInBounds(MapBounds bounds)
     {

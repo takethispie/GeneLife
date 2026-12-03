@@ -34,6 +34,7 @@ using Genelife.Housing;
 using Genelife.Life;
 using Genelife.Map;
 using Genelife.Map.Store;
+using Genelife.Map.Store.Commands;
 using Genelife.Messages.Events;
 using Genelife.Player;
 using Genelife.Social;
@@ -3622,6 +3623,58 @@ private readonly NetworkIdRegistry networkIds = new();
                 x1,
                 y1,
                 since);
+        }
+    }
+
+    /// <summary>
+    /// Applies one <b>terrain mutation command</b> — the one path by which the world's ground changes
+    /// after generation (<c>docs/plans/worldgen-rewrite/README.md</c> §4 P3).
+    ///
+    /// <para>
+    /// The command is validated and applied under the world <b>write lock</b>, exactly like the tick and
+    /// like a building placement: a paint and a tick must never interleave, because the command reads a
+    /// chunk, compares it and then writes. Returns <c>null</c> when no world is loaded or when the world
+    /// carries no chunk store (a world restored from bytes — P4's business), so the endpoint answers a
+    /// defined 409 instead of inventing one.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>The derived caches are invalidated, the store is not patched.</b> The store's read path already
+    /// returns the edited tiles; <see cref="TileGrid"/> caches a chunk's tiles forever, so every chunk the
+    /// command touched has its cache entry dropped here — otherwise <c>/api/map/chunks</c> (which reads
+    /// through <see cref="GeneratedMap.FlagsAt"/>) would keep serving the pre-edit ground. The whole-map
+    /// snapshot cache is dropped for the same reason.
+    /// </para>
+    /// </summary>
+    public TerrainEditResult? ApplyTerrainEdit(TerrainEditCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        using (WriteLock())
+        {
+            if (mapContext is null)
+                return null;
+
+            var store = mapContext.Generated.ChunkStore;
+            if (store is null)
+                return null;
+
+            var layout = mapContext.Map.Layout;
+            var service = new TerrainEditService(
+                store,
+                mapContext.Map,
+                chunk => layout?.Tiles.InvalidateChunk(chunk));
+
+            var result = service.Apply(command);
+
+            if (result.Accepted && result.TilesChanged > 0)
+            {
+                // Keyed by spec hash + layout version, neither of which an edit moves: an edit is a
+                // revision, not a regeneration. Drop it so a snapshot client sees the new ground too.
+                cachedMapSnapshot = null;
+            }
+
+            return result;
         }
     }
 
