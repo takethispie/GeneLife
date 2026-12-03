@@ -164,6 +164,21 @@ public sealed class MapEditEndpointTests : IClassFixture<TestApplicationFactory>
             CancellationToken);
         Assert.NotNull(idle);
         Assert.True(idle!.Unchanged);
+
+        // Visible proof, captured as the raw HTTP answer (there is no browser client in this repo and
+        // t_b58c278c's disk cache is not in develop, so a screenshot is not available — see the PR).
+        Console.WriteLine("[proof versions] " + await player.GetStringAsync(
+            $"/api/map/chunks/versions?x0=0&y0=0&x1={x1}&y1={y1}&since=1&specHash={manifest.SpecHash}",
+            CancellationToken));
+
+        var proofBatch = await player.GetFromJsonAsync<MapChunkBatch>(chunkQuery, CancellationToken);
+        var proofChunk = proofBatch!.Chunks.Single(c => c.Cx == 0 && c.Cy == 0);
+        var proofRuns = string.Join("; ", proofChunk.Tiles
+            .Where(run => proofBatch.MinY + run.Y >= -20 && proofBatch.MinY + run.Y <= -16)
+            .Select(run => $"y={proofBatch.MinY + run.Y} x={proofBatch.MinX + run.X}+{run.Length}:{run.Flags}"));
+        Console.WriteLine(
+            $"[proof chunk] specHash={proofBatch.SpecHash} chunk=(0,0) revision={proofChunk.Revision} " +
+            $"tileEncodingVersion={proofBatch.TileEncodingVersion} rows y=-20..-16: {proofRuns}");
     }
 
     // ------------------------------------------------------------------ the refusals

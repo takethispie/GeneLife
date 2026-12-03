@@ -111,7 +111,8 @@ public sealed class TerrainEditService
             return TerrainEditResult.Refused(new TerrainEditRefusal(
                 TerrainEditRefusalCode.InvalidRect,
                 $"Rectangle {rect} is inverted.",
-                Tile: new TileCoord(rect.MinX, rect.MinY)));
+                Tile: new TileCoord(rect.MinX, rect.MinY)),
+                store.EditRevision);
         }
 
         if (!world.Contains(rect))
@@ -121,7 +122,8 @@ public sealed class TerrainEditService
                 TerrainEditRefusalCode.OutOfBounds,
                 $"Rectangle {rect} is not inside the world {world} ({outside} tile(s) outside).",
                 Tile: FirstTileOutside(rect, world),
-                Count: (int)Math.Min(outside, int.MaxValue)));
+                Count: (int)Math.Min(outside, int.MaxValue)),
+                store.EditRevision);
         }
 
         // 2. Ground cover only (PO ruling 2026-12-03). Water level and elevation are world-owned; the
@@ -134,7 +136,8 @@ public sealed class TerrainEditService
                 // The offending value is named in the message; the offending tile is the first the command
                 // would have written, so a caller can point at where the repaint would have landed.
                 Tile: new TileCoord(rect.MinX, rect.MinY),
-                Count: null));
+                Count: null),
+                store.EditRevision);
         }
 
         // 3. No building footprint in the rectangle (occupancy layer, Layer A). Asked over placements,
@@ -145,7 +148,8 @@ public sealed class TerrainEditService
                 TerrainEditRefusalCode.Occupied,
                 $"Tile {occupied} is inside a building footprint; paving under a building is out of scope.",
                 Tile: occupied,
-                Count: null));
+                Count: null),
+                store.EditRevision);
         }
 
         // 4. Area cap — one command cannot order a world-scale repaint.
@@ -156,7 +160,8 @@ public sealed class TerrainEditService
                 $"Rectangle {rect} is {rect.Area} tiles; one command paints at most {MaxTilesPerCommand} " +
                 $"({ChunkStore.ChunkSize}x{ChunkStore.ChunkSize} = one chunk).",
                 Tile: null,
-                Count: rect.Area));
+                Count: rect.Area),
+                store.EditRevision);
         }
 
         return ApplyValidated(command);

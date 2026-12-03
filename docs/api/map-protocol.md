@@ -64,6 +64,72 @@ the same rect's `/chunks`. There is deliberately no aggregate (max-revision) tre
 is a few hundred int reads, and a hierarchy is only worth building the day a far-zoom request is
 **measured** as too expensive. The grid is 2D only — floors are a building property, not a map axis.
 
+## Terrain mutation (`POST /api/map/edits`)
+
+The world's ground can change after generation, and there is exactly **one path** by which it does:
+a terrain **command**. A command is validated first and appended second, so a refused command
+appends nothing and the journal never holds half an edit. The tile primitives (`ChunkStore.Write`)
+are deliberately not exposed on the wire — they reject only what they cannot address.
+
+```json
+{ "minX": -20, "minY": -20, "maxX": -16, "maxY": -16, "value": "pave" }
+```
+
+`minX`/`minY`/`maxX`/`maxY` are an **inclusive rectangle in world tile coordinates** (`-50`-style
+origin-centred coordinates, the same space `/chunks` uses). `value` is the closed vocabulary
+`soil` (bare land) | `pave` (a road surface over land) | `water` | `none` | `occupied` | `reserved`.
+
+Answer `200` on acceptance:
+
+```json
+{ "accepted": true, "editRevision": 25, "tilesChanged": 25, "chunksTouched": 1, "refusal": null }
+```
+
+**Terraforming is ground covers only** (PO ruling 2026-12-03): only `soil` and `pave` are applied.
+`water` is refused by name because the water level is world-owned, and elevation is not a tile value
+at all, so no command can express it. `occupied`/`reserved` are the map's sparse overlays, not
+ground, and `none` is an empty tile.
+
+A refusal is `422` with a structured body — a stable `code`, a human sentence, and the offending
+tile or count. Nothing was written, so `editRevision` in the refusal body is the world's unchanged
+revision:
+
+```json
+{
+  "accepted": false,
+  "editRevision": 0,
+  "tilesChanged": 0,
+  "chunksTouched": 0,
+  "refusal": {
+    "code": "occupied",
+    "message": "Tile (-12,40) is inside a building footprint; paving under a building is out of scope.",
+    "x": -12, "y": 40, "count": null
+  }
+}
+```
+
+| `code` | meaning |
+|---|---|
+| `invalid-rect` | `maxX < minX` or `maxY < minY`. |
+| `out-of-bounds` | the rectangle is not wholly inside the world; `x`/`y` name the first offending tile and `count` how many are outside. |
+| `not-ground-cover` | `water`, `occupied`, `reserved` or `none` — the message names the family. |
+| `occupied` | a tile of the rectangle is inside a building footprint (Layer A); `x`/`y` name it. |
+| `area-too-large` | more than **64 × 64 = 4 096 tiles** (one chunk) in one command; `count` is the rectangle's area. |
+| `unknown-value` | `value` is not in the vocabulary above. |
+
+Validation order is fixed: bounds, ground-cover value, building occupancy, area cap.
+
+**Read-back uses the shipped channels.** `editRevision` is the world's new global revision — send it
+back as `since` to `GET /api/map/chunks/versions` and the diff names exactly the chunks this command
+touched (only tiles whose value actually changed are appended, so a repaint of the same value is an
+accepted no-op that moves no revision). The chunk payload then carries the new tiles and the bumped
+per-chunk `revision`; `specHash` never changes, because an edit is a revision and not a
+regeneration. Policy is the map-create one (`Admin`).
+
+**Deviation, stated:** the call is synchronous and answers `200` with the applied result. The
+`202 Accepted + /api/commands/{id}` shape is V7-T2's contract and does not exist in this codebase
+yet; inventing it here would be a second, half-built command lifecycle.
+
 ## Zoom-tier thresholds (`zoomTiers`)
 
 A client shows the world at several levels of detail as the camera zooms out. Which level is

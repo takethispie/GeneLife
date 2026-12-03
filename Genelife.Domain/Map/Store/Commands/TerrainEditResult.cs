@@ -73,7 +73,8 @@ public sealed record TerrainEditResult
     /// <summary>Diagnostic: the touched chunks, in the order the command walked them.</summary>
     public IReadOnlyList<ChunkKey> Chunks { get; init; } = Array.Empty<ChunkKey>();
 
-    public static TerrainEditResult Refused(TerrainEditRefusal refusal) => new() { Refusal = refusal };
+    public static TerrainEditResult Refused(TerrainEditRefusal refusal, int editRevision = 0) =>
+        new() { Refusal = refusal, EditRevision = editRevision };
 
     public override string ToString() => Accepted
         ? $"accepted: {TilesChanged} tiles in {ChunksTouched} chunks, editRevision {EditRevision}"
