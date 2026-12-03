@@ -78,10 +78,15 @@ No behaviour change is intended, which is exactly why it is reviewable.
 - Compaction threshold: **the smaller of 512 entries or 20 % of the chunk** (512 in practice).
 - Per-chunk revision counters, fed from one monotonic global source.
 
-**Exit criterion:** for a fixture spec, the tiles served on the wire are **byte-identical to today's**; the
-regeneration determinism test passes over 1,000 chunk-order shuffles; the reload-equality fuzz test (random
-edits, random compactions, save, reload, bit-identical) is green in CI; and a save at 1 M edits / 10 % touched
-chunks lands in single-digit MB.
+**Exit criterion (PO correction 2026-12-03 — this is a REWORK, not a refactor):** the tiles are *allowed* to
+differ from today's output, so equality with `develop` is **not** a gate and no palette or pass may be tuned to
+match old output. The store must be **transparent to its own base** — `decode(encode(tiles)) == tiles` on the
+4/8/12-bit paths, and `base ⊕ deltas == baked record` bit for bit — and bit-exact against **its own** output on
+the reload-equality fuzz test (random edits, random compactions, save, reload). Regeneration determinism still
+passes over 1,000 chunk-order shuffles, compaction stays idempotent, edge sampling stays silent, the client still
+draws the world, and a save at 1 M edits / 10 % touched chunks lands in single-digit MB. **Any difference from
+today's served tiles is reported in the PR with the code that decided it** — an undocumented difference is the
+failure, not the difference itself.
 
 ### P2 — the diff channel (already carded: `t_7ca233fb` server, `t_b58c278c` client)
 
@@ -129,8 +134,11 @@ outside the new bounds rather than delete them, and relocate or retire entities 
 
 ## 5. Standing constraints
 
-- **The pure-function world remains the fallback.** With an empty journal and no baked chunks, every phase must
-  reproduce today's world byte for byte. That is the safety net that keeps this reversible.
+- **The store is transparent, the generator is not frozen.** With an empty journal and no baked chunks, every
+  phase must serve exactly what its own base produces — the store may never alter a tile. That, not equality with
+  today's output, is the safety net: the rewrite is expected to change the world (PO ruling 2026-12-03, "this is a
+  rework"), so no phase may treat a difference from `develop` as a defect, and none may tune output to match it.
+  A difference is reported with the code that decided it.
 - **No phase may regress what the client draws.** Acceptance for a visible change is a screenshot, not a green suite.
 - **One PR per phase**, branch `<type>/<handle>/<slug>`, checkpoint commits every ~10 minutes.
 - **Chunk-local indexing only.** A global `y * width + x` index makes world size part of the data layout.
