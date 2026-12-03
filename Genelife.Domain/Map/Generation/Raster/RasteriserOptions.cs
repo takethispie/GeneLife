@@ -2,7 +2,7 @@ namespace Genelife.Map.Generation.Raster;
 
 /// <summary>
 /// Tuning for the rasteriser and dressing pass. The riverbank numbers are the
-/// PO ruling in <c>docs/research/world-generation/README.md</c> §10.2: smooth
+/// PO ruling in <c>docs/archive/world-generation/README.md</c> §10.2: smooth
 /// over 2–3 tiles in two stages, never narrower than 3 tiles, and exempt small
 /// ponds/ox-bows.
 /// </summary>

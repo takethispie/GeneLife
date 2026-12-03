@@ -4,7 +4,7 @@ namespace Genelife.Map.Generation.Settlement;
 
 /// <summary>
 /// The settlement layer of a world — the macro tier of
-/// <c>docs/research/world-generation/02-settlements-and-zoning/README.md</c> §3,
+/// <c>docs/archive/world-generation/02-settlements-and-zoning/README.md</c> §3,
 /// solved once per world like the terrain model and sampled per tile by the chunk tier.
 ///
 /// <para>

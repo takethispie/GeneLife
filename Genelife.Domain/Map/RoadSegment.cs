@@ -2,7 +2,7 @@ namespace Genelife.Map;
 
 /// <summary>
 /// The structural class of a road segment, as recommended by
-/// <c>docs/research/road-network-zoning.md</c> §6.3: a small hierarchy
+/// <c>docs/archive/road-network-zoning.md</c> §6.3: a small hierarchy
 /// (arterial → collector → local) plus the routing-driven links that connect
 /// settlements across the sparse regions. The class is metadata — the tile
 /// vocabulary (<see cref="TileFlags"/>) is unchanged, so every existing
@@ -25,7 +25,7 @@ public enum RoadClass
 
 /// <summary>
 /// The coarse road region a coordinate belongs to — the "region lookup" of
-/// <c>docs/research/road-network-zoning.md</c> §6.4, evaluated from the same
+/// <c>docs/archive/road-network-zoning.md</c> §6.4, evaluated from the same
 /// centre-distance bands the zoning card used, jittered by the coarse hash. It
 /// selects <i>which</i> road generator runs at a coordinate; it draws nothing
 /// itself. Deliberately separate from <see cref="MapZone"/> (the lot-zone

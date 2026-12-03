@@ -3,7 +3,7 @@ namespace Genelife.Map.Generation.Terrain;
 /// <summary>
 /// The coarse scalar grid a world's terrain fields live on: one cell per
 /// <see cref="CellTiles"/> tiles (16 by default). This is the "resolution-independent"
-/// tier of <c>docs/research/world-generation/00-architecture.md</c> §3 — passes 1–5
+/// tier of <c>docs/archive/world-generation/00-architecture.md</c> §3 — passes 1–5
 /// are solved here, once, and sampled per tile by the chunk tier.
 ///
 /// <para>

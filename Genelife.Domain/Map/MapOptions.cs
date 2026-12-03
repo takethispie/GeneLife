@@ -9,7 +9,7 @@ namespace Genelife.Map;
 /// <see cref="TileSize"/> is fixed at <c>1f</c> — so one tile is one world unit
 /// and the extent in tiles equals the extent in world units. This settles the
 /// unit question left open in
-/// <c>docs/research/world-scale-migration-32000.md</c> §0.1.
+/// <c>docs/archive/world-scale-migration-32000.md</c> §0.1.
 /// </para>
 /// <para>
 /// The size is configuration: it must be read from here and never hardcoded in
@@ -22,7 +22,7 @@ public sealed record MapOptions
     /// <summary>
     /// The product's default world extent — the size a world gets when one is
     /// created without an explicit size. Phase 4 of
-    /// <c>docs/research/world-scale-migration-32000.md</c> §5.2 set it to
+    /// <c>docs/archive/world-scale-migration-32000.md</c> §5.2 set it to
     /// <c>32000×32000</c>; it was halved to <c>16000×16000</c> by the PO ruling
     /// that the client's city map <b>is</b> the simulation's world and 32000
     /// tiles is too much. Change the value here and nowhere else — game logic

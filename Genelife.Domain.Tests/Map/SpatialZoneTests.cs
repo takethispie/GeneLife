@@ -7,7 +7,7 @@ namespace Genelife.UnitTests.Map;
 
 /// <summary>
 /// The P6 lot-zoning contract
-/// (<c>docs/research/world-generation/04-minecraft-style-pipeline/README.md</c> §4): a lot's
+/// (<c>docs/archive/world-generation/04-minecraft-style-pipeline/README.md</c> §4): a lot's
 /// <see cref="MapZone"/> is the <b>projection of the world-generation pipeline's argmax land
 /// use</b> plus a class floor — where the settlement graph put the lot, not how far it is from
 /// the world centre. The concentric centre-distance ring rule these tests used to pin is gone;

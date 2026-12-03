@@ -8,7 +8,7 @@ namespace Genelife.Map.Generation.Roads;
 /// Pass 8 — the road network of a real region, not a lattice and not a bullseye.
 ///
 /// <para>
-/// This generator implements §12 of <c>docs/research/road-network-zoning.md</c> (the amendment
+/// This generator implements §12 of <c>docs/archive/road-network-zoning.md</c> (the amendment
 /// that supersedes §6's "ring collectors + arterials radiating from the centre"): the higher
 /// classes are <b>trees</b>, the hierarchy lives in the <b>length distribution</b>, and nothing is
 /// chosen by distance from a centre. In order of prominence:

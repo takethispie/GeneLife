@@ -9,7 +9,7 @@ namespace Genelife.Api.DTOs;
 /// same constant rather than keeping its own literal. If the server shipped
 /// 64-tile chunks and a client cached 32-tile chunks, every load would be a
 /// re-slice, so the value is owned by <c>Genelife.Contracts</c> and never
-/// restated (docs/research/world-scale-migration-32000.md §4.4).
+/// restated (docs/archive/world-scale-migration-32000.md §4.4).
 ///
 /// The grid is anchored at the world's <em>min corner</em>, not the origin:
 /// chunk <c>(0, 0)</c> starts at <c>(MapOptions.Bounds.MinX, MinY)</c>. The
@@ -126,7 +126,7 @@ public static class MapChunkProtocol
     /// default, the fixtures and the legacy client. Above the budget the world is
     /// served exclusively by the chunk protocol
     /// (<c>/api/map/manifest</c> + <c>/api/map/chunks</c> + <c>/api/map/overview</c>),
-    /// which the client already uses (docs/research/world-scale-migration-32000.md §4.2).
+    /// which the client already uses (docs/archive/world-scale-migration-32000.md §4.2).
     /// </para>
     /// </summary>
     public const long WholeMapSnapshotTileBudget = 512L * 512L;

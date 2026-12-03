@@ -7,7 +7,7 @@ namespace Genelife.UnitTests.Map.Generation.Settlement;
 
 /// <summary>
 /// World-generation pass 6 — settlement siting
-/// (<c>docs/research/world-generation/02-settlements-and-zoning/README.md</c> §3). The measured
+/// (<c>docs/archive/world-generation/02-settlements-and-zoning/README.md</c> §3). The measured
 /// properties are the §3.2 ladder, the rank-dependent spacing, and the §3.3 footprint descriptor.
 /// </summary>
 public class SettlementSitingTests

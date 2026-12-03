@@ -20,7 +20,7 @@ namespace Genelife.Map;
 /// <b>expected</b> fraction over the world is <see cref="MapGenerationOptions.WaterFraction"/>,
 /// no water in the centre 1/8 region (the spawn area), and no water inside a lot
 /// interior (a lot is a buildable parcel — water on it makes it unbuildable, the
-/// failure mode fixed by <c>docs/research/building-sizing-and-world-scale.md</c>
+/// failure mode fixed by <c>docs/archive/building-sizing-and-world-scale.md</c>
 /// Part 1.3).
 /// </para>
 ///

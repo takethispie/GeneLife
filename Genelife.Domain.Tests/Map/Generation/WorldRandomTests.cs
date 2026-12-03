@@ -11,7 +11,7 @@ namespace Genelife.UnitTests.Map.Generation;
 /// itself. The SplitMix64 vectors below are the algorithm's published outputs for
 /// seed 0 (0xE220A8397B1DCDAF first), and the xoshiro256** outputs were derived
 /// from the reference algorithm in
-/// <c>docs/research/world-generation/05-csharp-libraries/README.md</c> §3 with an
+/// <c>docs/archive/world-generation/05-csharp-libraries/README.md</c> §3 with an
 /// independent integer implementation. Together they make an accidental
 /// "improvement" to the mixing visible in review.
 /// </para>

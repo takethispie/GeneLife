@@ -6,12 +6,12 @@ namespace Genelife.UnitTests.Map;
 /// <summary>
 /// Pins the generated world bit-for-bit. The generator changed *how* the world
 /// is produced — a coordinate is now classified on demand instead of written
-/// into a dense array (<c>docs/research/world-scale-migration-32000.md</c> §5.2)
+/// into a dense array (<c>docs/archive/world-scale-migration-32000.md</c> §5.2)
 /// — while the phase-1 rewrite itself was behaviour-preserving.
 ///
 /// <para>
 /// These digests were then re-pinned deliberately, by the building-sizing
-/// migration (<c>docs/research/building-sizing-and-world-scale.md</c>): the
+/// migration (<c>docs/archive/building-sizing-and-world-scale.md</c>): the
 /// default <see cref="MapGenerationOptions.RoadSpacing"/> rose from 12 to 24 so a
 /// lot can contain a properly-sized footprint, and water is no longer placed
 /// inside a lot interior (a dry parcel). Both change the world on purpose, so
@@ -35,14 +35,14 @@ namespace Genelife.UnitTests.Map;
 ///
 /// <para>
 /// The tile digests did <b>not</b> move when zoning went spatial
-/// (<c>docs/research/road-network-zoning.md</c> §6.1, <see cref="MapGenerator"/>
+/// (<c>docs/archive/road-network-zoning.md</c> §6.1, <see cref="MapGenerator"/>
 /// version 5): the terrain classifier is untouched. Only the lots' zones — and so
 /// the spec signature below — changed.
 /// </para>
 ///
 /// <para>
 /// They were re-pinned a third time by the tiered road network
-/// (<c>docs/research/road-network-zoning.md</c> §6.2-6.4, <see cref="MapGenerator"/>
+/// (<c>docs/archive/road-network-zoning.md</c> §6.2-6.4, <see cref="MapGenerator"/>
 /// version 6): roads are no longer one uniform lattice — the core gains arterials
 /// and ring collectors, the industrial band gets a coarser lattice, and nature
 /// gets routed lanes only — so the terrain moves <b>on purpose</b> and the digests
@@ -150,7 +150,7 @@ public class MapGenerationGoldenTests
     /// this constant (and its version) on purpose, never silently reuse a
     /// signature that would then describe two different worlds. It moved to
     /// <b>6</b> when the road network became tiered
-    /// (<c>docs/research/road-network-zoning.md</c> §6.2-6.4): the spec now
+    /// (<c>docs/archive/road-network-zoning.md</c> §6.2-6.4): the spec now
     /// carries the region radii, the industrial pitch and the lane options.
     /// <para>
     /// It moved again for version <b>8</b> (P6, the lot-zoning projection): the

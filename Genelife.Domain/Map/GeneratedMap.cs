@@ -22,7 +22,7 @@ public sealed class GeneratedMap
 
     /// <summary>
     /// The tiered road network generated once for this world
-    /// (<c>docs/research/road-network-zoning.md</c> §6.4): the class-tagged segment
+    /// (<c>docs/archive/road-network-zoning.md</c> §6.4): the class-tagged segment
     /// list and the region field. <see cref="Tiles"/> consults it (a segment tile is
     /// a road), and <see cref="ChunkTerrain"/> consults it to keep the overview
     /// raster O(1) while still accounting for segment roads.

@@ -1,7 +1,7 @@
 # 04 — A Minecraft-style multi-pass pipeline, adapted to a 2D tile town
 
 **Author:** Solution Researcher (@roberto) · **Date:** 2026-11-30
-**Stream:** `docs/research/world-generation/` · **Scope:** ground, water, parks, roads. Buildings are a separate stream.
+**Stream:** `docs/archive/world-generation/` · **Scope:** ground, water, parks, roads. Buildings are a separate stream.
 **Status:** research + architecture recommendation. Docs only — no `.cs` file, no client file, no map is touched.
 
 > **What "no budget" means here.** The brief says to ignore performance limits and design the cleanest *correct*
@@ -815,7 +815,7 @@ how much the map is allowed to change at once.
 - `Genelife.Domain/Map/MapGenerationOptions.cs` — ring radii, percentages, `ZoneCellSize`, `LaneWaterPenalty`.
 - `Genelife.Domain/Map/ChunkTerrain.cs` — the `O(1)` dominant-terrain fast path, and its measured 99.7 % agreement.
 - `GDD/03-world-and-space.md` §3.1–3.3 — the 16000² extent, 1 tile = 1 m, and the "derived, never serialised" rule.
-- `docs/research/world-scale-migration-32000.md` §4.1 — Rule 1 (a tile is a pure function of its coordinate).
-- `docs/research/road-network-zoning.md` §6.1–6.4 — the tiered road network this pipeline's P5 must integrate.
-- `docs/research/world-generation/03-roads-rectilinear/` — road geometry (owner of P5's method).
-- `docs/research/world-generation/06-colored-tile-style/` — the flat-colour palette P8's `Variant` feeds.
+- `docs/archive/world-scale-migration-32000.md` §4.1 — Rule 1 (a tile is a pure function of its coordinate).
+- `docs/archive/road-network-zoning.md` §6.1–6.4 — the tiered road network this pipeline's P5 must integrate.
+- `docs/archive/world-generation/03-roads-rectilinear/` — road geometry (owner of P5's method).
+- `docs/archive/world-generation/06-colored-tile-style/` — the flat-colour palette P8's `Variant` feeds.

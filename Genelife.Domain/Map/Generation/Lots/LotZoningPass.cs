@@ -4,7 +4,7 @@ namespace Genelife.Map.Generation.Lots;
 
 /// <summary>
 /// P6 "lots and zoning" of
-/// <c>docs/research/world-generation/04-minecraft-style-pipeline/README.md</c> §4 — the pass that
+/// <c>docs/archive/world-generation/04-minecraft-style-pipeline/README.md</c> §4 — the pass that
 /// gives every lot its <see cref="MapZone"/> by <b>projecting the pipeline's argmax land use</b>
 /// (world-generation pass 7, <see cref="LandUseModel"/>) onto the lot layer.
 ///

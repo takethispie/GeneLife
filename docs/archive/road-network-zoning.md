@@ -347,7 +347,7 @@ Nothing is committed on taste. In order:
 - `Genelife.Contracts/Dtos/MapChunkDtos.cs` — `MapManifest.SpecHash` (`:22`), `MapTileRun`,
   `MapOverview` / `MapOverviewRun`; `MapChunkProtocol.cs` — chunk grid + zoom tiers
 - `Genelife.Application/Services/SimulationEngine.cs:373,8549` — generation entry points
-- `docs/research/world-scale-migration-32000.md`, `building-sizing-and-world-scale.md` — prior rulings
+- `docs/archive/world-scale-migration-32000.md`, `building-sizing-and-world-scale.md` — prior rulings
 - `docs/api/map-protocol.md` — the manifest/chunk/overview contract both clients read
 
 **`GeneLife.Desktop` @ `592fe92` (the client):**
@@ -712,7 +712,7 @@ centre to landmarks*), §11.4.1's "majors continuous across the whole settled ar
 §11.4.3 (the six-rung ring ladder). §6 and §11 are kept verbatim above; where this section disagrees, this section
 wins. In `03-roads-rectilinear/README.md`, this section supersedes §6.1 where it recommends the *hierarchical
 jittered grid* as the primary generator (kept only as the residential-fabric local layer, §12.8).
-**Reads with:** `docs/research/world-generation/12-visual-target.md` — the acceptance picture: 2–4 inter-town trunk
+**Reads with:** `docs/archive/world-generation/12-visual-target.md` — the acceptance picture: 2–4 inter-town trunk
 routes (not a lattice), a five-class width hierarchy, cardinal-only geometry, and "districts cross, they do not
 nest".
 **Status:** design of record. Part of it already ships (§12.14 says exactly which parts, so the implementation

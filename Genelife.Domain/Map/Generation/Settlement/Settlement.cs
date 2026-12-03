@@ -2,7 +2,7 @@ namespace Genelife.Map.Generation.Settlement;
 
 /// <summary>
 /// The siting context a settlement grew from, chosen from which terms dominated its
-/// suitability score (<c>docs/research/world-generation/02-settlements-and-zoning/README.md</c>
+/// suitability score (<c>docs/archive/world-generation/02-settlements-and-zoning/README.md</c>
 /// §3.3). The archetype selects the per-class weight vector of §2, mirroring
 /// Groenewegen's per-archetype weighting.
 /// </summary>

@@ -9,7 +9,7 @@ namespace Genelife.Map.Generation;
 /// and an order can never be ambiguous. It is also the salt half of the
 /// positional hash (<see cref="WorldRandom.Positional"/>) and, once a pass is
 /// cached, part of the cache key — see
-/// <c>docs/research/world-generation/04-minecraft-style-pipeline/README.md</c>
+/// <c>docs/archive/world-generation/04-minecraft-style-pipeline/README.md</c>
 /// §3.2 and §7.1.
 /// </para>
 /// </summary>

@@ -16,7 +16,7 @@ namespace Genelife.Map.Generation;
 ///
 /// <para>
 /// <b>What is here instead</b> (see
-/// <c>docs/research/world-generation/05-csharp-libraries/README.md</c> §3):
+/// <c>docs/archive/world-generation/05-csharp-libraries/README.md</c> §3):
 /// SplitMix64 to expand one world seed into independent per-subsystem streams,
 /// xoshiro256** for the hot stream, and a positional hash for per-tile draws.
 /// Every algorithm is integer-only, so it is bit-identical across processes,
@@ -29,7 +29,7 @@ public static class WorldRandom
     /// <summary>
     /// The positional draw used inside a chunk pass:
     /// <c>Hash(seed, pass, purpose, x, y)</c> as specified in
-    /// <c>docs/research/world-generation/04-minecraft-style-pipeline/README.md</c>
+    /// <c>docs/archive/world-generation/04-minecraft-style-pipeline/README.md</c>
     /// §6.1. It is a pure function of the coordinate — <b>never</b> a sequential
     /// stream — so a tile's value cannot depend on iteration order, parallelism,
     /// or chunk size. Every purpose (density, jitter, species, size…) gets its

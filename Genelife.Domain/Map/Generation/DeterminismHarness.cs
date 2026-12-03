@@ -102,7 +102,7 @@ public sealed class WorldRender
 }
 
 /// <summary>
-/// The determinism harness (<c>docs/research/world-generation/04-minecraft-style-pipeline/README.md</c>
+/// The determinism harness (<c>docs/archive/world-generation/04-minecraft-style-pipeline/README.md</c>
 /// §6.4): renders the same region through the pass pipeline under a chosen chunk
 /// size and chunk order, then lets a test compare the results.
 ///

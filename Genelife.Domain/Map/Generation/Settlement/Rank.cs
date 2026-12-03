@@ -2,7 +2,7 @@ namespace Genelife.Map.Generation.Settlement;
 
 /// <summary>
 /// A settlement's order in the central-place hierarchy
-/// (<c>docs/research/world-generation/02-settlements-and-zoning/README.md</c> §3.2,
+/// (<c>docs/archive/world-generation/02-settlements-and-zoning/README.md</c> §3.2,
 /// table "Rank | Population band | Radius | Min spacing to equal rank | Expected count").
 ///
 /// <para>

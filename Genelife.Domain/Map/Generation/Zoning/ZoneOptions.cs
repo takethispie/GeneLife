@@ -2,7 +2,7 @@ namespace Genelife.Map.Generation.Zoning;
 
 /// <summary>
 /// Tuning for land use (world-generation pass 7 of
-/// <c>docs/research/world-generation/00-architecture.md</c> §3, specified by
+/// <c>docs/archive/world-generation/00-architecture.md</c> §3, specified by
 /// <c>02-settlements-and-zoning/README.md</c> §2, §7, §8).
 /// </summary>
 public sealed record ZoneOptions

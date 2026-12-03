@@ -37,7 +37,7 @@
 
 ## 10.3 Standing rulings this GDD must respect
 - **World size = `MapOptions.Default`.** PO ruling (2026-11-28): *the client's city map is the
-  sim's world and a large extent is intended* (`docs/research/world-scale-migration-32000.md` §0,
+  sim's world and a large extent is intended* (`docs/archive/world-scale-migration-32000.md` §0,
   "Ruling in force"). **AMENDED 2026-11-30:** the ruling originally named **32000×32000**; the PO
   has since **halved the product extent to 16000×16000** (sim #188 — *"32000 tiles is too much"*,
   a config change and nothing else), so the number this document defers to is the product default,

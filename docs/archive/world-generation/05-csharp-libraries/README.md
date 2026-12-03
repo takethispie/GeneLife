@@ -284,7 +284,7 @@ gradients to steer growth. That is ~40 lines, and it is a *field*, not a per-age
 so it is computed once per region per generation pass and reused by zoning, road
 placement and spawn logic. No library models our cost surfaces better than we do.
 
-Perf context: `docs/research/world-scale-migration-32000.md` already establishes that
+Perf context: `docs/archive/world-scale-migration-32000.md` already establishes that
 we operate at a scale where wholesale per-tile A\* over the whole world is the wrong
 shape. The fix is hierarchical (region graph → local grid), which is architecture we
 own regardless of library.

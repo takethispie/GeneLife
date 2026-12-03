@@ -13,7 +13,7 @@ public sealed record MapGenerationOptions
     public float WaterFraction { get; init; } = 0.02f;
     public int MinLotTiles { get; init; } = 12;
 
-    // Lot zoning (P6, docs/research/world-generation/04-minecraft-style-pipeline/README.md §4):
+    // Lot zoning (P6, docs/archive/world-generation/04-minecraft-style-pipeline/README.md §4):
     // a lot's zone is the projection of the pipeline's argmax land use — WHERE the settlement
     // graph put the lot, not how far it is from the world centre. The per-class percentages below
     // are now a FLOOR on that projection's class histogram, not a spatial quota: the pipeline's
@@ -54,7 +54,7 @@ public sealed record MapGenerationOptions
     /// concentric regions; ~0.15 reads as organic districts.</summary>
     public float RingJitter { get; init; } = 0.15f;
 
-    // Tiered road network (docs/research/road-network-zoning.md §6.2-6.4). The road
+    // Tiered road network (docs/archive/road-network-zoning.md §6.2-6.4). The road
     // region is a pure function of the coordinate — the same centre-distance bands
     // as the zoning rings, jittered by the coarse hash — and each band selects its
     // own road generator. The bulk of the settled area (Residential) keeps the

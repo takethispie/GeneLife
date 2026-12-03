@@ -5,7 +5,7 @@
 > `file:line` or a named symbol; every number that was measured rather than read is marked **measured**.
 > **Grounding:** `Genelife.Contracts`, `Genelife.Messages`, `Genelife.Application/Services`,
 > `Genelife.Domain/Map`, `Genelife.Infrastructure/Persistence`, the V1–V6 roadmaps, and the research
-> dossiers `docs/research/world-scale-migration-32000.md` and `building-interiors/`.
+> dossiers `docs/archive/world-scale-migration-32000.md` and `building-interiors/`.
 
 This chapter records the **hard technical facts** a feature must respect, so design decisions are
 implementable and do not fight the architecture. It is written for two readers: the designer who

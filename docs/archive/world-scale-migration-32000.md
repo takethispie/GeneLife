@@ -362,9 +362,9 @@ Now that the number is ruled, "wrong" is not 32000-vs-256 — it is:
 
 Codebase claims are cited inline as `file:line` against `develop` @ `dc3dc6e`. External/companion claims:
 
-[1] `docs/research/building-sizing-and-world-scale.md` (PR #105) — the footprint → lot-pitch → map-extent law (N/N²),
+[1] `docs/archive/building-sizing-and-world-scale.md` (PR #105) — the footprint → lot-pitch → map-extent law (N/N²),
     the migration surface, and the atomic footprint/lot-pitch rule this document extends to size.
-[2] `docs/research/terrain-manifest.md` (PR #109) — the art-pack/autotile manifest; the pack is per-sheet
+[2] `docs/archive/terrain-manifest.md` (PR #109) — the art-pack/autotile manifest; the pack is per-sheet
     (`tile_size` 32, sheet 256×192, 48 tiles) and **implies no world extent** — it bounds terrain *variety*, not map
     *size*.
 [3] `docs/research/godot-client-decision.md` (PRs #106/#107) — the Godot client is C#, desktop-only, references

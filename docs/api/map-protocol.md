@@ -105,7 +105,7 @@ overview needs re-fetching.
 
 The overview publishes a built-**density** class — *where the town is*. It is not a land-use
 class, so a client rendering it cannot show the visual target's ~50-fill organic ground
-(`docs/research/world-generation/visual-target.png`): at whole-world zoom the cartogram is five
+(`docs/archive/world-generation/visual-target.png`): at whole-world zoom the cartogram is five
 classes, mostly `Wild`. `GET /api/map/landuse` is the missing channel — the generator's own
 **land use** (*what the ground is*), on the **same grid** as the overview (one cell per 64-tile
 chunk, row-major RLE, fetched once when the map opens, stable for a `specHash`), so a client
