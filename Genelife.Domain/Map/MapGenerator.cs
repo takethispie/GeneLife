@@ -9,6 +9,7 @@ using Genelife.Map.Generation.Roads;
 using Genelife.Map.Generation.Settlement;
 using Genelife.Map.Generation.Terrain;
 using Genelife.Map.Generation.Zoning;
+using Genelife.Map.Store;
 
 namespace Genelife.Map;
 
@@ -133,7 +134,14 @@ public sealed class MapGenerator
         var terrainOptions = ResolveTerrainOptions(options);
         var context = PassContext.ForProductWorld(options, generationOptions, terrainOptions);
         var pipeline = CreatePipeline();
-        var tiles = TileGrid.FromChunkRenderer(bounds, 64, chunk => RenderChunk(pipeline, context, chunk));
+
+        // P1 (docs/plans/worldgen-rewrite/README.md §4): the chunk store sits between the pass pipeline
+        // and every reader, so the world's tiles have exactly ONE read path — base ⊕ journal deltas, or a
+        // baked record. The base is RenderChunk, unchanged; with an empty journal and no baked record the
+        // store hands back precisely what the pipeline produced, which is why this rewrite ships without
+        // moving a single served byte.
+        var store = new ChunkStore(bounds, chunk => RenderChunk(pipeline, context, chunk));
+        var tiles = TileGrid.FromChunkRenderer(bounds, ChunkStore.ChunkSize, chunk => store.Materialise(chunk));
 
         // P6 (lots and zoning): the lot lattice is still the historical BuildLots, but a lot's
         // zone is now the projection of the pipeline's argmax land use (LotZoningPass) rather
@@ -160,7 +168,8 @@ public sealed class MapGenerator
             // The per-tile land use (zone from pass 7, biome/material from the terrain model),
             // combined through the generator's own palette. Published per coarse cell by
             // GET /api/map/landuse so the whole-world look is the generator's ~50-fill ground.
-            LandUse = new LandUseField(context.LandUse!, context.Terrain!, context.Seed)
+            LandUse = new LandUseField(context.LandUse!, context.Terrain!, context.Seed),
+            ChunkStore = store
         };
     }
 
@@ -181,7 +190,13 @@ public sealed class MapGenerator
     {
         var context = PassContext.ForMap(options, generationOptions);
         var classifier = new TerrainClassifyPass();
-        var tiles = TileGrid.Lazy(bounds, tile => classifier.Classify(context, tile));
+
+        // The same store seam as the product world: the legacy classifier becomes a per-chunk base
+        // render, and readers keep one read path. Values are identical to the per-tile lazy grid this
+        // replaced (the classifier is a pure function of the coordinate) — only the caching granularity
+        // changed, from one tile at a time to one chunk at a time.
+        var store = new ChunkStore(bounds, chunk => RenderLegacyChunk(classifier, context, chunk));
+        var tiles = TileGrid.FromChunkRenderer(bounds, ChunkStore.ChunkSize, chunk => store.Materialise(chunk));
 
         // P6 (lots and zoning) is the same rule at every extent: a lot's zone is the projection of
         // the world-generation pipeline's argmax land use plus a class floor (LotZoningPass). The
@@ -205,7 +220,8 @@ public sealed class MapGenerator
             RoadSpacing = Math.Max(4, generationOptions.RoadSpacing),
             // Same land-use rule at every extent: the tiles are the legacy classifier's but the
             // ground colouring is the pipeline's zoning model for this canvas (see GenerateLegacy).
-            LandUse = new LandUseField(zoning.LandUse!, zoning.Terrain!, zoning.Seed)
+            LandUse = new LandUseField(zoning.LandUse!, zoning.Terrain!, zoning.Seed),
+            ChunkStore = store
         };
     }
 
@@ -301,6 +317,25 @@ public sealed class MapGenerator
         }
 
         return flags;
+    }
+
+    /// <summary>
+    /// Renders one chunk of a LEGACY world: the pinned <see cref="TerrainClassifyPass"/> applied to each
+    /// tile of the chunk, in chunk-local row-major order. This is the per-chunk form of the per-tile lazy
+    /// classifier it replaces, so the tile values are identical; it exists so a legacy world has the same
+    /// <c>ChunkStore</c> read path a product world has (P1 of the world-gen rewrite), not a second one.
+    /// </summary>
+    private static TileFlags[] RenderLegacyChunk(TerrainClassifyPass classifier, PassContext context, MapBounds chunk)
+    {
+        var tiles = new TileFlags[chunk.Area];
+        var index = 0;
+        for (var y = chunk.MinY; y <= chunk.MaxY; y++)
+        {
+            for (var x = chunk.MinX; x <= chunk.MaxX; x++)
+                tiles[index++] = classifier.Classify(context, new TileCoord(x, y));
+        }
+
+        return tiles;
     }
 
     private static List<MapLot> BuildLots(MapBounds bounds, MapGenerationOptions options)

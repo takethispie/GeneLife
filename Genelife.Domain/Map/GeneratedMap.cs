@@ -1,5 +1,6 @@
 using Genelife.Map.Generation.Palette;
 using Genelife.Map.Generation.Roads;
+using Genelife.Map.Store;
 
 namespace Genelife.Map;
 
@@ -79,4 +80,19 @@ public sealed class GeneratedMap
     /// </para>
     /// </summary>
     public LandUseField? LandUse { get; init; }
+
+    /// <summary>
+    /// The world's <b>chunk store</b> (P1 of <c>docs/plans/worldgen-rewrite/README.md</c> §4): the base
+    /// chunk render ⨁ the append-only journal of tile deltas, with baked records once a chunk is
+    /// compacted. <see cref="Tiles"/> is a view over it, so this is the same tiles — and the one place a
+    /// future mutation command, the per-chunk revisions (<see cref="Store.ChunkStore.RevisionOf"/>) and
+    /// the save format reach.
+    ///
+    /// <para>
+    /// Non-null for every world this generator produces (both the legacy classifier and the pipeline run
+    /// through it). It is <c>null</c> only for a world restored from bytes, whose terrain arrives as an
+    /// already-materialised array and whose persistence policy is P4's business, not P1's.
+    /// </para>
+    /// </summary>
+    public ChunkStore? ChunkStore { get; init; }
 }

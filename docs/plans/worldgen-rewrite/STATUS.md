@@ -16,13 +16,19 @@ The plan is [`README.md`](README.md); the design of record is
 
 ## Delivered by this plan
 
-_none yet._
+- **P1 — chunk store, journal, compaction and per-chunk revisions** behind the existing generator
+  (`Genelife.Domain/Map/Store/`). `ChunkStore` is the single read path (`base ⊕ deltas`, or fork from a baked
+  record), `ChunkRecord` is the palette + bit-packed chunk format (4-bit floor, 12-bit ceiling), `TileJournal`
+  is the append-only delta log with per-chunk truncation, `compact(chunk)` bakes at 512 deltas, and
+  `int[] chunkRevision` fed from one global `editRevision` exists. In-memory only — no save format, no
+  endpoint, no client change. The store is transparent: every existing golden digest and wire test is
+  unchanged.
 
 ## Phases
 
 | phase | card | state |
 |---|---|---|
-| P1 chunk store + journal + compaction + revisions | see the epic `t_3317cc46` | not started |
+| P1 chunk store + journal + compaction + revisions | `t_9815847d` | delivered |
 | P2 diff channel (server revision + versions grid; client disk cache) | `t_7ca233fb`, `t_b58c278c` | blocked, designed |
 | P3 mutation command layer | not carded yet | — |
 | P4 persistence v1 + migration | not carded yet | — |
