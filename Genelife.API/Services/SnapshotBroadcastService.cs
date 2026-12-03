@@ -373,5 +373,8 @@ public sealed class SnapshotBroadcastService : BackgroundService, IWorldResetNot
         && a.Height == b.Height
         && a.EntryX == b.EntryX
         && a.EntryY == b.EntryY
-        && a.OwnerNetworkId == b.OwnerNetworkId;
+        && a.OwnerNetworkId == b.OwnerNetworkId
+        // The derived storey count rides this payload too (card t_059c0c14): a floors-only change
+        // must still reach the push channel, or a client would keep the staler record.
+        && a.Floors == b.Floors;
 }

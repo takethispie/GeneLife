@@ -37,7 +37,9 @@ public static class BuildingFootprints
     // Minimum readable room: 2x2 tiles = 4 tiles of floor (doc Part 1.2).
     // Circulation/wall allowance: x1.25. The two combine to an integer slope of
     // 5 tiles of floor per occupant place, which is exact for every input.
-    private const int TilesPerPlace = 5;
+    // Internal, not private: BuildingFloors reads the same slope to decide how many
+    // places one storey holds, so the two derivations cannot drift apart.
+    internal const int TilesPerPlace = 5;
 
     // Kind common areas (doc Part 1.2): residential/shelter lobby 3x3 = 9;
     // office meeting room 4x4 + lobby 3x3 = 25; school hall 4x4 = 16.
@@ -59,6 +61,18 @@ public static class BuildingFootprints
     /// <summary>School footprint sized to hold the pupil places and the hall.</summary>
     public static Footprint ForSchool(int capacity) =>
         FromPlaces(capacity, SchoolCommonArea);
+
+    /// <summary>
+    /// The common area of one floor plate for a kind (lobby / meeting room / hall). Exposed
+    /// internally because <see cref="BuildingFloors"/> computes a storey's place capacity from the
+    /// same number, so the footprint and the floor count cannot disagree about it.
+    /// </summary>
+    internal static int CommonAreaFor(BuildingKind kind) => kind switch
+    {
+        BuildingKind.Office => OfficeCommonArea,
+        BuildingKind.School => SchoolCommonArea,
+        _ => ResidentialCommonArea
+    };
 
     private static Footprint FromPlaces(int places, int commonArea)
     {
