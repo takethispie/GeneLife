@@ -39,7 +39,7 @@ The plan is [`README.md`](README.md); the design of record is
 | phase | card | state |
 |---|---|---|
 | P1 chunk store + journal + compaction + revisions | `t_9815847d` | delivered |
-| P2 diff channel (server revision + versions grid; client disk cache) | `t_7ca233fb`, `t_b58c278c` | server diff delivered; client disk cache not in develop |
+| P2 diff channel (server revision + versions grid; client disk cache) | `t_7ca233fb`, `t_b58c278c` | delivered — server diff channel; client disk cache (per-chunk revision keyed, spec-scoped under `user://chunk-cache`, GeneLife.Desktop #91 `69608de`) |
 | P3 mutation command layer | `t_cadaca1e` | delivered |
 | P4 persistence v1 + migration | `t_8710f338` | delivered |
 | P5 neighbourhood passes with halo | not carded yet | — |
