@@ -81,7 +81,11 @@ from pathlib import Path
 # required set there is EMPTY and it cannot prove CI at all. This lander therefore verifies the checks
 # itself, for EVERY repo, right before merging. A repo with no entry here is refused, not merged.
 REQUIRED_CHECKS: dict[str, list[str]] = {
-    "takethispie/GeneLife": ["unit", "integration", "client", "admin-e2e"],
+    # 'client' is GONE (t_c1d43b53/PR #236 decommissioned the browser game client, its CI job and
+    # its required check). Keeping it here made EVERY sim PR report "required checks not green:
+    # client=missing" and the lander silently refused to merge anything - this list is a second copy
+    # of the develop ruleset, and the two must move together.
+    "takethispie/GeneLife": ["unit", "integration", "admin-e2e"],
     "takethispie/GeneLife.Desktop": ["build", "runtime"],
 }
 
