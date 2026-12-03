@@ -433,6 +433,9 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
         Assert.NotNull(all);
         Assert.True(all!.Count >= 3);
         Assert.All(all, building => Assert.True(building.Revision > 0, "a building published revision 0"));
+        Assert.All(all, building => Assert.True(
+            building.Floors is >= 1,
+            $"building {building.NetworkId} ({building.Kind}) published floors={building.Floors?.ToString() ?? "null"}"));
 
         var chosen = all.Take(3).ToList();
         var requested = string.Join(',', chosen.Select(building => building.NetworkId).Append(987_654_321UL));
@@ -441,6 +444,10 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
             $"/api/map/buildings?ids={requested}", CancellationToken);
         Assert.NotNull(batch);
         Assert.Equal(chosen.Select(building => building.NetworkId), batch!.Select(building => building.NetworkId));
+        // The whole-index read above and the `?ids=` read both carry the floor count (card t_059c0c14).
+        Assert.All(batch, building => Assert.True(
+            building.Floors is >= 1,
+            $"building {building.NetworkId} lost its floors on the ?ids= read"));
 
         // `since` at the current maximum revision answers nothing: nothing has moved since.
         var maxRevision = chosen.Max(building => building.Revision);
