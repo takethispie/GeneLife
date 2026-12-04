@@ -551,6 +551,29 @@ public class SimulationManager : IHostedService, IDisposable
     }
 
     /// <summary>
+    /// The town a <b>player</b> draws (GLF-72, PO ruling 2026-12-04): the same world read with every
+    /// per-genos money field absent and the operator ledger section empty. Built as a <b>copy</b> of the
+    /// shared cached payload and cached once against the source instance — the redacted view is
+    /// caller-independent, so every player gets the same object, and the admin's payload is never
+    /// mutated by a player's read.
+    /// </summary>
+    public WorldDataStatus GetPlayerWorldData()
+    {
+        var source = GetWorldData();
+        var cached = Volatile.Read(ref cachedPlayerWorldData);
+        if (cached is not null && ReferenceEquals(Volatile.Read(ref cachedPlayerWorldDataSource), source))
+            return cached;
+
+        var redacted = source.WithoutPerGenosMoney();
+        Volatile.Write(ref cachedPlayerWorldDataSource, source);
+        Volatile.Write(ref cachedPlayerWorldData, redacted);
+        return redacted;
+    }
+
+    private WorldDataStatus? cachedPlayerWorldData;
+    private WorldDataStatus? cachedPlayerWorldDataSource;
+
+    /// <summary>
     /// One genos' current in-game day — closed action spans plus the span in flight — for the ribbon's
     /// single timeline. Null when the world is not running or the genos is unknown to it.
     /// </summary>

@@ -35,7 +35,7 @@
                             <span class="badge text-bg-secondary">NPC</span>
                         }
                     </td>
-                    <td class="text-end">@genos.WalletBalance.ToString("0.00")</td>
+                    <td class="text-end">@(genos.WalletBalance?.ToString("0.00") ?? "—")</td>
                     <td class="@NeedClass(genos.Hunger)">@genos.Hunger.ToString("0.0")</td>
                     <td class="@NeedClass(genos.Energy)">@genos.Energy.ToString("0.0")</td>
                     <td class="@NeedClass(genos.Hygiene)">@genos.Hygiene.ToString("0.0")</td>

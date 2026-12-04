@@ -46,4 +46,23 @@ public sealed class WorldDataStatus
     /// scheme: <c>schedule.asOfTick</c> IS this payload's <c>tick</c>.
     /// </summary>
     public ScheduleStatus? Schedule { get; set; }
+
+    /// <summary>
+    /// The town as a <c>Player</c> caller sees it (GLF-72): the same payload with every per-genos money
+    /// field absent and the operator ledger section empty. <b>A copy, never an edit</b> — the cached
+    /// payload is shared, and this view is caller-independent, so it can be built once and served to
+    /// every player (the manager caches it against the source instance).
+    ///
+    /// <para>The ledger is emptied rather than shape-changed: a ledger entry is an amount between two
+    /// entities, i.e. somebody's money, and <c>/api/economy/ledger</c> is already operator-only (#306) —
+    /// <c>/api/data</c> was the same door left ajar. Needs, names, positions and housing stay: the town
+    /// is the game.</para>
+    /// </summary>
+    public WorldDataStatus WithoutPerGenosMoney()
+    {
+        var copy = (WorldDataStatus)MemberwiseClone();
+        copy.Genoses = Genoses.ConvertAll(genos => genos.WithoutMoney());
+        copy.RecentLedger = new List<LedgerEntryStatus>();
+        return copy;
+    }
 }
