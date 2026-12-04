@@ -90,12 +90,18 @@ target (the same way `TimeRemaining` is computed for shifts) — it is not a con
 | `UseToilet` | 0 | **33** = 5 in-game min | same as `Shower` | **Use the toilet · 5 min · free** |
 | `TalkToGenos` (= 21) | 0 | **100** = 15 in-game min. **Radius: 3 tiles, Chebyshev — provisional** (`TalkRadiusTiles = 3`, #280): the backend had to choose it because this table named `out_of_range` without a radius and the codebase has no social radius to reuse. It is a **value to correct, not a fact** — the next person should read a number with an owner, not a constant with none | `world_not_ready`, `genos_not_found`, `not_owner`, `invalid_state` (target absent), `out_of_range` (beyond 3 tiles), `stale_sequence` | **Talk to {name} · 15 min · free** |
 
-**Status of these three:** the enum members and their evaluators are on `develop` (`GLF-6`, #271); committing a
-walk is still the existing `MoveIntent` path and is `GLF-26`, so on commit the walk's `durationTicks` must reach
-`CurrentAction` in seconds (§3.2). Until then the values are declared and returned by `Evaluate`, not executed.
+**Status of these three — executable, not declared:** the enum members and their evaluators are on `develop`
+(`GLF-6`, #271), and the commit paths are too. `GoHome` / `GoToWork` start the walk through
+`WalkCommand.TryStart` (`GLF-26`, #278) and `EnterBuilding` enters through `UseBuildingCommand.TryEnter`
+(`GLF-28`, #286) — the same commands `MoveIntent` and `UseBuildingIntent` use, so there is one commit path per
+verb and the dial has no routing special case. On commit the walk's `durationTicks` reaches `CurrentAction` in
+**seconds** (§3.2), which is what makes the dial's "{n} min" and the ribbon the same fact rather than two
+promises. `Sleep` / `Shower` / `UseToilet` commit the same way (`GLF-18`, #284). Nothing in this table is
+declared-but-not-executed any more; an earlier draft of this paragraph said otherwise and stopped being true
+at #278.
 
-**`TalkToGenos` (#280) is not on `develop` yet** — that row is written against the open PR, which is why its radius is
-provisional rather than measured.
+**`TalkToGenos` is on `develop`** (`GLF-24`, #280) — its radius is still provisional rather than measured, which
+is why it is marked as a value with an owner to correct.
 
 **`Sit` is not in this table because it is not a kind.** `ActionType` is exactly
 `Idle, Sleeping, Showering, Eating, UsingToilet, Working, Studying` (`Genelife.Domain/Enums/ActionType.cs:2-11`);
