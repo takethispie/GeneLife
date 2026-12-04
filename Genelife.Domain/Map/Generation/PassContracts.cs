@@ -100,6 +100,31 @@ public sealed class ChunkLayers
                 $"Layer {layer} has not been produced for chunk {Bounds}. Passes may only read layers written by earlier passes.");
 
     public bool TryGet(LayerId layer, out ChunkBuffer buffer) => layers.TryGetValue(layer, out buffer!);
+
+    /// <summary>
+    /// Copies the intersection with <paramref name="bounds"/> into a fresh layer set whose bounds are
+    /// exactly <paramref name="bounds"/>. This is how the halo margin is discarded (P5): the padded set is
+    /// only a working surface, and what leaves the pipeline is the owned chunk.
+    ///
+    /// <para>
+    /// Each layer is copied independently, so the (unordered) dictionary walk cannot make the result
+    /// depend on insertion order: no layer is derived from another during the crop.
+    /// </para>
+    /// </summary>
+    public ChunkLayers CropTo(MapBounds bounds)
+    {
+        var cropped = new ChunkLayers(bounds);
+
+        foreach (var (id, source) in layers)
+        {
+            var target = cropped.GetOrAdd(id);
+            for (var y = bounds.MinY; y <= bounds.MaxY; y++)
+            for (var x = bounds.MinX; x <= bounds.MaxX; x++)
+                target[x, y] = source[x, y];
+        }
+
+        return cropped;
+    }
 }
 
 /// <summary>
@@ -423,13 +448,80 @@ public sealed class PassPipeline
     /// <summary>The layer the last pass produces — the composite the contract serves.</summary>
     public LayerId TerminalLayer => passes[^1].Output;
 
-    /// <summary>Runs every pass over one chunk, in order, and returns that chunk's layers.</summary>
-    public ChunkLayers Execute(PassContext context, MapBounds chunkBounds)
+    /// <summary>
+    /// The halo this pipeline materialises: the widest <see cref="IChunkPass.ReadRadius"/> any pass
+    /// declares. 0 means every pass is local and a chunk is generated with no padding at all
+    /// (<c>docs/plans/worldgen-rewrite/P5-neighbourhood-halo.md</c>).
+    /// </summary>
+    public int DeclaredReadRadius
     {
-        var layers = new ChunkLayers(chunkBounds);
-        foreach (var pass in passes)
-            pass.Apply(context, layers);
+        get
+        {
+            var widest = 0;
+            foreach (var pass in passes)
+                widest = Math.Max(widest, pass.ReadRadius);
 
-        return layers;
+            return widest;
+        }
+    }
+
+    /// <summary>Runs every pass over one chunk, in order, and returns that chunk's layers.</summary>
+    public ChunkLayers Execute(PassContext context, MapBounds chunkBounds) =>
+        Execute(context, chunkBounds, DeclaredReadRadius);
+
+    /// <summary>
+    /// Runs every pass over a chunk materialised with an explicit halo, and returns the layers of the
+    /// <b>owned chunk</b> only.
+    ///
+    /// <para>
+    /// The padded region is <paramref name="chunkBounds"/> expanded by <paramref name="halo"/> tiles on
+    /// every side. Passes read their earlier layers over that wider region, write it, and the margin is
+    /// discarded by the crop; a pass may therefore read up to its declared radius and not one tile more —
+    /// the buffer's bounds check makes a leak past the declaration throw. A halo smaller than a pass's
+    /// <see cref="IChunkPass.ReadRadius"/> is allowed and that pass fails loudly if it really needs the
+    /// tiles; generation always uses <see cref="DeclaredReadRadius"/>, and the doubled-halo property test
+    /// (research §8.5) uses a wider one.
+    /// </para>
+    ///
+    /// <para>
+    /// The padded region is clipped to the world (the same rule <c>RasteriserPass</c> already applies to its
+    /// internal margin): a chunk on the world border gets a shorter halo on that side rather than padding
+    /// over ground that does not exist, so world geometry is never sampled out of bounds and an edge is not
+    /// an exception (research §8.6). A pass near the edge therefore clamps its samples; those tiles are
+    /// interior tiles, and their values are decided by the declared rule "outside the world is empty", not
+    /// by the halo width.
+    /// </para>
+    ///
+    /// <para>
+    /// A halo of 0 is the pre-P5 path exactly: no padding, no copy.
+    /// </para>
+    /// </summary>
+    public ChunkLayers Execute(PassContext context, MapBounds chunkBounds, int halo)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (halo < 0)
+            throw new ArgumentOutOfRangeException(nameof(halo), halo, "A halo is a non-negative number of tiles.");
+
+        if (halo == 0)
+        {
+            var local = new ChunkLayers(chunkBounds);
+            foreach (var pass in passes)
+                pass.Apply(context, local);
+
+            return local;
+        }
+
+        var padded = new MapBounds(
+            Math.Max(chunkBounds.MinX - halo, context.Bounds.MinX),
+            Math.Max(chunkBounds.MinY - halo, context.Bounds.MinY),
+            Math.Min(chunkBounds.MaxX + halo, context.Bounds.MaxX),
+            Math.Min(chunkBounds.MaxY + halo, context.Bounds.MaxY));
+
+        var wide = new ChunkLayers(padded);
+        foreach (var pass in passes)
+            pass.Apply(context, wide);
+
+        return wide.CropTo(chunkBounds);
     }
 }
