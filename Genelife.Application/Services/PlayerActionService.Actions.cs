@@ -133,7 +133,8 @@ public sealed partial class PlayerActionService
                 evaluation.DurationTicks,
                 evaluation.TargetHint,
                 asOf,
-                evaluation.Allowed ? payload : null));
+                evaluation.Allowed ? payload : null,
+                owned ? NeedAffinity(kind, genos) : null));
         }
 
         return new ActionCatalogue(
@@ -143,6 +144,41 @@ public sealed partial class PlayerActionService
             ActionCatalogueVocabulary.RefusalEnumVersion,
             asOf,
             entries);
+    }
+
+    /// <summary>
+    /// The need a catalogue row serves, and how urgent it is (GLF-75) — from the SAME mapping the AI uses:
+    /// <c>DecisionSystem.SelectNeed</c> serves hunger with Eating, energy with Sleeping, hygiene with
+    /// Showering and bladder with UsingToilet. The four verbs that top those needs up are the four with an
+    /// affinity; every other row has none (a purchase, a job change or a walk is not a need).
+    ///
+    /// <para><b>Direction.</b> Needs are <b>100 = satisfied, 0 = empty</b>, and urgency is the fraction of
+    /// <c>DecisionSystem.CriticalThreshold</c> already consumed: <b>0</b> at or above the threshold, <b>1</b>
+    /// at empty. That is the scale a dial can sort descending without knowing the need values.</para>
+    /// </summary>
+    private CatalogueNeedAffinity? NeedAffinity(PlayerActionKind kind, Entity genos)
+    {
+        var need = kind switch
+        {
+            PlayerActionKind.ConsumeItem => "hunger",
+            PlayerActionKind.Sleep => "energy",
+            PlayerActionKind.Shower => "hygiene",
+            PlayerActionKind.UseToilet => "bladder",
+            _ => null
+        };
+        if (need is null || !world.Has<Needs>(genos))
+            return null;
+
+        var value = kind switch
+        {
+            PlayerActionKind.ConsumeItem => world.Get<Needs>(genos).Hunger,
+            PlayerActionKind.Sleep => world.Get<Needs>(genos).Energy,
+            PlayerActionKind.Shower => world.Get<Needs>(genos).Hygiene,
+            _ => world.Get<Needs>(genos).Bladder
+        };
+        var threshold = DecisionSystem.CriticalThreshold;
+        var urgency = Math.Clamp((threshold - value) / threshold, 0f, 1f);
+        return new CatalogueNeedAffinity(need, urgency);
     }
 
     // ---------------------------------------------------------------- evaluations
