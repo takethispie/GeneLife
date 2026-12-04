@@ -55,6 +55,15 @@ standing instruction from 2026-12-04 and it outranks any queue the agents have l
   manifest they were written with; new chunks use the new pass. Therefore worldgen's first real halo
   consumer can land without a save-breaking event, and it is **not** part of this milestone
   (P6 resize + quarantine stays deferred per the earlier PO decision).
+  **They disagree, and this file says so rather than picking one (recorded 2026-12-05).** The ruling above
+  describes a versioned manifest; `Genelife.Application/Persistence/PersistedMapCodec.cs:176-181`
+  **throws** `InvalidOperationException` on any pass-manifest mismatch — *"this world must be regenerated
+  (POST /api/map/create) — it cannot be restored"* — so as the code stands today a manifest change **is** a
+  save-breaking event, and this decision is not yet true of the system. The resolution is a code card
+  (`GLF-17`), which may go either way: version the manifest, or keep the refusal and re-rule the decision.
+  Until it lands, neither sentence may be quoted alone — and the halo finding does not depend on the answer:
+  no generation pass can consume a halo either way, so the first real consumer is mutation-time re-bake, not
+  a worldgen change.
 
 ## Explicitly out of scope
 
