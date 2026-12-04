@@ -200,7 +200,7 @@ public sealed partial class PlayerActionService
             PlayerActionKind.NameChild => ApplyNameChild(genos, evaluation, tick),
             PlayerActionKind.ChooseContinuation => ApplyChooseContinuation(playerId, genos, evaluation, tick),
             PlayerActionKind.GoHome or PlayerActionKind.GoToWork => ApplyWalk(genos, evaluation, tick),
-            PlayerActionKind.EnterBuilding => RejectMovementAsAction(kind),
+            PlayerActionKind.EnterBuilding => ApplyEnterBuilding(playerId, genos, evaluation, tick),
             PlayerActionKind.TalkToGenos => ApplyTalk(genos, evaluation),
             PlayerActionKind.Sleep or PlayerActionKind.Shower or PlayerActionKind.UseToilet =>
                 ApplyHomeAction(genos, evaluation),
@@ -244,15 +244,32 @@ public sealed partial class PlayerActionService
     }
 
     /// <summary>
-    /// Entering is a use-building verb, not a movement verb: its commit path is the use-building intent (the
-    /// venue rule and the sleeping/working/studying outcome live on the tick's side). Catalogued so the dial
-    /// can explain it; committed through that intent, and saying so beats a success for an entry that never
-    /// happened.
+    /// Enters through the SAME <see cref="UseBuildingCommand"/> the hub's use-building intent uses, so the
+    /// action path and the intent cannot disagree about a venue, a bed, an office or a school. Validation
+    /// (the plan's building is still alive and placed) is the action path's; the rule is the command's.
     /// </summary>
-    private static PlayerActionResult RejectMovementAsAction(PlayerActionKind kind) =>
-        PlayerActionResult.Reject(
-            PlayerRefusal.InvalidState,
-            $"{kind} is a use-building verb; submit a use-building intent instead.");
+    private PlayerActionResult ApplyEnterBuilding(string playerId, Entity genos, ActionEvaluation evaluation, long tick)
+    {
+        var plan = (EnterBuildingPlan)evaluation.Plan!;
+        if (!world.IsAlive(plan.Building) || !world.Has<Placement>(plan.Building))
+            return PlayerActionResult.Reject(PlayerRefusal.InvalidState, "That building no longer exists.");
+
+        if (!UseBuildingCommand.TryEnter(
+                world,
+                playerId,
+                genos,
+                plan.Building,
+                venues,
+                movementIndex,
+                RecordWorkPresence,
+                tick,
+                out var code,
+                out var message))
+            return RejectRuntimeCode(code, message, "You cannot use this building.");
+
+        return PlayerActionResult.Success(
+            data: new { buildingNetworkId = NetworkIdOf(plan.Building) });
+    }
 
     /// <summary>
     /// Spends a home verb's declared span: <c>CurrentAction(type, durationTicks / 20f)</c> — seconds

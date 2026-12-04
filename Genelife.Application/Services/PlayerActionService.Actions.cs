@@ -1363,10 +1363,13 @@ public sealed partial class PlayerActionService
     {
         if (!PlayerActionPayloads.TryParse<PlayerActionPayloads.EnterBuilding>(payload, out var request, out var error))
             return RefuseMalformed(error);
+        // Trap 4 (docs/action-catalogue-values.md §4): target_required reads as not_yours and
+        // target_not_found as expired — neither is true of "choose a building" or "that building is gone".
+        // Both are invalid_state -> not_ready, so the line is true and carries no affordance.
         if (request!.BuildingNetworkId == 0)
-            return ActionEvaluation.Refuse(PlayerRefusal.TargetRequired, "Choose a building to enter.");
+            return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "Choose a building to enter.");
         if (!TryEntity(request.BuildingNetworkId, out var building) || !world.Has<Placement>(building))
-            return ActionEvaluation.Refuse(PlayerRefusal.TargetNotFound, "That building no longer exists.");
+            return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "That building no longer exists.");
         if (!CanUseBuilding(genos, building))
             return ActionEvaluation.Refuse(PlayerRefusal.NotAvailable, "You cannot use this building.");
         if (!Near(genos, building))
