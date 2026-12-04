@@ -96,6 +96,70 @@ public sealed class ActionCatalogueTests
     }
 
     [Fact]
+    public void The_catalogue_publishes_the_food_body_when_the_pantry_has_food()
+    {
+        // GLF-74, the eat half: the dial has no shape for ConsumeItem, so the server publishes the body
+        // it just evaluated — and the published body is one the server accepts verbatim.
+        using var scenario = new Scenario();
+        scenario.FillPantry(5);
+
+        var catalogue = scenario.Actions.BuildCatalogue(
+            "p1", new ActionCatalogueRequest(scenario.Get(scenario.Genos), Tick), Tick);
+        var eat = Assert.Single(catalogue.Entries.Where(entry => entry.Kind == PlayerActionKind.ConsumeItem));
+
+        Assert.True(eat.Available, eat.RefusalCode);
+        Assert.NotNull(eat.TargetPayload);
+        Assert.Equal("bread", eat.TargetPayload!.Value.GetProperty("catalogItemId").GetString());
+        Assert.Equal(1, eat.TargetPayload!.Value.GetProperty("quantity").GetInt32());
+
+        var accepted = scenario.Actions.Evaluate(
+            scenario.Genos, PlayerActionKind.ConsumeItem, eat.TargetPayload!.Value, Tick);
+        Assert.True(accepted.Allowed, accepted.RefusalCode);
+    }
+
+    [Fact]
+    public void An_unavailable_body_is_absent_not_a_body_of_zeroes()
+    {
+        // An empty pantry: no food body is published, and the dial is told why (never store 0 / qty 0).
+        using var scenario = new Scenario();
+
+        var catalogue = scenario.Actions.BuildCatalogue(
+            "p1", new ActionCatalogueRequest(scenario.Get(scenario.Genos), Tick), Tick);
+        var eat = Assert.Single(catalogue.Entries.Where(entry => entry.Kind == PlayerActionKind.ConsumeItem));
+
+        Assert.False(eat.Available);
+        Assert.NotNull(eat.RefusalCode);
+        Assert.Null(eat.TargetPayload);
+    }
+
+    [Fact]
+    public void The_catalogue_publishes_the_purchase_body_it_would_accept()
+    {
+        // GLF-74, the buy half: the store, the item and the quantity are the server's, not the dial's.
+        using var scenario = new Scenario();
+
+        var catalogue = scenario.Actions.BuildCatalogue(
+            "p1", new ActionCatalogueRequest(scenario.Get(scenario.Genos), Tick), Tick);
+        var buy = Assert.Single(catalogue.Entries.Where(entry => entry.Kind == PlayerActionKind.BuyItem));
+
+        if (!buy.Available)
+        {
+            // Away from a counter the verb is refused, and then there is no body to publish.
+            Assert.Null(buy.TargetPayload);
+            return;
+        }
+
+        Assert.NotNull(buy.TargetPayload);
+        Assert.NotEqual(0UL, buy.TargetPayload!.Value.GetProperty("storeNetworkId").GetUInt64());
+        Assert.False(string.IsNullOrWhiteSpace(buy.TargetPayload!.Value.GetProperty("catalogItemId").GetString()));
+        Assert.True(buy.TargetPayload!.Value.GetProperty("quantity").GetInt32() > 0);
+
+        var accepted = scenario.Actions.Evaluate(
+            scenario.Genos, PlayerActionKind.BuyItem, buy.TargetPayload!.Value, Tick);
+        Assert.True(accepted.Allowed, accepted.RefusalCode);
+    }
+
+    [Fact]
     public void An_unavailable_verb_carries_a_code_the_dial_can_render()
     {
         foreach (var fixture in Matrix)

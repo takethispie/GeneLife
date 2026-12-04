@@ -11,8 +11,12 @@ namespace Genelife.Api.Commands;
 /// </summary>
 public static class ActionCatalogueVocabulary
 {
-    /// <summary>The wire shape of the catalogue envelope. Bump only with a client change.</summary>
-    public const int ShapeVersion = 1;
+    /// <summary>
+    /// The wire shape of the catalogue envelope. Bump only with a client change.
+    /// <b>2</b>: <see cref="ActionCatalogueEntry.TargetPayload"/> (GLF-74) — a dial that reads the
+    /// envelope version must be updated in the same landing as the server.
+    /// </summary>
+    public const int ShapeVersion = 2;
 
     /// <summary>Mirror of the closed refusal set's derived version.</summary>
     public static string RefusalEnumVersion => PlayerRefusalVocabulary.RefusalEnumVersion;
@@ -23,6 +27,17 @@ public static class ActionCatalogueVocabulary
 /// half is <see cref="RefusalCode"/>: the dial and the dollhouse render from the code and must never
 /// answer an unavailable verb with a bare boolean (GDD chapter 07 §7.6, AC-4a).
 /// </summary>
+/// <param name="TargetHint">A stable, human-auditable token (<c>store:12</c>, <c>building:4</c>) —
+/// never a request body.</param>
+/// <param name="TargetPayload">
+/// The exact request body this entry was evaluated with, published so the dial can submit it verbatim
+/// without inventing an argument (GLF-74: <c>BuyItem</c> needs a store, an item and a quantity;
+/// <c>ConsumeItem</c> needs the food). <b>Null is the answer when the verb is not available</b> — the
+/// catalogue never hands the dial a body the server would refuse, and never a body of zeroes: a <c>0</c>
+/// store id is a real store, a <c>0</c> quantity is a real refusal (the same rule GLF-72's money gets).
+/// A client that supplies its own target in the request still gets that target evaluated, and the body
+/// published back is the one it sent — the server never silently swaps the dial's argument.
+/// </param>
 public sealed record ActionCatalogueEntry(
     PlayerActionKind Kind,
     bool Available,
@@ -30,7 +45,8 @@ public sealed record ActionCatalogueEntry(
     long CostCents,
     long DurationTicks,
     string? TargetHint,
-    long AsOfTick);
+    long AsOfTick,
+    JsonElement? TargetPayload = null);
 
 /// <summary>
 /// The catalogue read model for one player in one context. Entries are produced by the SAME
