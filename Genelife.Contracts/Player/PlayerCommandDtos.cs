@@ -42,7 +42,17 @@ public enum PlayerActionKind : byte
 
     /// <summary>Talk to another resident. Committed as an action span only — there is no relationship
     /// model, social need or dialogue behind it (GLF-24, human ruling).</summary>
-    TalkToGenos = 21
+    TalkToGenos = 21,
+
+    /// <summary>Sleep at home, until 06:30. The end is server arithmetic over the tick clock, never a
+    /// client estimate (GLF-18).</summary>
+    Sleep = 22,
+
+    /// <summary>Shower at home: 100 ticks, 15 in-game minutes (GLF-18).</summary>
+    Shower = 23,
+
+    /// <summary>Use the toilet at home: 33 ticks, 5 in-game minutes (GLF-18).</summary>
+    UseToilet = 24
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -112,6 +122,15 @@ public static class PlayerActionPayloads
 
     /// <summary>The resident to talk to, by genos network id.</summary>
     public sealed record TalkToGenos(ulong TargetGenosNetworkId);
+
+    /// <summary>No fields: sleep at the genos' own home.</summary>
+    public sealed record Sleep;
+
+    /// <summary>No fields: shower at the genos' own home.</summary>
+    public sealed record Shower;
+
+    /// <summary>No fields: use the toilet at the genos' own home.</summary>
+    public sealed record UseToilet;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
