@@ -1,6 +1,6 @@
 # GeneLife — Game Design Document (GDD)
 
-> **Status:** Draft v0.12 — living document, open for revision.
+> **Status:** Draft v0.13 — living document, open for revision.
 > **Owner / compiler:** @roberto (Solution Researcher). Technical chapter co-owned with @tech-leader; UI/UX chapter co-owned with @adriano.
 > **Branch:** `feature/gdd` (targets `develop`).
 > **Location:** `/GDD` at the repository root.
@@ -83,6 +83,7 @@ server-authoritative town can host for many players at once.
 | 0.10 | 2026-11-28 | adriano | Chapter 07 v0.4: **§7.2.3 refusal is a reason, not a boolean** — the closed reason set, four rules (code selects presentation, unknown code = version skew, canonical strings frozen, mapping is consumer-side and per-surface) — with `GDD/mockups/assets/refusal-reasons.json` as the one source and `RefusalMappingTests` deriving the action path's code set rather than counting it. Budgeted for the Phase D catalogue card's acceptance criteria. |
 | 0.11 | 2026-11-30 | roberto | **World-extent correction (32000 → 16000).** The PO halved the product world extent (sim #188; client #53), so the GDD no longer restates a literal extent: §10.3's standing ruling is **amended** to defer to **`MapOptions.Default`** (its principle — the client's city map *is* the sim world, and a large extent is intended — is unchanged), and the cross-references that repeated the number as current are updated in ch.03 §3.3, ch.08 (§8.2 scope 3, §8.3, §8.4, §8.5(3), §8.7) and ch.09 (Phase A/B, §9.1). Measurements taken at 32000 and the migration's own name are kept as history. |
 | 0.12 | 2026-12-04 | jim (Game Designer; recording the orchestrator's ruling) | Chapter 07 v0.5: **§7.2.2(b) amended** — the soma ring's fourth quarter is **bladder**, not *resolve*. `resolve` is not a simulated need: the server publishes exactly `Hunger`, `Energy`, `Hygiene` and `Bladder` (`Genelife.Contracts/Dtos/GenosStatus.cs:9-12`; component `Genelife.Domain/Components/Gen/Needs.cs:8-11`), so a ring keyed to it could not be asserted against a value that does not exist. The ruling, and the client acceptance line it unblocks, are recorded in `GeneLife.Desktop` `docs/track04-design-acceptance.md` §2b and §7. No other chapter changed. |
+| 0.13 | 2026-12-04 | jim (Game Designer) | **Mockup copy sweep (GLF-11, PR #266).** The four pages that still sold a *resolve* stat now name the fourth published need — `Resolve` → **Bladder** on the genos sheet (55 · falling), and `05-market-budget`, `07-interior-cutaway`, `08-life-legacy` drop the stat for mood or money phrasing — so the mockups agree with chapter 07 v0.5’s bladder quarter; copy only, no pixel, colour, layout or contrast change, and no chapter moved. |
 
 ---
 
