@@ -50,6 +50,9 @@ public static class PlayerInteriorEndpoints
                 statusCode: StatusCodes.Status403Forbidden);
         }
 
+        if (string.Equals(refusalCode, PlayerRefusalCodes.GenosNotFound, StringComparison.Ordinal))
+            return Results.NotFound(new { message = "Your genos is not available yet" });
+
         return Results.NotFound(new { message = "Building not found" });
     }
 }
@@ -58,4 +61,5 @@ public static class PlayerInteriorEndpoints
 internal static class PlayerRefusalCodes
 {
     public const string NotOwner = "not_owner";
+    public const string GenosNotFound = "genos_not_found";
 }

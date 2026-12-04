@@ -5565,32 +5565,38 @@ private readonly NetworkIdRegistry networkIds = new();
             var isVenue = networkIds.TryGetEntity(new NetworkId(buildingNetworkId), out var entity) &&
                           world.IsAlive(entity) && world.Has<SocialVenue>(entity);
 
-            if (world.Has<Property>(entity))
-            {
-                // A dwelling: the caller must rent a unit of THIS property. `not_owner` is the verdict for
-                // anything else — not 404, which would let a caller probe which properties are inhabited.
-                if (ownGenosNetworkId != 0 &&
-                    networkIds.TryGetEntity(new NetworkId(ownGenosNetworkId), out var ownGenos) &&
-                    world.IsAlive(ownGenos) && world.Has<HouseholdMember>(ownGenos))
-                {
-                    var householdEntity = world.Get<HouseholdMember>(ownGenos).Household;
-                    var unit = economy.Housing.UnitOf(householdEntity);
-                    if (unit != Entity.Null && world.IsAlive(unit) && world.Has<HousingUnit>(unit) &&
-                        world.Get<HousingUnit>(unit).Property == entity)
-                    {
-                        var housingUnit = world.Get<HousingUnit>(unit);
-                        unitId = GetNetworkId(world, unit);
-                        unitTier = housingUnit.Tier;
-                        unitCapacity = housingUnit.Capacity;
-                        occupants = HouseholdOccupants(householdEntity);
-                    }
-                }
+            var isDwelling = world.Has<Property>(entity);
+            var callerRentsThisProperty = false;
 
-                if (unitId is null)
+            if (isDwelling && ownGenosNetworkId != 0 &&
+                networkIds.TryGetEntity(new NetworkId(ownGenosNetworkId), out var ownGenos) &&
+                world.IsAlive(ownGenos) && world.Has<HouseholdMember>(ownGenos))
+            {
+                var householdEntity = world.Get<HouseholdMember>(ownGenos).Household;
+                var unit = economy.Housing.UnitOf(householdEntity);
+                if (unit != Entity.Null && world.IsAlive(unit) && world.Has<HousingUnit>(unit) &&
+                    world.Get<HousingUnit>(unit).Property == entity)
                 {
+                    var housingUnit = world.Get<HousingUnit>(unit);
+                    unitId = GetNetworkId(world, unit);
+                    unitTier = housingUnit.Tier;
+                    unitCapacity = housingUnit.Capacity;
+                    occupants = HouseholdOccupants(householdEntity);
+                    callerRentsThisProperty = true;
+                }
+            }
+
+            // The decision is InteriorPlanAccessPolicy's, not this method's: a dwelling is served only to
+            // the household that rents it (not_owner otherwise — not 404, not hall-only, not redacted), and
+            // a non-dwelling is public. One rule, pure, unit-tested where CI's gate can run it.
+            switch (InteriorPlanAccessPolicy.Decide(ownGenosNetworkId, isDwelling, callerRentsThisProperty))
+            {
+                case InteriorPlanAccess.NotOwner:
                     refusalCode = PlayerRefusal.NotOwner.WireCode();
                     return null;
-                }
+                case InteriorPlanAccess.NoGenos:
+                    refusalCode = PlayerRefusal.GenosNotFound.WireCode();
+                    return null;
             }
 
             return InteriorPlanBuilder.Build(new InteriorPlanSource(
