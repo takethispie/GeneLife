@@ -132,3 +132,22 @@ public sealed record PlayerAdminActionApplied(
     string Reason,
     long Tick,
     string? Policy = null);
+
+/// <summary>
+/// A newly enrolled player's first life was given its starting state (GLF-61): the settle-in grant
+/// (ledgered as <c>LedgerKind.Grant</c>, reference <c>player.onboarding.grant</c>), the household and
+/// unit it was placed in, and the seat it was hired into. Zero on a half means the world had nothing
+/// to give on that side (no vacant unit / no open seat) — the event states that rather than guessing.
+/// Emitted at most once per life; a reconnect, an heir and a restore emit nothing.
+/// </summary>
+public sealed record PlayerOnboarded(
+    string PlayerId,
+    ulong GenosNetworkId,
+    long WalletCents,
+    ulong HouseholdNetworkId,
+    ulong UnitNetworkId,
+    int FoodUnits,
+    ulong OfficeNetworkId,
+    ulong CompanyNetworkId,
+    long SalaryCents,
+    long Tick);
