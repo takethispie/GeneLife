@@ -119,10 +119,12 @@ public sealed partial class PlayerActionService
         var entries = new List<ActionCatalogueEntry>();
         foreach (var kind in Enum.GetValues<PlayerActionKind>().OrderBy(value => (byte)value))
         {
-            var evaluation = owned
-                ? Evaluate(genos, kind, targets.TryGetValue(kind, out var payload) ? payload : ActionCataloguePayloads.Empty(kind), asOf)
-                : ownerRefusal;
+            var payload = targets.TryGetValue(kind, out var target) ? target : ActionCataloguePayloads.Empty(kind);
+            var evaluation = owned ? Evaluate(genos, kind, payload, asOf) : ownerRefusal;
 
+            // GLF-74: the dial cannot derive a body for BuyItem/ConsumeItem on its own, and guessing one
+            // is the same lie as an inert tag — so the server publishes the body it just evaluated. Only
+            // when the verb is available: the catalogue never hands the dial an argument it would refuse.
             entries.Add(new ActionCatalogueEntry(
                 kind,
                 evaluation.Allowed,
@@ -130,7 +132,8 @@ public sealed partial class PlayerActionService
                 evaluation.CostCents,
                 evaluation.DurationTicks,
                 evaluation.TargetHint,
-                asOf));
+                asOf,
+                evaluation.Allowed ? payload : null));
         }
 
         return new ActionCatalogue(
@@ -1656,9 +1659,26 @@ public sealed partial class PlayerActionService
             if (office != Entity.Null)
                 Add(PlayerActionKind.ApplyForJob, new PlayerActionPayloads.ApplyForJob(0, NetworkIdOf(office)));
 
+            // GLF-74: a body with store id 0 would read as "any store" — a real argument the dial did not
+            // choose. Only an office we can actually name is published; otherwise the row stays unavailable.
             var store = NearestOffice(genos);
-            if (store != Entity.Null)
+            if (store != Entity.Null && NetworkIdOf(store) != 0)
                 Add(PlayerActionKind.BuyItem, new PlayerActionPayloads.BuyItem(NetworkIdOf(store), PlayerCatalog.FoodId, 1));
+        }
+
+        // GLF-74, the eat half: the pantry names the food, so a dial can press "eat" without inventing
+        // an item. The first shelf item the pantry can serve wins (catalogue order = deterministic).
+        var pantryOwner = PantryOwner(genos);
+        if (world.Has<HouseholdPantry>(pantryOwner))
+        {
+            var pantry = world.Get<HouseholdPantry>(pantryOwner);
+            foreach (var grocery in GroceryCatalog.Items)
+            {
+                if (grocery.Category == GroceryCategory.Household || grocery.PantryUnits <= 0) continue;
+                if (pantry.FoodUnits < grocery.PantryUnits) continue;
+                Add(PlayerActionKind.ConsumeItem, new PlayerActionPayloads.ConsumeItem(grocery.Id, 1));
+                break;
+            }
         }
 
         return targets;

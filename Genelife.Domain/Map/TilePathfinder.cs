@@ -32,6 +32,16 @@ public static class TilePathfinder
     /// tick, while the caller's budget read 8192 and no per-system timer showed
     /// it (the tick-path systems run unbudgeted on non-sampled ticks).
     /// </para>
+    /// <para>
+    /// <b>Measured cost, so nobody reaches for the cap blind (2026-12-05, all-land 16,000², this call):</b>
+    /// ~<b>3.3 µs per expansion</b>; a 400-tile route 0.9 ms / 401 expansions, a 4,000-tile route 13.4 ms /
+    /// 4,001. A <b>failed</b> request costs the cap — <b>≈12 ms</b> / 4,097 expansions at 4,096 (≈22 ms at
+    /// 8,192) — and one impossible request at 4,096 therefore eats <b>~25 %</b> of a tick's pathfinding
+    /// budget (<see cref="MovementOptions.MaxPathIterationsPerTick"/> = 16,384 against a 50 ms tick). The cap
+    /// is a <b>guard</b>, not a design number: the design number is the walk budget a session can afford
+    /// (<c>PlayerOnboarding.WalkBudgetTiles</c>). Raising this constant buys routes the player will not walk
+    /// and doubles the tick's worst case — change the geometry instead.
+    /// </para>
     /// </summary>
     public static List<TileCoord>? FindPath(
         WorldMap map,
