@@ -41,7 +41,7 @@ public sealed class LandUseField
     /// <summary>The world seed the palette's positional variation is keyed by.</summary>
     public ulong Seed { get; }
 
-    /// <summary>The tile's land-use class — the block-quantised pass-7 zone.</summary>
+    /// <summary>The tile's land-use class — the pass-7 zone, sampled through the tile-scale edge warp.</summary>
     public Zone ZoneAt(int x, int y) => landUse.ClassifyAt(x, y);
 
     /// <summary>

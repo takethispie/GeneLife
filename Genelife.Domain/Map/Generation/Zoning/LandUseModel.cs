@@ -21,11 +21,14 @@ namespace Genelife.Map.Generation.Zoning;
 ///
 /// <para>
 /// The solution is at block resolution (§8.1): the fields are continuous, but the map that ships
-/// is quantised to the zoning lattice — 32 tiles, two blocks per 64-tile chunk, so the shipped map
+/// is computed on the zoning lattice — 32 tiles, two blocks per 64-tile chunk, so the shipped map
 /// can vary <i>inside</i> the chunk the client streams it in — then relaxed (§8.4). The chunk tier
-/// samples this model per tile, so the shipped map cannot depend on chunk size or chunk order. The
-/// 69 % of the map the argmax leaves as <see cref="Zone.Nature"/> takes its colour from the terrain's
-/// per-tile natural cover (<c>TerrainModel.NaturalCoverAt</c>), not from the coarse region biome.
+/// samples this model per tile, so the shipped map cannot depend on chunk size or chunk order.
+/// A tile's class is that lattice's class looked up at a <see cref="ZoneWarp"/>ed coordinate, so a
+/// district edge meanders by a few tiles instead of stepping along the block grid; the lattice
+/// itself stays the authority the manifest and the spec hash describe. The 69 % of the map the argmax
+/// leaves as <see cref="Zone.Nature"/> takes its colour from the terrain's per-tile natural cover
+/// (<c>TerrainModel.NaturalCoverAt</c>), not from the coarse region biome.
 /// </para>
 /// </summary>
 public sealed class LandUseModel
@@ -48,6 +51,10 @@ public sealed class LandUseModel
         BlocksY = blocksY;
         MinBlockX = minBlockX;
         MinBlockY = minBlockY;
+
+        // The tile-scale edge warp is derived from the seed and the world bounds alone, so it is as
+        // deterministic as the block map it deforms and adds no state a caller can observe.
+        Warp = new ZoneWarp(seed, Terrain.Grid.World, options);
     }
 
     public SettlementSitingModel Siting { get; }
@@ -83,8 +90,38 @@ public sealed class LandUseModel
 
     public int BlockYOf(int index) => MinBlockY + index / BlocksX;
 
-    /// <summary>The shipped class at a tile — the block's class (§8.1).</summary>
-    public Zone ClassifyAt(int tileX, int tileY) => Blocks[BlockIndexOf(tileX, tileY)];
+    /// <summary>
+    /// The shipped class at a tile: the <b>block's</b> class, looked up at a domain-warped coordinate
+    /// (<see cref="ZoneWarp"/>).
+    ///
+    /// <para>
+    /// The block lattice is still the authority — it is what the argmax and the §8.4 relaxation compute,
+    /// what the manifest and the spec hash describe, and what <see cref="Blocks"/> carries. What changes
+    /// here is only the <i>sampling</i>: a smooth, deterministic, seed-derived displacement of up to a
+    /// few tiles is applied to the query, so a district boundary follows the warp's level sets and
+    /// meanders instead of stepping along the 32-tile block grid. Every consumer (the raster's
+    /// <c>LandUse</c> byte, the road probes, the lot projection) reads this one method, so no data model
+    /// and no wire format moves.
+    /// </para>
+    /// </summary>
+    public Zone ClassifyAt(int tileX, int tileY)
+    {
+        var (dx, dy) = Warp.OffsetAt(tileX, tileY);
+        var world = Terrain.Grid.World;
+        var wx = Math.Clamp(tileX + dx, world.MinX, world.MaxX);
+        var wy = Math.Clamp(tileY + dy, world.MinY, world.MaxY);
+        return Blocks[BlockIndexOf(wx, wy)];
+    }
+
+    /// <summary>
+    /// The block's own class at a tile, with no warp — the lattice before the tile-scale edge warp.
+    /// This is the previous shipped rule, kept so validation, diagnostics and tests can tell the
+    /// authority (<see cref="Blocks"/>) apart from the deformed sampling of it.
+    /// </summary>
+    public Zone ClassifyBlockAt(int tileX, int tileY) => Blocks[BlockIndexOf(tileX, tileY)];
+
+    /// <summary>The seed-derived displacement field the tile classifier samples through.</summary>
+    public ZoneWarp Warp { get; }
 
     /// <summary>
     /// The raw argmax at a tile, <b>before</b> block quantisation and relaxation. This is the
@@ -403,6 +440,142 @@ public sealed class LandUseModel
         / (double)FixedNoise.One;
 
     private static int Clamp(int value) => Math.Clamp(value, 0, 1000);
+
+    /// <summary>
+    /// The tile-scale edge warp: a smooth, seed-derived displacement field that a tile's class is looked
+    /// up through. It is the whole of the "organic boundary" change — the block map underneath is
+    /// untouched, so the manifest, the spec hash and every structural metric of the lattice are
+    /// unchanged, and only the sampled tile class deforms.
+    ///
+    /// <para>
+    /// It is pure in <c>(seed, world bounds, options)</c>: the field is <see cref="FixedNoise"/>'s
+    /// integer fBm on fixed channels, evaluated once at the nodes of a coarse lattice and bilinearly
+    /// interpolated per tile. Two octave pairs are summed — a coarse one (default 7 tiles over a
+    /// 128-tile wavelength) that bends a whole district's edge, and a fine one (2 tiles over 32) that
+    /// breaks a straight run — so the maximum displacement is about 9 tiles on a 32-tile block.
+    /// </para>
+    ///
+    /// <para>
+    /// The amplitude is deliberately small enough that the map is a <b>near-identity</b> warp: its
+    /// gradient stays well below 1 everywhere (≈0.35 at the defaults), so it does not fold, and no
+    /// zone can be torn into a disconnected island that the block map did not already have. Roads and
+    /// lots therefore still resolve: a block's core still samples its own class, and its edge moves by
+    /// a few tiles.
+    /// </para>
+    /// </summary>
+    public sealed class ZoneWarp
+    {
+        /// <summary>Sub-tile resolution of the bilinear interpolation, as a power of two.</summary>
+        private const int FractionBits = 8;
+
+        private const int SubSteps = 1 << FractionBits;
+
+        private const uint CoarseXChannel = 0x8100;
+        private const uint CoarseYChannel = 0x8101;
+        private const uint FineXChannel = 0x8200;
+        private const uint FineYChannel = 0x8201;
+
+        private readonly int minX;
+        private readonly int minY;
+        private readonly int maxX;
+        private readonly int maxY;
+        private readonly int nodeTiles;
+        private readonly int nodesX;
+        private readonly int nodesY;
+        private readonly short[] offsetX;
+        private readonly short[] offsetY;
+
+        public ZoneWarp(ulong seed, MapBounds world, ZoneOptions options)
+        {
+            ArgumentNullException.ThrowIfNull(options);
+
+            minX = world.MinX;
+            minY = world.MinY;
+            maxX = world.MaxX;
+            maxY = world.MaxY;
+
+            nodeTiles = Math.Max(1, options.ZoneWarpNodeTiles);
+
+            // One extra node on each side: the last bilinear cell must still exist at MaxX/MaxY.
+            nodesX = (maxX - minX) / nodeTiles + 2;
+            nodesY = (maxY - minY) / nodeTiles + 2;
+
+            offsetX = new short[nodesX * nodesY];
+            offsetY = new short[nodesX * nodesY];
+
+            for (var gy = 0; gy < nodesY; gy++)
+            {
+                var y = minY + gy * nodeTiles;
+                for (var gx = 0; gx < nodesX; gx++)
+                {
+                    var x = minX + gx * nodeTiles;
+                    var index = gy * nodesX + gx;
+
+                    offsetX[index] = (short)(
+                        Offset(seed, CoarseXChannel, x, y, options.ZoneWarpWavelength, options.ZoneWarpAmplitudeTiles, options.ZoneWarpGainPerMille)
+                        + Offset(seed, FineXChannel, x, y, options.ZoneWarpFineWavelength, options.ZoneWarpFineAmplitudeTiles, options.ZoneWarpGainPerMille));
+
+                    offsetY[index] = (short)(
+                        Offset(seed, CoarseYChannel, x, y, options.ZoneWarpWavelength, options.ZoneWarpAmplitudeTiles, options.ZoneWarpGainPerMille)
+                        + Offset(seed, FineYChannel, x, y, options.ZoneWarpFineWavelength, options.ZoneWarpFineAmplitudeTiles, options.ZoneWarpGainPerMille));
+                }
+            }
+        }
+
+        /// <summary>The displacement, in whole tiles, that the classifier applies at a tile.</summary>
+        public (int X, int Y) OffsetAt(int tileX, int tileY)
+        {
+            var cx = Math.Clamp(tileX, minX, maxX);
+            var cy = Math.Clamp(tileY, minY, maxY);
+
+            var gx = Math.Min((cx - minX) / nodeTiles, nodesX - 2);
+            var gy = Math.Min((cy - minY) / nodeTiles, nodesY - 2);
+
+            var fx = ((cx - minX) - gx * nodeTiles) * SubSteps / nodeTiles;
+            var fy = ((cy - minY) - gy * nodeTiles) * SubSteps / nodeTiles;
+
+            var i00 = gy * nodesX + gx;
+            var i10 = i00 + 1;
+            var i01 = i00 + nodesX;
+            var i11 = i01 + 1;
+
+            return (
+                Bilerp(offsetX[i00], offsetX[i10], offsetX[i01], offsetX[i11], fx, fy),
+                Bilerp(offsetY[i00], offsetY[i10], offsetY[i01], offsetY[i11], fx, fy));
+        }
+
+        private static int Bilerp(int v00, int v10, int v01, int v11, int fx, int fy)
+        {
+            var sx = SubSteps - fx;
+            var sy = SubSteps - fy;
+            var top = v00 * sx + v10 * fx;
+            var bottom = v01 * sx + v11 * fx;
+            return (top * sy + bottom * fy) / (SubSteps * SubSteps);
+        }
+
+        /// <summary>
+        /// One octave-pair displacement in tiles: integer fBm in 16.16, stretched about its mean by
+        /// <paramref name="gainPerMille"/>, clipped to the amplitude and scaled to <c>±amplitudeTiles</c>.
+        /// Integer arithmetic throughout, so the field is bit-identical on every runtime and CPU.
+        /// </summary>
+        private static int Offset(ulong seed, uint channel, int x, int y, int wavelength, int amplitudeTiles, int gainPerMille)
+        {
+            if (wavelength <= 0 || amplitudeTiles <= 0)
+                return 0;
+
+            var v = FixedNoise.Fbm(
+                seed,
+                channel,
+                FixedNoise.ToNormalized(x, wavelength),
+                FixedNoise.ToNormalized(y, wavelength),
+                2);
+
+            var half = FixedNoise.One / 2L;
+            var stretched = Math.Clamp((v - half) * gainPerMille / 1000L, -half, half);
+
+            return (int)(stretched * (2L * amplitudeTiles) / FixedNoise.One);
+        }
+    }
 
     private static int FloorDiv(int value, int divisor)
     {
