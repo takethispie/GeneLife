@@ -22,15 +22,23 @@ public static class OfficeSeatAccounting
         return count;
     }
 
+    /// <summary>
+    /// Open seats reserved for one office: one pass over the seat entities, not a
+    /// full-world seat query per posting of that office. The per-posting form was
+    /// O(postings x seats) and is called from the tick (a hire refreshes the office's
+    /// used seats), so a company with thousands of postings froze the clock.
+    /// </summary>
     public static int OpenSeatsForOffice(World world, Entity office)
     {
         var open = 0;
-        var postingQuery = new QueryDescription().WithAll<JobPosting>();
-        world.Query(in postingQuery, (Entity postingEntity, ref JobPosting posting) =>
+        var seatQuery = new QueryDescription().WithAll<OpenPosition>();
+        world.Query(in seatQuery, (ref OpenPosition seat) =>
         {
+            if (!world.TryGet<JobPosting>(seat.Posting, out var posting))
+                return;
             if (posting.Office != office || posting.IsClosed)
                 return;
-            open += OpenSeatsForPosting(world, postingEntity);
+            open++;
         });
         return open;
     }

@@ -755,6 +755,17 @@ private readonly NetworkIdRegistry networkIds = new();
 
     public void Tick(float deltaTime)
     {
+        // A world that is not running yet (boot restore in flight) has nothing to tick.
+        // Queueing for the write lock there made the loop wait out the whole restore and
+        // then report it as a ~40 s "tick overrun" plus hundreds of dropped catch-up ticks
+        // for a world that did not exist yet. Clear the last measurement too: the loop
+        // re-reads it every tick, and a stale value is logged as an overrun for ever.
+        if (!Volatile.Read(ref isRunning))
+        {
+            LastTickMilliseconds = 0;
+            return;
+        }
+
         var events = tickEvents;
         events.Clear();
 
@@ -8625,6 +8636,17 @@ private readonly NetworkIdRegistry networkIds = new();
                 });
             });
 
+            // One pass over the seats, not one full-world query per posting: the capture
+            // holds the tick's exclusive world lock, and asking OfficeSeatAccounting per
+            // posting made this section O(postings x open seats) — seconds of frozen clock
+            // on a world with thousands of postings.
+            var openSeatsByPosting = new Dictionary<Entity, int>();
+            world.Query(in new QueryDescription().WithAll<OpenPosition>(),
+                (Entity seatEntity, ref OpenPosition seat) =>
+                {
+                    openSeatsByPosting[seat.Posting] = openSeatsByPosting.GetValueOrDefault(seat.Posting) + 1;
+                });
+
             var postingQuery = new QueryDescription().WithAll<JobPosting, NetworkId>();
             world.Query(in postingQuery, (Entity entity, ref JobPosting posting, ref NetworkId nid) =>
             {
@@ -8636,7 +8658,7 @@ private readonly NetworkIdRegistry networkIds = new();
                     Position = posting.Position,
                     SalaryCents = posting.SalaryPerCycle.Cents,
                     Requirements = (int)posting.Requirements,
-                    OpenSeats = OfficeSeatAccounting.OpenSeatsForPosting(world, entity),
+                    OpenSeats = openSeatsByPosting.GetValueOrDefault(entity),
                     TotalSeats = posting.TotalSeats,
                     PostedAtTick = posting.PostedAtTick,
                     IsClosed = posting.IsClosed
