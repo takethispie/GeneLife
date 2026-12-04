@@ -224,6 +224,15 @@ public sealed class PlayerOnboarding
         {
             foreach (var candidate in PostingCandidates(liveTile))
             {
+                // A seat the player cannot walk to is not a grant, it is the refusal the dial renders
+                // afterwards ("There is no way to walk there", GLF-77). Only a candidate whose walk is a
+                // real route can be hired into; if none is, the life stays unemployed and the surface says
+                // why (SeatSearch) instead of publishing a job with no way to reach it. A world with no
+                // map has no walk to refuse (the action path's CanWalkTo allows it too), so fixtures and
+                // mapless worlds keep the old answer.
+                if (map is not null && candidate.WalkTiles < 0)
+                    continue;
+
                 // A seat that already exists (a world where someone has left re-posts one) is taken as
                 // it is; otherwise the office must still have capacity for one more. A freshly generated
                 // world has NO open seat by construction: the generator sizes seats at workers x
@@ -267,7 +276,7 @@ public sealed class PlayerOnboarding
         var shop = Entity.Null;
         var shopWalkTiles = -1;
         var shops = ShopCandidates(liveTile);
-        if (shops.Count > 0)
+        if (shops.Count > 0 && (map is null || shops[0].WalkTiles >= 0))
         {
             shop = shops[0].Store;
             shopWalkTiles = shops[0].WalkTiles;
@@ -360,7 +369,7 @@ public sealed class PlayerOnboarding
         {
             var byBudget = b.Reachable.CompareTo(a.Reachable);
             if (byBudget != 0) return byBudget;
-            var byWalk = a.WalkTiles.CompareTo(b.WalkTiles);
+            var byWalk = WalkOrder(a.WalkTiles).CompareTo(WalkOrder(b.WalkTiles));
             if (byWalk != 0) return byWalk;
             var bySeat = b.HasOpenSeat.CompareTo(a.HasOpenSeat);   // an existing seat before a reservation
             if (bySeat != 0) return bySeat;
@@ -394,9 +403,13 @@ public sealed class PlayerOnboarding
     /// <para><b>What is preferred, in order:</b> (1) the first unit, in <see cref="VacantTiers"/>'s own
     /// order, whose door has BOTH a seat and a shop within <see cref="WalkBudgetTiles"/> — rows 2 and 3 of
     /// the slice both begin by walking out of the home; (2) failing that, the first unit with a seat that
-    /// close; (3) failing that, the policy's first unit (cheapest, shelter last). The home is never
-    /// withheld: a home you cannot walk to work from beats a street corner, and the resulting numbers are
-    /// published either way.</para>
+    /// close; (3) failing that, the first unit with a seat the player can walk to <b>at any legal
+    /// distance</b> — GLF-77: on the production world (16,000², 2,500 genoses) the courtesy tiers found no
+    /// home with a seat inside 512, and the old fallback then handed the life a home 4,293 Manhattan from
+    /// the only seats in town, where the granted job was refused at the door. A long walk is playable; a
+    /// walk the pathfinder cannot make is not; (4) failing all of those, the policy's first unit (cheapest,
+    /// shelter last). The home is never withheld: a home whose work is a long walk beats a street corner,
+    /// and the resulting numbers are published either way.</para>
     ///
     /// <para><b>Why the walk from the mint tile is no longer the meter.</b> GLF-61/308 ranked homes by the
     /// route from the tile the life was minted on — but a granted home now MOVES the life to its door, so
@@ -415,6 +428,8 @@ public sealed class PlayerOnboarding
 
         var seated = default(UnitCandidate);
         var seatedFound = false;
+        var walkable = default(UnitCandidate);
+        var walkableFound = false;
         var housed = default(UnitCandidate);
         var housedFound = false;
         foreach (var candidate in candidates)
@@ -432,8 +447,17 @@ public sealed class PlayerOnboarding
                 housedFound = true;
             }
 
-            var seat = PostingCandidates(entry).Any(candidate => candidate.Reachable);
-            if (!seat)
+            // A seat inside the day's budget is what the slice wants; a seat the player can walk to at
+            // all is the floor below that (GLF-77: a seat with no route is not a seat — it is a refusal
+            // the dial prints later). Both are remembered, budget first.
+            var postingCandidates = PostingCandidates(entry);
+            if (!walkableFound && postingCandidates.Any(candidate => candidate.WalkTiles >= 0))
+            {
+                walkable = candidate;
+                walkableFound = true;
+            }
+
+            if (!postingCandidates.Any(candidate => candidate.Reachable))
                 continue;
 
             if (!seatedFound)
@@ -448,6 +472,8 @@ public sealed class PlayerOnboarding
 
         if (seatedFound)
             return seated;
+        if (walkableFound)
+            return walkable;
         if (housedFound)
             return housed;
         return candidates[0];
@@ -510,7 +536,7 @@ public sealed class PlayerOnboarding
             if (byBudget != 0) return byBudget;
             var byStock = b.Stocked.CompareTo(a.Stocked);
             if (byStock != 0) return byStock;
-            var byWalk = a.WalkTiles.CompareTo(b.WalkTiles);
+            var byWalk = WalkOrder(a.WalkTiles).CompareTo(WalkOrder(b.WalkTiles));
             if (byWalk != 0) return byWalk;
             return a.NetworkId.CompareTo(b.NetworkId);
         });
@@ -519,6 +545,19 @@ public sealed class PlayerOnboarding
     }
 
     private static bool Reachable(int? walkTiles) => walkTiles is > 0 and <= WalkBudgetTiles;
+
+    /// <summary>
+    /// The number a candidate is ordered by — and the reason a candidate with **no route** must not lead.
+    ///
+    /// <para><b>The sentinel trap (GLF-77).</b> An unroutable walk is stored as <c>-1</c>, so
+    /// <c>a.WalkTiles.CompareTo(b.WalkTiles)</c> — the obvious "shortest walk first" — puts the one
+    /// candidate the player can never reach at the HEAD of the list. On the production world (16,000²,
+    /// 2,500 genoses) that is exactly what happened: 130 postings, **0 routable** from the cheapest vacant
+    /// home, the seat was granted on the first <c>-1</c> (4,293 Manhattan away, over the 4,096 cap), and the
+    /// dial then refused the walk it had just published a target hint for. A missing route sorts after
+    /// every real distance here, never before it.</para>
+    /// </summary>
+    private static int WalkOrder(int walkTiles) => walkTiles < 0 ? int.MaxValue : walkTiles;
 
     /// <summary>
     /// The tile the life was minted on: the genos's own tile at enrolment (its settlement draw), or the
