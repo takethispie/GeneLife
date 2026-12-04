@@ -47,7 +47,17 @@ public static class TilePathfinder
         if (start == target)
             return new List<TileCoord>();
 
-        var open = new PriorityQueue<TileCoord, (int F, int G, int X, int Y)>();
+        // Priority: lowest F first (the A* order), then DEEPEST G first, then X and Y for determinism.
+        //
+        // The G term is the whole cost of the search on open ground. With G ascending (the old order)
+        // every node on the goal's F-plateau is settled before the goal is reached, so an N-tile route
+        // across open tiles expands the whole Manhattan rectangle between start and target — ~N^2/2
+        // nodes. At the documented cap of 4,096 that made a ~90-tile open route unroutable. On a
+        // 4-direction grid with a Manhattan heuristic every plateau node is on a shortest path, so
+        // preferring the deepest one walks straight at the goal and the expansions fall to ~N. F still
+        // decides first, so the path returned is still a shortest one: no node with a larger F is ever
+        // expanded before the goal.
+        var open = new PriorityQueue<TileCoord, (int F, int NegG, int X, int Y)>();
         var cameFrom = new Dictionary<TileCoord, TileCoord>();
         var gScore = new Dictionary<TileCoord, int> { [start] = 0 };
         open.Enqueue(start, (Heuristic(start, target), 0, start.X, start.Y));
@@ -77,7 +87,7 @@ public static class TilePathfinder
                 gScore[next] = tentative;
                 cameFrom[next] = current;
                 var f = tentative + Heuristic(next, target);
-                open.Enqueue(next, (f, tentative, next.X, next.Y));
+                open.Enqueue(next, (f, -tentative, next.X, next.Y));
             }
         }
 

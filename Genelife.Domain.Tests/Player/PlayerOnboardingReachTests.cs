@@ -63,11 +63,12 @@ public sealed class PlayerOnboardingReachTests
 
         Assert.NotNull(result);
         Assert.Equal(far, UnitPropertyOf(world, genos));               // the grant still happens
-        // -1: the production pathfinder cannot route this walk at all (its cap bounds expansions as
-        // well as length, and this open-ground diagonal is beyond it). The far home is still granted;
-        // the number is how the grant says "you cannot walk this", instead of hiding it.
-        Assert.Equal(-1, result!.UnitWalkTiles);
-        Assert.True(result.UnitWalkTiles < 0 || result.UnitWalkTiles > PlayerOnboarding.WalkBudgetTiles);
+        // The far home is granted and the walk is STATED: 1,000 routed tiles from (0,0) to (500,500),
+        // far above the 512-tile budget, so the slice's row 1 cannot do it in one span. (Before GLF-71
+        // the same walk was -1: the pathfinder could not route it at all. The number is what the
+        // placement clause asks for either way.)
+        Assert.Equal(1_000, result!.UnitWalkTiles);
+        Assert.True(result.UnitWalkTiles > PlayerOnboarding.WalkBudgetTiles);
     }
 
     [Fact]
