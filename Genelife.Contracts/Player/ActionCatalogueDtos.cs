@@ -95,6 +95,9 @@ public static class ActionCataloguePayloads
             PlayerActionKind.InviteCohabit => new PlayerActionPayloads.InviteCohabit(string.Empty),
             PlayerActionKind.EndPartnership => new PlayerActionPayloads.EndPartnership(string.Empty, true),
             PlayerActionKind.PerformVenueActivity => new PlayerActionPayloads.PerformVenueActivity(string.Empty),
+            PlayerActionKind.GoHome => new PlayerActionPayloads.GoHome(),
+            PlayerActionKind.GoToWork => new PlayerActionPayloads.GoToWork(),
+            PlayerActionKind.EnterBuilding => new PlayerActionPayloads.EnterBuilding(0),
             _ => null
         };
 
