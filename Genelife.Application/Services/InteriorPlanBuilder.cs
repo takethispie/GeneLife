@@ -167,6 +167,13 @@ public static class InteriorPlanBuilder
         _ => Array.Empty<string>()
     };
 
+    /// <summary>
+    /// The intersection of the venue's mask and the bound object's affordances (spec §2.1, #119): a shelter
+    /// whose mask has no <c>PlayGame</c> does not publish a <c>play-game</c> tag on its bench, because that
+    /// tag could never be satisfied — a tag the mask forbids is an invented verb one step out. A null list
+    /// means the caller supplied no mask (fixtures); production always passes
+    /// <see cref="Genelife.Components.Social.SocialVenue.Activities"/>.
+    /// </summary>
     private static IReadOnlyList<InteriorAffordanceDto> VenueAffordances(InteriorPlanSource source, string objectType)
     {
         if (!source.IsVenue)
@@ -174,11 +181,17 @@ public static class InteriorPlanBuilder
 
         var activities = new List<InteriorAffordanceDto>();
 
-        void Add(string affordanceId, string activity) =>
+        void Add(string affordanceId, string activity)
+        {
+            if (source.VenueActivities is { } mask &&
+                !mask.Contains(activity, StringComparer.Ordinal))
+                return;
+
             activities.Add(new InteriorAffordanceDto(
                 affordanceId,
                 PlayerActionKind.PerformVenueActivity.ToString(),
                 new { activity }));
+        }
 
         if (string.Equals(objectType, "table", StringComparison.Ordinal))
         {
@@ -241,4 +254,5 @@ public sealed record InteriorPlanSource(
     HousingTier? UnitTier = null,
     int? UnitCapacity = null,
     IReadOnlyList<InteriorOccupantDto>? Occupants = null,
-    bool IsVenue = false);
+    bool IsVenue = false,
+    IReadOnlyList<string>? VenueActivities = null);
