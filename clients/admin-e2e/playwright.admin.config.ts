@@ -18,7 +18,10 @@ export default defineConfig({
   workers: 1,
   reporter: [
     ["list"],
-    ["html", { open: "never", outputFolder: "playwright-report-admin" }]
+    ["html", { open: "never", outputFolder: "playwright-report-admin" }],
+    // Last on purpose: states on the summary line that a skipped live-wire
+    // test means this run proves the fixtures, not the API. Prints only.
+    ["./reporters/admin-summary.ts"]
   ],
   use: {
     baseURL,
