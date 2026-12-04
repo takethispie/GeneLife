@@ -154,7 +154,8 @@ public class InteriorPlanBuilderTests
         // God's ruling 2026-12-04: venue furniture binds to the host building's PUBLIC room among the nine
         // the programme already produces — Store -> shopfloor. No tenth room type, no "venue" room.
         var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
-            1, BuildingKind.Store, 20, 1, 1, IsVenue: true));
+            1, BuildingKind.Store, 20, 1, 1, IsVenue: true,
+            VenueActivities: new[] { "ShareMeal", "Talk", "Sit" }));
 
         var shopfloor = Assert.Single(plan.Rooms, room => room.RoomType == "shopfloor");
         var table = Assert.Single(shopfloor.Objects, obj => obj.ObjectType == "table");
@@ -170,7 +171,8 @@ public class InteriorPlanBuilderTests
     public void A_civic_venue_binds_its_bench_to_the_hall()
     {
         var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
-            1, BuildingKind.Civic, 40, 20, 1, IsVenue: true));
+            1, BuildingKind.Civic, 40, 20, 1, IsVenue: true,
+            VenueActivities: new[] { "Sit", "Talk", "ShareMeal", "Cheer" }));
 
         var hall = Assert.Single(plan.Rooms, room => room.RoomType == "hall");
         var bench = Assert.Single(hall.Objects, obj => obj.ObjectType == "bench");
@@ -199,6 +201,40 @@ public class InteriorPlanBuilderTests
 
         Assert.DoesNotContain(plan.Rooms.SelectMany(room => room.Objects),
             obj => obj.ObjectType == "table" && obj.Affordances.Count > 0);
+    }
+
+    [Fact]
+    public void A_shelter_with_no_play_game_publishes_no_play_game_tag()
+    {
+        // GLF-36: what a venue offers is the intersection of its mask and the bound object's affordances.
+        // A shelter's mask is sit/talk/share-meal/cheer — publishing play-game would be a tag the catalogue
+        // always refuses, an invented verb one step out.
+        var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
+            1, BuildingKind.Civic, 40, 20, 1, IsVenue: true,
+            VenueActivities: new[] { "Sit", "Talk", "ShareMeal", "Cheer" }));
+
+        var bench = Assert.Single(
+            Assert.Single(plan.Rooms, room => room.RoomType == "hall").Objects,
+            obj => obj.ObjectType == "bench");
+
+        Assert.DoesNotContain(bench.Affordances, affordance => affordance.AffordanceId == "play-game");
+        Assert.Contains(bench.Affordances, affordance => affordance.AffordanceId == "sit");
+        Assert.Contains(bench.Affordances, affordance => affordance.AffordanceId == "cheer");
+    }
+
+    [Fact]
+    public void A_cafe_with_share_meal_publishes_it()
+    {
+        var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
+            1, BuildingKind.Store, 20, 1, 1, IsVenue: true,
+            VenueActivities: new[] { "ShareMeal", "Talk" }));
+
+        var table = Assert.Single(
+            Assert.Single(plan.Rooms, room => room.RoomType == "shopfloor").Objects,
+            obj => obj.ObjectType == "table");
+
+        Assert.Contains(table.Affordances, affordance => affordance.AffordanceId == "share-meal");
+        Assert.Contains(table.Affordances, affordance => affordance.AffordanceId == "talk");
     }
 
     [Fact]

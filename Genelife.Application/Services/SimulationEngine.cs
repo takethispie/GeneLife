@@ -5568,6 +5568,21 @@ private readonly NetworkIdRegistry networkIds = new();
             var isDwelling = world.Has<Property>(entity);
             var callerRentsThisProperty = false;
 
+            // The venue's own mask, so the plan publishes only tags the server could satisfy (spec §2.1,
+            // GLF-36): a shelter with no PlayGame publishes no play-game tag on its bench.
+            IReadOnlyList<string>? venueActivities = null;
+            if (isVenue)
+            {
+                var mask = world.Get<SocialVenue>(entity).Activities;
+                var allowed = new List<string>(5);
+                if ((mask & VenueActivityMask.Sit) != 0) allowed.Add("Sit");
+                if ((mask & VenueActivityMask.Talk) != 0) allowed.Add("Talk");
+                if ((mask & VenueActivityMask.ShareMeal) != 0) allowed.Add("ShareMeal");
+                if ((mask & VenueActivityMask.PlayGame) != 0) allowed.Add("PlayGame");
+                if ((mask & VenueActivityMask.Cheer) != 0) allowed.Add("Cheer");
+                venueActivities = allowed;
+            }
+
             if (isDwelling && ownGenosNetworkId != 0 &&
                 networkIds.TryGetEntity(new NetworkId(ownGenosNetworkId), out var ownGenos) &&
                 world.IsAlive(ownGenos) && world.Has<HouseholdMember>(ownGenos))
@@ -5609,7 +5624,8 @@ private readonly NetworkIdRegistry networkIds = new();
                 unitTier,
                 unitCapacity,
                 occupants,
-                isVenue));
+                isVenue,
+                venueActivities));
         }
     }
 
