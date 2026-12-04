@@ -1,6 +1,6 @@
 # Action catalogue values — cost, duration and refusals for the kinds that declare them
 
-**Cards:** `GLF-23` (the values) · `GLF-25` (this file) · **Author:** Jim (Game Designer, `jim-mx8s1lh4`) · **Date:** 2026-12-04
+**Cards:** `GLF-23` (the values) · `GLF-25` (this file) · `GLF-55` (talk has no counter-offer) · **Author:** Jim (Game Designer, `jim-mx8s1lh4`) · **Date:** 2026-12-04
 **Applies to:** the kinds added by `GLF-6` (movement / use-building), `GLF-18` (object verbs) and `GLF-24` (the social intent).
 **Status:** design values, dated. The catalogue owner applies them; this file does not implement anything.
 
@@ -103,6 +103,21 @@ at #278.
 **`TalkToGenos` is on `develop`** (`GLF-24`, #280) — its radius is still provisional rather than measured, which
 is why it is marked as a value with an owner to correct.
 
+**`talk` has no counter-offer in V1, and that is a decision rather than a missing system.** Talking to a
+resident is a verb that **cannot be refused by the person you talk to**: the evaluator's target path answers
+`invalid_state` (no target chosen, the resident is not here, yourself) or `out_of_range` (beyond the provisional
+3-tile radius) and, behind those, only the standard guards every kind carries — **never `declined`**. The reason is scope, not oversight — a "no" needs consent or relationship logic, V1 has
+neither a relationship model nor a social-need system, and the backend deliberately declined to reuse the
+partnership consent model for a conversation. A refusal code that nothing can emit is the same defect as an
+affordance the server cannot evaluate: it promises a line the player will never see, so the dial offers no
+"they might say no" affordance for talk and the absence is the honest state. **The vocabulary keeps
+`declined` anyway, because another verb does have a producer** — `RespondToInvitation` rejects a partnership
+invitation with `PlayerActionResult.Reject(PlayerRefusal.Declined, …)`
+(`Genelife.Application/Services/PlayerActionService.Actions.cs:1105`). If relationships ever land, `talk`
+gains **the same producer as the consent path**, not a new refusal code. (The venue tables' `talk` is a
+different verb: a presence activity with no target, see §2's object vocabulary — this passage is about
+`TalkToGenos`, the targeted intent the dial offers.)
+
 **`Sit` is not in this table because it is not a kind.** `ActionType` is exactly
 `Idle, Sleeping, Showering, Eating, UsingToilet, Working, Studying` (`Genelife.Domain/Enums/ActionType.cs:2-11`);
 there is no sitting, no recovery mechanic, and nothing a `Sit` verb would change. A verb that changes nothing is a
@@ -166,14 +181,12 @@ codes**, each mapped to one reason. `not_yours` and `already_done` are **reasons
    vocabulary change. **Ruled 2026-12-04, folded into `GLF-28`:** both become `invalid_state`.
 5. **"You need to be there" is `out_of_range` → *not_here*, and its affordance is "Go there · n min".** Both a
    movement refusal and a "target not visible" refusal land here; the affordance is the same.
-6. **`declined` has no producer in this verb, so `TalkToGenos` does not list it.** A resident refusing would need
-   consent or relationship logic, which the human's ruling excludes, and the backend deliberately did not reuse the
-   partnership consent model. A code in a table that nothing can emit is the same defect as an affordance the server
-   cannot evaluate: it promises a line the player will never see. **`declined` is not dead, though** — it is emitted
-   by the consent path (`PlayerActionResult.Reject(PlayerRefusal.Declined, …)`,
-   `Genelife.Application/Services/PlayerActionService.Actions.cs:1101`), i.e. responding to a partnership or family
-   invitation. Do not delete it from the vocabulary; do not put it back on talk without a social-system card that
-   gives it a producer.
+6. **`declined` is absent from `TalkToGenos`' row because that verb has no producer for it** — a code nothing can
+   emit promises a line the player will never see (the decision, and its reason, are stated once in §2 above: talk
+   cannot be refused in V1). **The code itself is not dead and must not be deleted:** the consent path emits it when
+   a partnership invitation is rejected (`PlayerActionResult.Reject(PlayerRefusal.Declined, …)`,
+   `Genelife.Application/Services/PlayerActionService.Actions.cs:1105`). Do not put it back on `talk` without a
+   social-system card that gives the verb a producer.
 7. **No new code without a mapping test, and no new reason without one either.** Both live in
    `refusal-reasons.json` and are guarded in both directions. An unknown code on the client is a **version-skew
    state** — say so and re-request; never improvise a sentence.
