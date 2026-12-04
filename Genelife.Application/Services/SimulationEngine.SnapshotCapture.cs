@@ -70,6 +70,7 @@ public partial class SimulationEngine
     private int snapshotSliceEntities = DefaultSnapshotSliceEntities;
     private NetworkIdRegistry? snapshotNetworkIds;
     private long skippedSnapshots;
+    private int snapshotCaptureActive;
 
     /// <summary>Entities materialised per tick by the periodic save.</summary>
     public int SnapshotSliceEntities
@@ -104,6 +105,7 @@ public partial class SimulationEngine
             snapshotNetworkIds = networkIds;
             pendingSnapshotResult = new TaskCompletionSource<WorldSaveSnapshot?>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
+            Volatile.Write(ref snapshotCaptureActive, 1);
             return pendingSnapshotResult.Task;
         }
     }
@@ -122,6 +124,7 @@ public partial class SimulationEngine
             snapshotNetworkIds = null;
             result = pendingSnapshotResult;
             pendingSnapshotResult = null;
+            Volatile.Write(ref snapshotCaptureActive, 0);
         }
 
         result?.TrySetResult(null);
@@ -134,6 +137,10 @@ public partial class SimulationEngine
     /// </summary>
     private void AdvanceSnapshotCapture()
     {
+        // Hot path: a tick with no capture pending must not take a lock at all.
+        if (Volatile.Read(ref snapshotCaptureActive) == 0)
+            return;
+
         IncrementalSnapshot? capture;
         lock (snapshotCaptureGate)
         {
@@ -182,6 +189,7 @@ public partial class SimulationEngine
             snapshotNetworkIds = null;
             result = pendingSnapshotResult;
             pendingSnapshotResult = null;
+            Volatile.Write(ref snapshotCaptureActive, 0);
         }
 
         result?.TrySetResult(capture.ToResult());
@@ -197,6 +205,7 @@ public partial class SimulationEngine
             snapshotNetworkIds = null;
             result = pendingSnapshotResult;
             pendingSnapshotResult = null;
+            Volatile.Write(ref snapshotCaptureActive, 0);
         }
 
         result?.TrySetException(ex);
@@ -267,7 +276,9 @@ public partial class SimulationEngine
             this.networkIds = networkIds;
             this.sliceSize = Math.Max(1, sliceSize);
             this.pinnedTick = Volatile.Read(ref owner.tick);
-            batchBuilder = worldPersistence?.BeginBuild(world, employmentIndex!);
+            batchBuilder = worldPersistence is not null && employmentIndex is not null
+                ? worldPersistence.BeginBuild(world, employmentIndex)
+                : null;
         }
 
         public int Slices => slices;

@@ -29,8 +29,9 @@ public class CaptureStateScalingTests
 {
     private const int BaseCount = 500;
     private const int LargeCount = 2000;
-    // Linear capture ~4x. Quadratic would be ~16x. The gate sits far from both.
-    private const double MaxScalingFactor = 8.0;
+    // Per-entity cost: a linear capture holds it flat, a quadratic one grows it with the
+    // posting count (4x here). The gate sits between them.
+    private const double MaxPerEntityFactor = 2.5;
 
     [Fact]
     public void Capture_stays_linear_in_postings_and_open_seats()
@@ -38,22 +39,30 @@ public class CaptureStateScalingTests
         // Warm up JIT + archetypes so the first measurement is not the slow one.
         Measure(50, 50);
 
-        var baseMs = Measure(BaseCount, BaseCount);
-        var largeMs = Measure(LargeCount, LargeCount);
-        var factor = largeMs / Math.Max(baseMs, 0.001);
+        var baseline = Measure(BaseCount, BaseCount);
+        var large = Measure(LargeCount, LargeCount);
+        // Seats are postings x seats-per-posting, so the large world holds 16x the entities
+        // of the base one. Total time therefore is NOT expected to stay flat — a linear
+        // capture is 16x slower. What must stay flat is the cost PER ENTITY: a capture that
+        // re-scans the world per posting (the #303 bug) grows it with the posting count.
+        var basePerEntity = baseline.Milliseconds / Math.Max(baseline.Entities, 1);
+        var largePerEntity = large.Milliseconds / Math.Max(large.Entities, 1);
+        var factor = largePerEntity / Math.Max(basePerEntity, 1e-9);
 
         Console.WriteLine(
-            $"CaptureState scaling: {BaseCount} postings/seats = {baseMs:F1}ms, " +
-            $"{LargeCount} postings/seats = {largeMs:F1}ms, factor={factor:F2}x");
+            $"CaptureState scaling: {BaseCount} postings/seats = {baseline.Milliseconds:F1}ms over {baseline.Entities} entities " +
+            $"({basePerEntity * 1000:F2}us/entity), {LargeCount} postings/seats = {large.Milliseconds:F1}ms over " +
+            $"{large.Entities} entities ({largePerEntity * 1000:F2}us/entity), per-entity factor={factor:F2}x");
 
         Assert.True(
-            factor < MaxScalingFactor,
-            $"CaptureState scaled {factor:F2}x when the posting/seat count grew {LargeCount / (double)BaseCount}x " +
-            $"({baseMs:F1}ms -> {largeMs:F1}ms). A superlinear capture holds the tick's world lock for longer " +
-            "as the world grows, which is what freezes the in-game clock during a save.");
+            factor < MaxPerEntityFactor,
+            $"CaptureState's cost per entity grew {factor:F2}x when the posting count grew " +
+            $"{LargeCount / (double)BaseCount}x ({basePerEntity * 1000:F2}us -> {largePerEntity * 1000:F2}us per entity). " +
+            "A superlinear capture holds the tick's world lock for longer as the world grows, which is what freezes " +
+            "the in-game clock during a save.");
     }
 
-    private static double Measure(int postings, int openSeatsPerPosting)
+    private static (double Milliseconds, int Entities) Measure(int postings, int openSeatsPerPosting)
     {
         var registry = new NetworkIdRegistry();
         using var engine = new SimulationEngine();
@@ -107,11 +116,12 @@ public class CaptureStateScalingTests
 
             // One discard run, then the measured run.
             engine.CaptureState(registry);
+            var entities = engine.World!.Size;
             var sw = Stopwatch.StartNew();
             var state = engine.CaptureState(registry);
             sw.Stop();
             Assert.Equal(postings, state.Postings.Count);
-            return sw.Elapsed.TotalMilliseconds;
+            return (sw.Elapsed.TotalMilliseconds, entities);
         }
         finally
         {
