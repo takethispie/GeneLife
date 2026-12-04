@@ -5518,6 +5518,76 @@ private readonly NetworkIdRegistry networkIds = new();
         }
     }
 
+    /// <summary>
+    /// The caller's own household for the genos sheet (D-V8-2, GLF-14): the household the genos belongs
+    /// to, the dwelling it occupies, and every member with their role and their own cause lines.
+    ///
+    /// <para>
+    /// This is the player-policy read. It takes no caller and resolves no ownership on purpose — the
+    /// endpoint has already proved the genos is the caller's own, so reaching another household is not a
+    /// case this method can express. The 403 lives at the edge, where it can be seen and tested, not
+    /// buried here where a second caller could pass a foreign id and get data.
+    /// </para>
+    ///
+    /// <para>
+    /// Facts only: names, roles and cause codes. A member with no causes gets an empty list, never a
+    /// sentence — the client owns the phrasing (GDD ch.08 §8.5(2)).
+    /// </para>
+    /// </summary>
+    public PlayerHouseholdStatus? BuildPlayerHousehold(ulong genosNetworkId)
+    {
+        using (ReadLock())
+        {
+            if (world is null || economy is null ||
+                !networkIds.TryGetEntity(new NetworkId(genosNetworkId), out var genos) ||
+                !world.IsAlive(genos) || !world.Has<HouseholdMember>(genos))
+                return null;
+
+            var householdEntity = world.Get<HouseholdMember>(genos).Household;
+            if (!world.IsAlive(householdEntity) || !world.Has<Household>(householdEntity))
+                return null;
+
+            var household = world.Get<Household>(householdEntity);
+            var members = new List<PlayerHouseholdMemberStatus>();
+            foreach (var member in economy.Housing.GetMembers(householdEntity))
+            {
+                if (!world.IsAlive(member))
+                    continue;
+
+                var name = world.TryGet<GenName>(member, out var genName) ? genName.Name : string.Empty;
+                var role = world.Has<HouseholdMember>(member)
+                    ? world.Get<HouseholdMember>(member).Role.ToString()
+                    : HouseholdRole.Other.ToString();
+                var causes = CauseReadModel.Build(world, member, tick, economy.Ledger);
+
+                members.Add(new PlayerHouseholdMemberStatus(
+                    GetNetworkId(world, member),
+                    name,
+                    role,
+                    causes));
+            }
+
+            members.Sort((a, b) => a.GenosNetworkId.CompareTo(b.GenosNetworkId));
+
+            ulong? unitNetworkId = null;
+            ulong? propertyNetworkId = null;
+            if (household.Unit != Entity.Null && world.IsAlive(household.Unit) && world.Has<HousingUnit>(household.Unit))
+            {
+                unitNetworkId = GetNetworkId(world, household.Unit);
+                var property = world.Get<HousingUnit>(household.Unit).Property;
+                if (property != Entity.Null && world.IsAlive(property))
+                    propertyNetworkId = GetNetworkId(world, property);
+            }
+
+            return new PlayerHouseholdStatus(
+                GetNetworkId(world, householdEntity),
+                unitNetworkId,
+                propertyNetworkId,
+                tick,
+                members);
+        }
+    }
+
     public AppearanceFamilyStatus? BuildAppearanceFamily(ulong genosNetworkId)
     {
         using (WriteLock())
