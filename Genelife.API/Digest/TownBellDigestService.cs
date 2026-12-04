@@ -108,7 +108,6 @@ public sealed class TownBellDigestService : ISimulationEventSink
             asOf,
             from,
             window,
-            $"last {window} ticks",
             entries.Count,
             entries);
     }
