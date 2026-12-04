@@ -12,11 +12,17 @@ namespace Genelife.Api.Commands;
 public static class ActionCatalogueVocabulary
 {
     /// <summary>
-    /// The wire shape of the catalogue envelope. Bump only with a client change.
-    /// <b>2</b>: <see cref="ActionCatalogueEntry.TargetPayload"/> (GLF-74) — a dial that reads the
-    /// envelope version must be updated in the same landing as the server.
+    /// The wire shape of the catalogue envelope.
+    ///
+    /// <para><b>Bump for a BREAKING shape, not for an additive field.</b> <b>2</b> is the version that
+    /// introduced <see cref="ActionCatalogueEntry.TargetPayload"/> (GLF-74). <b>Additive</b> fields —
+    /// <see cref="ActionCatalogueEntry.NeedAffinity"/> on this version — <b>do not move it</b>: a client
+    /// that does not know the field ignores it, and a client that reads the version must accept a
+    /// <b>known set</b> of versions it can render (2 renders without the new fields, 3 would sort by
+    /// them) rather than a single number. A version the client does not know is still refused — that is
+    /// how SKEW becomes an empty dial, which is a regression, not a safety.</para>
     /// </summary>
-    public const int ShapeVersion = 3;
+    public const int ShapeVersion = 2;
 
     /// <summary>Mirror of the closed refusal set's derived version.</summary>
     public static string RefusalEnumVersion => PlayerRefusalVocabulary.RefusalEnumVersion;
