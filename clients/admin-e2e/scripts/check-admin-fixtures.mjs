@@ -44,7 +44,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = join(root, "..", "..");
 const e2eDir = join(root, "e2e");
 const verbose = process.argv.includes("--verbose") || process.argv.includes("-v");
-const selfTestEnabled = !process.argv.includes("--no-self-test");
+const selfTestOnly = process.argv.includes("--self-test");
+const selfTestEnabled = selfTestOnly || !process.argv.includes("--no-self-test");
 
 // ---------------------------------------------------------------------------
 // The C# side: every DTO type the Web client can bind, by name.
@@ -651,6 +652,7 @@ async function loadTypeScriptModule(filePath) {
 // Run
 // ---------------------------------------------------------------------------
 
+let selfTestDetail = [];
 const loaded = [];
 const failures = [];
 const report = [];
@@ -721,6 +723,20 @@ if (failures.length > 0) {
       : `Not shape-checked here: ${unguardedFiles.map((entry) => `${entry.file} (${entry.why})`).join("; ")}.`
   );
   if (selfTest !== null) console.info(`Self-test: ${selfTest}`);
+}
+
+if (selfTestOnly) {
+  // `--self-test`: the control report on its own, one line per mutation with the
+  // failure it produced. This is the answer to "prove the check can fail".
+  for (const note of selfTestDetail) {
+    for (const control of note.controls) {
+      console.info(`control ${note.family}: ${control.name}`);
+      console.info(`  named failure: ${control.evidence}`);
+    }
+  }
+  if (failures.length > 0) {
+    console.error("(the fixtures themselves are red — run without --self-test for the list)");
+  }
 }
 
 if (duplicateDtos.length > 0) {
@@ -801,7 +817,7 @@ function runSelfTest() {
       );
       continue;
     }
-    notes.push({ family: family.name, controls: controls.map((control) => control.name) });
+    notes.push({ family: family.name, controls });
   }
   if (broken.length > 0) {
     console.error("The fixture guard could not be made to fail:");
@@ -810,12 +826,13 @@ function runSelfTest() {
     return null;
   }
   const all = notes.flatMap((note) => note.controls);
-  const kinds = (needle) => notes.filter((note) => note.controls.some((control) => control.includes(needle))).length;
-  return (
+  const kinds = (needle) => notes.filter((note) => note.controls.some((control) => control.name.includes(needle))).length;
+  const summary =
     `${notes.length} families, ${all.length} controls, each produced a named failure: ` +
     `a deleted key failed in ${kinds("delete")}, an unknown key in ${kinds('"__notAField__"')}, ` +
-    `a shrunken declared subset in ${kinds("shrink")} (only families that have a declared subset can run that one).`
-  );
+    `a shrunken declared subset in ${kinds("shrink")} (only a family with a declared subset can run that one).`;
+  selfTestDetail = notes;
+  return summary;
 }
 
 function controlMissingKey(family, payloads) {
@@ -832,10 +849,8 @@ function controlMissingKey(family, payloads) {
   clone[root.label] = { ...clone[root.label] };
   delete clone[root.label][key];
   const { failures } = evaluate(family, clone);
-  return {
-    name: `delete "${key}" from ${root.label}`,
-    detected: failures.some((failure) => failure.includes("missing [") && failure.includes(key))
-  };
+  const evidence = failures.find((failure) => failure.includes("missing [") && failure.includes(key));
+  return { name: `delete "${key}" from ${root.label}`, detected: evidence !== undefined, evidence };
 }
 
 function controlExtraKey(family, payloads) {
@@ -844,10 +859,8 @@ function controlExtraKey(family, payloads) {
   const clone = structuredClone(payloads);
   clone[root.label] = { ...clone[root.label], __notAField__: 0 };
   const { failures } = evaluate(family, clone);
-  return {
-    name: `add "__notAField__" to ${root.label}`,
-    detected: failures.some((failure) => failure.includes("extra [__notAField__]"))
-  };
+  const evidence = failures.find((failure) => failure.includes("extra [__notAField__]"));
+  return { name: `add "__notAField__" to ${root.label}`, detected: evidence !== undefined, evidence };
 }
 
 function controlPartialShrink(family, payloads) {
@@ -864,10 +877,10 @@ function controlPartialShrink(family, payloads) {
   clone[root.label] = { ...clone[root.label] };
   delete clone[root.label][key];
   const { failures } = evaluate(family, clone);
-  return {
-    name: `shrink the declared subset ${root.label}`,
-    detected: failures.some((failure) => failure.includes("declared ") && failure.includes("keys and now carries"))
-  };
+  const evidence = failures.find(
+    (failure) => failure.includes("declared ") && failure.includes("keys and now carries")
+  );
+  return { name: `shrink the declared subset ${root.label}`, detected: evidence !== undefined, evidence };
 }
 
 function isPlainObject(value) {
