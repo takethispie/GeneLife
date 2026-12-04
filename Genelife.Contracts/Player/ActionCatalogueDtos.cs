@@ -98,6 +98,7 @@ public static class ActionCataloguePayloads
             PlayerActionKind.GoHome => new PlayerActionPayloads.GoHome(),
             PlayerActionKind.GoToWork => new PlayerActionPayloads.GoToWork(),
             PlayerActionKind.EnterBuilding => new PlayerActionPayloads.EnterBuilding(0),
+            PlayerActionKind.TalkToGenos => new PlayerActionPayloads.TalkToGenos(0),
             _ => null
         };
 
