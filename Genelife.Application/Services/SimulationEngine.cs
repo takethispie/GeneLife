@@ -5534,6 +5534,105 @@ private readonly NetworkIdRegistry networkIds = new();
     /// sentence — the client owns the phrasing (GDD ch.08 §8.5(2)).
     /// </para>
     /// </summary>
+    /// <summary>
+    /// One building's interior plan for one caller (GLF-7; track-05 spec §6). A dwelling is served only to
+    /// the household that rents it — <c>not_owner</c> otherwise, never a hall-only or redacted plan (god's
+    /// ruling, D-V8-2's reason: a partially-served plan is a client special case). A non-dwelling is public
+    /// and needs no claim. Null with a code when the building or the caller's own genos is missing.
+    ///
+    /// <para>
+    /// The plan is derived from persisted facts only — kind, footprint, revision, unit id/tier/capacity,
+    /// household members — and <c>specHash</c> excludes rent, arrears, pantry, tick and occupancy by
+    /// construction. No schema change, nothing persisted.
+    /// </para>
+    /// </summary>
+    public InteriorPlanDto? BuildInteriorPlan(ulong buildingNetworkId, ulong ownGenosNetworkId, out string? refusalCode)
+    {
+        refusalCode = null;
+
+        using (WriteLock())
+        {
+            if (mapContext is null || world is null || economy is null ||
+                !mapContext.Map.TryGetPlacement(new NetworkId(buildingNetworkId), out var placement))
+                return null;
+
+            var status = BuildMapBuilding(new NetworkId(buildingNetworkId), placement);
+
+            var unitId = (ulong?)null;
+            var unitTier = (HousingTier?)null;
+            var unitCapacity = (int?)null;
+            IReadOnlyList<InteriorOccupantDto>? occupants = null;
+            var isVenue = networkIds.TryGetEntity(new NetworkId(buildingNetworkId), out var entity) &&
+                          world.IsAlive(entity) && world.Has<SocialVenue>(entity);
+
+            if (world.Has<Property>(entity))
+            {
+                // A dwelling: the caller must rent a unit of THIS property. `not_owner` is the verdict for
+                // anything else — not 404, which would let a caller probe which properties are inhabited.
+                if (ownGenosNetworkId != 0 &&
+                    networkIds.TryGetEntity(new NetworkId(ownGenosNetworkId), out var ownGenos) &&
+                    world.IsAlive(ownGenos) && world.Has<HouseholdMember>(ownGenos))
+                {
+                    var householdEntity = world.Get<HouseholdMember>(ownGenos).Household;
+                    var unit = economy.Housing.UnitOf(householdEntity);
+                    if (unit != Entity.Null && world.IsAlive(unit) && world.Has<HousingUnit>(unit) &&
+                        world.Get<HousingUnit>(unit).Property == entity)
+                    {
+                        var housingUnit = world.Get<HousingUnit>(unit);
+                        unitId = GetNetworkId(world, unit);
+                        unitTier = housingUnit.Tier;
+                        unitCapacity = housingUnit.Capacity;
+                        occupants = HouseholdOccupants(householdEntity);
+                    }
+                }
+
+                if (unitId is null)
+                {
+                    refusalCode = PlayerRefusal.NotOwner.WireCode();
+                    return null;
+                }
+            }
+
+            return InteriorPlanBuilder.Build(new InteriorPlanSource(
+                buildingNetworkId,
+                placement.Kind,
+                placement.Footprint.Width,
+                placement.Footprint.Height,
+                status.Revision,
+                unitId,
+                unitTier,
+                unitCapacity,
+                occupants,
+                isVenue));
+        }
+    }
+
+    /// <summary>The household's members head-first by network id — facts only, no NPCs, no counts.</summary>
+    private IReadOnlyList<InteriorOccupantDto> HouseholdOccupants(Entity householdEntity)
+    {
+        var result = new List<InteriorOccupantDto>();
+        if (world is null || economy is null || !world.IsAlive(householdEntity) || !world.Has<Household>(householdEntity))
+            return result;
+
+        var head = world.Get<Household>(householdEntity).Head;
+        var members = economy.Housing.GetMembers(householdEntity)
+            .Where(member => world.IsAlive(member))
+            .OrderBy(member => member == head ? 0 : 1)
+            .ThenBy(member => GetNetworkId(world, member))
+            .ToList();
+
+        foreach (var member in members)
+        {
+            var name = world.TryGet<GenName>(member, out var genName) ? genName.Name : string.Empty;
+            var role = world.Has<HouseholdMember>(member)
+                ? world.Get<HouseholdMember>(member).Role.ToString()
+                : HouseholdRole.Other.ToString();
+            result.Add(new InteriorOccupantDto(GetNetworkId(world, member), name, role));
+        }
+
+        return result;
+    }
+
     public PlayerHouseholdStatus? BuildPlayerHousehold(ulong genosNetworkId)
     {
         using (ReadLock())
