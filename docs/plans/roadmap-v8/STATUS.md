@@ -1,8 +1,9 @@
 # Roadmap V8 — delivered state
 
-Last updated: **2026-12-04**, rewritten against `GeneLife.Desktop` @ `48abcc6` (plus PR #104 on
-`feat/jim/town-bell`). This records what is DELIVERED, per the roadmap convention. It is not release
-sign-off.
+Last updated: **2026-12-05**, verified against `GeneLife.Desktop` @ `8fbc3ff` and `GeneLife` @ `cf616c1`.
+This records what is DELIVERED, per the roadmap convention. It is not release sign-off. The previous
+revision was `2026-12-04` @ `48abcc6`; every row that moved since names the PR that moved it and the count
+its gate prints today, because a state claim without its evidence is the defect this file exists to stop.
 
 ## How to read this file
 
@@ -41,11 +42,11 @@ Track 01 is therefore not the fix any more: it is delivered and gated.
 
 | # | Track | State | Gate(s) |
 |---|---|---|---|
-| 01 | assembly & interaction spine | **DELIVERED** | `--verify-assembly` (+ negative controls), `--verify-camera`, canonical boot |
-| 02 | genos surface | **PARTIAL** | `--verify-genos`, `--verify-genos-sheet` |
-| 03 | live HUD | **PARTIAL** — one PR from delivered | `--verify-day-ribbon`, `--verify-bell` (PR #104), `--verify-loading`, `--verify-offline`, `--verify-hud` |
-| 04 | interaction models | **PARTIAL** — 2 of 5 models | none for the dial, soma ring or dollhouse |
-| 05 | interiors | **OPEN** | — |
+| 01 | assembly & interaction spine | **DELIVERED** | `--verify-assembly` (7, nine negative controls), `--verify-camera` (33), canonical boot |
+| 02 | genos surface | **PARTIAL** — one client read left | `--verify-genos` (45), `--verify-genos-sheet` (**43**), `--verify-soma` (**41**) |
+| 03 | live HUD | **DELIVERED** | `--verify-day-ribbon` (103), `--verify-bell` (**75**), `--verify-loading` (8), `--verify-offline` (8), `--verify-hud` (**81**) |
+| 04 | interaction models | **DELIVERED** — 5 of 5 | `--verify-dial` (**47**), `--verify-soma` (**41**), `--verify-dollhouse` (**74**) |
+| 05 | interiors | **DELIVERED** — one building, gated | `--verify-dollhouse` (**74**), `--verify-dollhouse-affordance` (**41**) |
 
 ### Track 01 — assembly & interaction spine — DELIVERED
 
@@ -65,77 +66,94 @@ Not verified here: a human opening the windowed app. The gate is headless.
 | render genoses, viewport-gated, at real density | delivered | `scripts/Map/GenosView.cs:51`; the zoom cull is asserted (`scripts/Map/GenosSelfTest.cs:135-145`); `--verify-genos` (`desktop-ci.yml:198`) |
 | selection by click, survives a pan, cleared on empty ground | delivered | `scripts/Map/GenosSelfTest.cs:217-251`; live probe `scripts/Map/GenosSelectionProbe.cs:46` (needs a server, so it is not a CI gate) |
 | the sheet: identity, home and workplace links | delivered | `scripts/hud/GenosSheet.cs:30` reads `GET /api/genoses/{id}` (`scripts/Genos/GenosReadClient.cs:102`) |
-| the sheet: household composition | **not live** | the client reads `GET /api/family/genoses/{id}` (`scripts/Genos/GenosReadClient.cs:108`); that endpoint is **Admin**-only in the server (`Genelife.API/Endpoints/Wolverine/FamilyEndpoints.cs:38-39`), so a player token gets 403 and the sheet renders its stated absence |
-| the sheet: structured cause lines | **not live** | the client reads `GET /api/causes/{id}` (`scripts/Genos/GenosReadClient.cs:105`); **Admin**-only (`Genelife.API/Endpoints/Wolverine/CauseEndpoints.cs:20-21`) |
+| the sheet: household composition | delivered | the client reads the player-policy `GET /api/family/genoses/{id}/household` (`scripts/Genos/GenosReadClient.cs:125`), served by `PlayerFamilyEndpoints.cs:26` with `PlayerHouseholdPolicy.Decide` as a pure Domain function (`GeneLife` #287, GLF-14) — member names and each member's cause lines, an empty list never a sentence; the `Admin` route (`FamilyEndpoints.cs:38-39`) is untouched |
+| the sheet: structured cause lines (the genos' own CAUSES block) | **not live — a client gap, not a server gap** | the sheet still reads the `Admin` route `GET /api/causes/{id}` (`scripts/Genos/GenosReadClient.cs:113`; `CauseEndpoints.cs:20-21`), so a player sees the stated absence — while the player route `GET /api/causes/me` (`:28-31`) exists and no client code calls it |
 | AC-5: no visible string from a server prose field | delivered | `--verify-genos-sheet`: a grep-style source assertion, a runtime enumeration and a DTO reflection check, each with a negative control (`scripts/hud/GenosSheetVerification.cs:18-39,64-65`) |
 | the 5-entry cap, asserted | delivered | `scripts/hud/GenosSheetVerification.cs:73` (AC-3: the 5-entry cap) |
-| the sheet's values equal a direct API read | delivered for identity, needs, money and links | the same gate, run with a server; the two 403 reads above are the exception |
+| the sheet's values equal a direct API read | delivered for identity, needs, money, links and the household | the same gate, run with a server; the own-causes read above is the one exception |
 
-**Why PARTIAL, precisely:** the sheet renders identity, needs, money and the home/workplace links
-live, but *household composition* and *cause lines* cannot load for a player against the current
-server. That is a server gap (below), not a client defect.
+**Why PARTIAL, precisely:** every row above is live for a player except one. Household composition and the
+members' cause lines now load through the player-policy household read (#287). What remains is the genos'
+**own** CAUSES block: the sheet asks the admin causes route while a player route for the caller's own causes
+exists (`/api/causes/me`) and is not called. That is a **client** fix — call the player route when the sheet's
+genos is the caller's own — and it is the only thing between this track and DELIVERED.
 
-### Track 03 — live HUD — PARTIAL (one PR from delivered)
+### Track 03 — live HUD — DELIVERED
 
 | The track asked for | State | Evidence |
 |---|---|---|
 | the day ribbon reads the server clock and advances with the tick | delivered | `scripts/hud/DayRibbon.cs:62`, `scripts/hud/WorldClockRead.cs`, `scripts/hud/GenosDayRead.cs`; `--verify-day-ribbon` (`desktop-ci.yml:274`); `docs/day-ribbon.md` |
 | money and household panels fed from the server | delivered | the money row from `economy.householdCash` on the same read as the clock (`docs/godot-ui-spec.md` §5); `scripts/hud/HouseholdDrawer.cs:29` |
-| the bell shows structured events, not prose | **in PR #104** | `scripts/hud/TownBell.cs:33`, `TownBellModel.cs`, `TownBellRead.cs`; `--verify-bell` (`desktop-ci.yml:294`); `docs/town-bell.md` |
+| the bell shows structured events, not prose | delivered | `scripts/hud/TownBell.cs:33`, `TownBellModel.cs`, `TownBellRead.cs`; `--verify-bell` (`desktop-ci.yml:294`, **75**, control 10); `docs/town-bell.md` |
 | absence is a state (loading / refused / stale), asserted | delivered | the ribbon's and the bell's state lines; `--verify-loading` (`desktop-ci.yml:256`), `--verify-offline` (`:236`) |
 | AC-1/2/3/6 stay MET | delivered | `--verify-hud` (`desktop-ci.yml:72`), still green with the bell in the tree (the bell adds no HUD check) |
 | the 5-entry cap on every list surface | delivered | the sheet gate and the bell gate |
 
-**Why PARTIAL:** the bell is the last surface and it is in PR #104, not on `develop`. When #104
-merges, track 03 is DELIVERED.
+**DELIVERED** since client #104 merged (`--verify-bell` **75**, control 10). The one server gap this track
+opened — the digest's `windowLabel` sentence — is closed too: the field no longer exists server-side.
 
 **Correction to this track's scope:** the ribbon's shape changed after the roadmap was written. The
 committed / scheduled / recorded lanes were replaced by the selected genos' own action timeline
 (card `t_a03a7c56`, `docs/godot-ui-spec.md` §5.1), so the summary's "three layers" wording is
 superseded — the ribbon is one timeline, and the server's `ScheduleStatus` lanes are no longer drawn.
 
-### Track 04 — interaction models — PARTIAL (2 of 5)
+### Track 04 — interaction models — DELIVERED (5 of 5)
 
 The five models of `docs/godot-ui-spec.md` §7:
 
 | # | Model | State | Evidence |
 |---|---|---|---|
-| (a) | intent dial | **OPEN** | no dial, no action catalogue read, no intent submit: no `Dial`/`Intent` symbol exists under `scripts/` |
-| (b) | soma ring | **OPEN** | none |
+| (a) | intent dial | **delivered** (`--verify-dial` **47**) | `scripts/hud/DialModel.cs`: one row per catalogue entry, cost and refusal rendered from codes, 38-code / 10-reason pin; client #128 (GLF-31) |
+| (b) | soma ring | **delivered** (`--verify-soma` **41**) | `scripts/hud/SomaRing*.cs`; the sheet's first row holds the 72 × 72 block, portrait concentric at `ringRadius − Unit`, chips only past threshold (`docs/genos-sheet-portrait-spec.md`); #125, #132, #137 (GLF-38) |
 | (c) | day ribbon | delivered | track 03 |
-| (d) | town bell | PR #104 | track 03 |
-| (e) | dollhouse interior | **OPEN** | none, and track 05 has no server contract either |
-| AC-4b | refusal is a reason, not a boolean | **OPEN** | nothing renders a refusal: there is no action surface yet |
+| (d) | town bell | delivered | track 03 |
+| (e) | dollhouse interior | **delivered** (`--verify-dollhouse` **74**, `--verify-dollhouse-affordance` **41**) | track 05 |
+| AC-4b | refusal is a reason, not a boolean | **delivered** | an unavailable tag carries the `refusal-reasons.json` label for its code and an unmapped code renders the skew state and re-requests (`DollhouseAffordanceVerification`), so no surface turns a refusal into a sentence or a silent disable |
 
-### Track 05 — interiors — OPEN
+### Track 05 — interiors — DELIVERED (one building, gated)
 
-Nothing exists on either side: no `Interior`, `Room` or `Dollhouse` in the client, and no
-`InteriorLocation` or `InteriorPlan` in the server (`grep -r "InteriorLocation\|InteriorPlan"` over
-`Genelife.Contracts Genelife.Domain Genelife.API Genelife.Application` returns no hits).
+A player opens one building from the map and the dollhouse draws that plan's rooms and objects, the
+dwelling's occupants head-first, and one tag per affordance the plan published — each tag's enabled or
+refused state answered by the action catalogue, never by the client.
 
-The contract that would be built is already settled by `docs/research/building-interiors/`:
-`05-contract-and-server.md` §3.1 (two nullable `GenosStatus` fields, carrying the interior location on
-the existing snapshot) and §3.2 (a scoped, per-building `InteriorPlan`, never a per-building
-broadcast). §3.1 also names the trap: `WorldSnapshotDelta.GenosesEqual` is a hand-written field list,
-so a field added to `GenosStatus` but not to it never replicates and nothing fails to compile.
+| The track asked for | State | Evidence |
+|---|---|---|
+| the server's plan read: one building, scoped, no schema change | delivered | `GET /api/map/buildings/{id}/plan` (`PlayerInteriorEndpoints.cs:40`) behind `InteriorPlanAccessPolicy`; a dwelling answers the renting household only and refuses `not_owner` otherwise; `GeneLife` #288 (GLF-7) |
+| the pantry and the store shelf, published to a player | delivered | `InteriorPantryDto` / `InteriorShopDto` ride beside `specHash` and are never hashed (`GeneLife` #292, GLF-19) |
+| the object tags that have a wire action | delivered | `eat-at` on a home's table while the larder can serve food, `buy` on a store's counter per stocked row (`GeneLife` #293, GLF-40); `read-stock`/`browse` stay client-rendered reads (`docs/track05-interiors-spec.md` §2.3) |
+| rooms and objects closed and asserted | delivered | nine room types, thirteen object types, 117 bindings; `--verify-dollhouse` (**74**) fails on a missing, extra or misplaced binding |
+| occupancy head-first, vacant as a state, nothing on a non-dwelling | delivered | the same gate |
+| tag ⇒ catalogue parity and refusal as a reason | delivered | `--verify-dollhouse-affordance` (**41**), control 31 |
+| choose a building and enter it from the map | delivered | client #143 (GLF-42); the door goes through the one action-commit path |
+| tags are a mutable fact under a stable `specHash` | delivered | client #146 (GLF-49): the session row re-reads on the payload, not on the hash |
+
+**Two things this track does not claim**, and going green must not drop them:
+
+- **No live-server test of the opener.** Every dollhouse gate is headless against fixtures; no test has
+  sent a real request to a running server and opened a building end to end. The wire path is designed and
+  cased, not observed.
+- **An unselected player is refused, not silently opened.** The map's E route submits
+  `SelectedNetworkId ?? 0` (`scripts/CityMap.cs:1119`), so with no genos selected the server answers
+  `not_owner` / `genos_not_found` rather than opening a building as a sentinel genos.
 
 ## Server gaps found while verifying the client
 
-Neither is fixable in the client, and neither was faked there.
+**1. RESOLVED for the household read, OPEN for the genos' own causes.** `GET /api/family/genoses/{genosId}`
+(`FamilyEndpoints.cs:38-39`) and `GET /api/causes/{genosNetworkId}` (`CauseEndpoints.cs:20-21`) were both
+`Admin`-only while the sheet is a player surface. The household half is fixed: `GET
+/api/family/genoses/{id}/household` (`PlayerFamilyEndpoints.cs:26`, `GeneLife` #287 / GLF-14) serves the
+caller's own household under a stated scoping rule, with `PlayerHouseholdPolicy.Decide` as a pure Domain
+function so the rule runs in the `unit` gate and the endpoint only maps it. No existing player endpoint was
+widened and the admin routes are untouched. **What is left is not a server gap:** a `Player` route for the
+caller's own causes already exists (`GET /api/causes/me`, `CauseEndpoints.cs:28-31`) and the client does not
+call it, so the sheet's own CAUSES block still asks the admin route and renders a stated absence.
 
-1. **The genos sheet's cause and household reads are Admin-only.** `GET /api/causes/{genosNetworkId}`
-   (`CauseEndpoints.cs:20-21`) and `GET /api/family/genoses/{genosId}` (`FamilyEndpoints.cs:38-39`)
-   require the `Admin` policy, while the sheet is a player surface. **Acceptance:** a `Player`-policy
-   read serves a selected genos' structured causes and its household members under a stated scoping
-   rule (own + household, or own + visible), with a test proving a non-owner read is refused and that
-   no prose field rides the payload.
-2. **The town bell digest carries a server sentence.** `windowLabel` is built as
-   `$"last {window} ticks"` (`Genelife.API/Digest/TownBellDigestService.cs:114`) and rides
-   `TownBellDigestDto` (`Genelife.Contracts/Dtos/TownBellDigest.cs:29`) — a play-surface DTO. The
-   client does not render it (PR #104 mirrors no such field and proves it), but GDD ch.08 §8.5(2) says
-   the server sends facts and the client owns the phrasing, so the field should go. **Acceptance:** the
-   DTO carries `windowTicks` only (already present), the label is removed, and the digest's own tests
-   assert no string-valued field on the payload.
+**2. CLOSED.** The town-bell digest's `windowLabel` (`$"last {window} ticks"`) no longer exists in the
+server — `windowLabel` appears nowhere in `GeneLife` @ `cf616c1` — so the play-surface DTO carries the tick
+count and no sentence. The client never rendered it.
+
+*(For the convention of this file: a gap is recorded with its `file:line` and an acceptance sentence, and it
+is closed in place with the evidence that closed it — never by deleting the paragraph.)*
 
 ## What this rewrite does NOT claim
 
@@ -143,6 +161,8 @@ Neither is fixable in the client, and neither was faked there.
 - Parity with the browser client. That client was deleted on 2026-12-03
   (`GDD/08-technical-architecture.md:30`), so "match the browser" is no longer a verifiable statement;
   `docs/godot-ui-spec.md` is the reference instead.
+- A live-server walk of the dollhouse opener or of any gated surface: the gates are headless and the
+  dollhouse's are fixture-driven (see track 05).
 - Release sign-off. That is `docs/plans/release-roadmap-V8/README.md`'s flat checklist.
 
 ## Open defects carried into this roadmap
