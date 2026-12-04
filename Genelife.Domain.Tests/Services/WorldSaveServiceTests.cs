@@ -162,4 +162,69 @@ public class WorldSaveServiceTests
         Assert.Null(status.JobPosition);
         Assert.Null(status.HousingUnitNumber);
     }
+
+    /// <summary>
+    /// The periodic save feeds the builder one entity slice per tick; the one-pass
+    /// <see cref="WorldSaveService.Build"/> path (shutdown, world creation) feeds it the
+    /// whole list. Both must produce the same batch — the sliced path is not allowed to
+    /// drop or duplicate a document, and the company office count is a cross-entity
+    /// aggregate that must still be complete when the last slice lands.
+    /// </summary>
+    [Fact]
+    public void Sliced_build_matches_the_whole_world_build()
+    {
+        var world = World.Create();
+        var index = new EmploymentIndex();
+
+        var company = world.Create(new CompanyName("Acme"), new NetworkId(1));
+        var openOffice = world.Create(new Office("Main", company, 10, Money.FromUnits(100m)), new NetworkId(2));
+        world.Create(new Office("Second", company, 5, Money.FromUnits(50m)), new NetworkId(3));
+        world.Create(new Office("Closed", company, 5, Money.FromUnits(50m), isClosed: true), new NetworkId(4));
+
+        for (var i = 0; i < 25; i++)
+        {
+            var employee = world.Create(
+                new GenName($"Genos_{i}"),
+                new Needs(),
+                new CurrentAction(ActionType.Idle, 0f),
+                new NetworkId((ulong)(100 + i)),
+                new Alive(30));
+            if (i % 2 == 0)
+            {
+                world.Add(employee, new Employee(company, openOffice, "Clerk", Money.FromUnits(1_000m)));
+                index.Add(company, employee);
+            }
+        }
+
+        var service = new WorldSaveService();
+        var whole = service.Build(world, index);
+
+        var entities = new List<Entity>();
+        var all = new QueryDescription();
+        world.Query(in all, (Entity entity) => entities.Add(entity));
+
+        var builder = ((IWorldPersistence)service).BeginBuild(world, index);
+        for (var start = 0; start < entities.Count; start += 3)
+        {
+            var end = Math.Min(entities.Count, start + 3);
+            builder.AddEntities(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(entities)[start..end]);
+        }
+        var sliced = (WorldSaveBatch)builder.Complete();
+
+        Assert.Equal(whole.Genoses.Count, sliced.Genoses.Count);
+        Assert.Equal(whole.Companies.Count, sliced.Companies.Count);
+        Assert.Equal(25, sliced.Genoses.Count);
+
+        var wholeCompany = Assert.Single(whole.Companies);
+        var slicedCompany = Assert.Single(sliced.Companies);
+        Assert.Equal(2, slicedCompany.OfficeCount);
+        Assert.Equal(wholeCompany.OfficeCount, slicedCompany.OfficeCount);
+        Assert.Equal(wholeCompany.EmployeeCount, slicedCompany.EmployeeCount);
+        Assert.Equal(13, slicedCompany.EmployeeCount);
+
+        // Same documents, in the same order: the slice boundary must not reorder the batch.
+        Assert.Equal(
+            whole.Genoses.Select(d => d.NetworkId),
+            sliced.Genoses.Select(d => d.NetworkId));
+    }
 }

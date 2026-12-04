@@ -60,17 +60,24 @@ internal static class ProjectionGuard
     }
 
     /// <summary>
-    /// Read-model property names assigned by <c>WorldSaveService.Build</c>, the producer that
-    /// writes the read model from the live world (as opposed to replaying events).
+    /// Read-model property names assigned by <c>WorldSaveService</c>, the producer that writes
+    /// the read model from the live world (as opposed to replaying events).
+    ///
+    /// The whole file is scanned, not just <c>Build</c>: the batch is built by the class'
+    /// incremental builder (<c>BatchBuilder.AddGenos</c>/<c>Complete</c>), which the periodic
+    /// save feeds a slice at a time, and <c>Build</c> is a thin one-pass wrapper over it. A
+    /// guard that only looked inside <c>Build</c> would report every field as unwritten and
+    /// pass a producer that writes nothing.
     /// </summary>
     public static IReadOnlySet<string> FieldsWrittenBySaveProducer()
     {
         var root = Parse(File.ReadAllText(Path.Combine(RepositoryRoot(), SaveProducerFile))).GetRoot();
-        var build = root.DescendantNodes().OfType<MethodDeclarationSyntax>()
-                        .FirstOrDefault(method => method.Identifier.Text == "Build")
-                    ?? throw new InvalidOperationException("WorldSaveService.Build was not found; the live read-model producer has moved.");
+        var methods = root.DescendantNodes().OfType<MethodDeclarationSyntax>().ToList();
 
-        return AssignedNames([build]);
+        if (!methods.Any(method => method.Identifier.Text == "Build"))
+            throw new InvalidOperationException("WorldSaveService.Build was not found; the live read-model producer has moved.");
+
+        return AssignedNames(methods);
     }
 
     /// <summary>
