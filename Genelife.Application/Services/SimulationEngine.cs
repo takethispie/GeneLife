@@ -1990,7 +1990,17 @@ private readonly NetworkIdRegistry networkIds = new();
         disconnectedPlayers.TryRemove(playerId, out _);
 
         if (isNew)
+        {
             Emit(new PlayerProfileCreated(profile.LastGenosNetworkId, playerId, tick));
+
+            // GLF-61: a first life is minted WITH its starting state (wallet, home with a pantry, and
+            // a seat), in the one place a life is minted and only when the profile is new. A reconnect,
+            // an heir continuation and a restore all find an existing profile and emit nothing here; and
+            // PlayerOnboarding refuses a life that already owns a wallet, household or job, so the two
+            // guards independently make a second grant impossible.
+            if (economy is not null)
+                new PlayerOnboarding(world, economy, networkIds).TryOnboard(playerId, entity, tick);
+        }
     }
 
     public void EnsurePlayerSpawn(string playerId)

@@ -7,7 +7,14 @@ public enum PlayerEmploymentSource : byte
 {
     PlayerApplied = 1,
     PlayerAcceptedOffer = 2,
-    AdminAssigned = 3
+    AdminAssigned = 3,
+
+    /// <summary>
+    /// Placed at enrolment (GLF-61): the seat the player was given with their first life, not one
+    /// they applied for. Persisted as its own string; an older build parses it as
+    /// <see cref="PlayerApplied"/> rather than failing to load.
+    /// </summary>
+    Onboarding = 4
 }
 
 /// <summary>
