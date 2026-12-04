@@ -150,4 +150,13 @@ public sealed record PlayerOnboarded(
     ulong OfficeNetworkId,
     ulong CompanyNetworkId,
     long SalaryCents,
-    long Tick);
+    long Tick,
+    /// <summary>
+    /// Routed walking distance, in tiles, from the player's spawn to the granted home's entry:
+    /// 0 when no home was granted, -1 when even a MaxPathLength route does not exist, otherwise the
+    /// path's length. Above PlayerOnboarding.WalkBudgetTiles the home is one the slice's row 1 cannot
+    /// walk in a single span — granted anyway, and stated here rather than hidden.
+    /// </summary>
+    int UnitWalkTiles = 0,
+    /// <summary>As <c>UnitWalkTiles</c>, for the granted seat's office entry.</summary>
+    int OfficeWalkTiles = 0);
