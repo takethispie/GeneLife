@@ -2,6 +2,7 @@ using Arch.Core;
 using Genelife.Api.Repositories;
 using Genelife.Api.Services;
 using Genelife.Components.Company;
+using Genelife.Components.Consumption;
 using Genelife.Components.Gen;
 using Genelife.Components.Housing;
 using Genelife.Components.Map;
@@ -14,10 +15,15 @@ using Genelife.Values;
 namespace Genelife.UnitTests.Players;
 
 /// <summary>
-/// GLF-61's placement clause: the granted home (and seat) must be one the player can WALK to from
-/// their spawn tile, not merely one the grant can carry. These tests use a real
-/// <see cref="WorldMap"/> — a synthetic all-land 1024x1024 grid, so routing is the production
-/// <see cref="TilePathfinder"/> — and the numbers are the routed tile counts, not straight lines.
+/// GLF-73: a first life BEGINS WHERE IT LIVES. The genos stands at the door of the home the grant
+/// assigned, and the two walks a first session really takes — to the seat and to a shop — must each be
+/// within <see cref="PlayerOnboarding.WalkBudgetTiles"/> (512 routed tiles) <b>from that door</b>, not
+/// from the tile the life was minted on (~5,100 Manhattan away in the live world).
+///
+/// <para>These tests use a real <see cref="WorldMap"/> — a synthetic all-land 1024x1024 grid, so routing
+/// is the production <see cref="TilePathfinder"/> — and every number asserted is a routed tile count,
+/// never a straight line. The product-extent numbers are in the PR, measured on a generated 16,000²
+/// world; the extent here is chosen so the numbers are stable.</para>
 /// </summary>
 public sealed class PlayerOnboardingReachTests
 {
@@ -25,50 +31,146 @@ public sealed class PlayerOnboardingReachTests
     private const string PlayerId = "reach-player";
 
     [Fact]
-    public void A_reachable_home_beats_a_nearer_to_policy_one()
-    {
-        var world = World.Create();
-        var economy = new EconomyContext(world);
-        var networkIds = new NetworkIdRegistry();
-        var map = NewMap(world);
-        var topLeft = new TileCoord(0, 0);
-
-        // The policy order would pick the FAR one: same rent, but a better neighbourhood.
-        var far = CreateHome(world, economy, "Far", new TileCoord(500, 500), neighbourhood: 0.9f);
-        var near = CreateHome(world, economy, "Near", new TileCoord(10, 10), neighbourhood: 0.2f);
-        Assert.True(far != near);
-
-        var genos = NewGenos(world, economy, networkIds, topLeft);
-
-        var result = new PlayerOnboarding(world, economy, networkIds, map).TryOnboard(PlayerId, genos, Tick);
-
-        Assert.NotNull(result);
-        Assert.Equal(UnitPropertyOf(world, genos), near);
-        Assert.Equal(20, result!.UnitWalkTiles);                       // 10 + 10, routed
-        Assert.True(result.UnitWalkTiles <= PlayerOnboarding.WalkBudgetTiles);
-    }
-
-    [Fact]
-    public void When_nothing_is_reachable_the_home_is_granted_anyway_and_the_distance_is_stated()
+    public void The_first_life_stands_at_its_granted_homes_door()
     {
         var world = World.Create();
         var economy = new EconomyContext(world);
         var networkIds = new NetworkIdRegistry();
         var map = NewMap(world);
 
-        var far = CreateHome(world, economy, "Far", new TileCoord(500, 500), neighbourhood: 0.9f);
+        var home = CreateHome(world, economy, "Home", new TileCoord(10, 10), neighbourhood: 0.5f);
         var genos = NewGenos(world, economy, networkIds, new TileCoord(0, 0));
 
         var result = new PlayerOnboarding(world, economy, networkIds, map).TryOnboard(PlayerId, genos, Tick);
 
         Assert.NotNull(result);
-        Assert.Equal(far, UnitPropertyOf(world, genos));               // the grant still happens
-        // The far home is granted and the walk is STATED: 1,000 routed tiles from (0,0) to (500,500),
-        // far above the 512-tile budget, so the slice's row 1 cannot do it in one span. (Before GLF-71
-        // the same walk was -1: the pathfinder could not route it at all. The number is what the
-        // placement clause asks for either way.)
-        Assert.Equal(1_000, result!.UnitWalkTiles);
-        Assert.True(result.UnitWalkTiles > PlayerOnboarding.WalkBudgetTiles);
+        Assert.Equal(home, UnitPropertyOf(world, genos));
+        // The walk a session starts with is zero: the life is AT the door, not 20 tiles from it.
+        Assert.Equal(new TileCoord(10, 10), world.Get<TilePosition>(genos).Tile);
+        Assert.Equal(0, result!.UnitWalkTiles);
+    }
+
+    [Fact]
+    public void The_home_is_chosen_so_the_seat_and_a_shop_are_both_within_the_walk_budget()
+    {
+        var world = World.Create();
+        var economy = new EconomyContext(world);
+        var networkIds = new NetworkIdRegistry();
+        var map = NewMap(world);
+
+        // The policy order alone would grant the FAR one: same rent, much better neighbourhood.
+        var far = CreateHome(world, economy, "Far", new TileCoord(500, 500), neighbourhood: 0.9f);
+        var near = CreateHome(world, economy, "Near", new TileCoord(10, 10), neighbourhood: 0.2f);
+        Assert.True(far != near);
+
+        // …but only the near one has an employer (and so a shop) at its door.
+        var employer = CreateEmployer(world, economy, networkIds, "Near Co", new TileCoord(20, 20));
+        var genos = NewGenos(world, economy, networkIds, new TileCoord(0, 0));
+
+        var result = new PlayerOnboarding(world, economy, networkIds, map).TryOnboard(PlayerId, genos, Tick);
+
+        Assert.NotNull(result);
+        Assert.Equal(near, UnitPropertyOf(world, genos));
+        Assert.Equal(new TileCoord(10, 10), world.Get<TilePosition>(genos).Tile);
+        Assert.Equal(0, result!.UnitWalkTiles);                        // standing at the home's door
+        Assert.Equal(20, result.OfficeWalkTiles);                      // (10,10) -> (20,20), routed
+        Assert.Equal(20, result.ShopWalkTiles);                        // the grocer is an office here
+        Assert.Equal(NetworkIdOf(world, employer), result.ShopNetworkId);
+        Assert.True(result.OfficeWalkTiles <= PlayerOnboarding.WalkBudgetTiles);
+        Assert.True(result.ShopWalkTiles <= PlayerOnboarding.WalkBudgetTiles);
+    }
+
+    [Fact]
+    public void The_seat_and_the_shop_are_measured_from_the_home_not_from_the_mint_tile()
+    {
+        var world = World.Create();
+        var economy = new EconomyContext(world);
+        var networkIds = new NetworkIdRegistry();
+        var map = NewMap(world);
+
+        // A home 400 routed tiles from the mint tile, with the employer right beside the home. From the
+        // mint tile the office would be 420 tiles away; from the home's door it is 10. Rows 2 and 3 are
+        // the walks a session takes, so the number published must be the second one.
+        CreateHome(world, economy, "Home", new TileCoord(200, 200), neighbourhood: 0.5f);
+        CreateEmployer(world, economy, networkIds, "Next Door", new TileCoord(210, 200));
+        var genos = NewGenos(world, economy, networkIds, new TileCoord(0, 0));
+
+        var result = new PlayerOnboarding(world, economy, networkIds, map).TryOnboard(PlayerId, genos, Tick);
+
+        Assert.NotNull(result);
+        Assert.Equal(0, result!.UnitWalkTiles);
+        Assert.Equal(10, result.OfficeWalkTiles);
+        Assert.Equal(10, result.ShopWalkTiles);
+    }
+
+    [Fact]
+    public void A_home_whose_door_cannot_be_stood_on_is_still_granted_and_its_walk_is_stated()
+    {
+        var world = World.Create();
+        var economy = new EconomyContext(world);
+        var networkIds = new NetworkIdRegistry();
+        var map = NewMap(world, water: new HashSet<TileCoord> { new(10, 10) });
+
+        var home = CreateHome(world, economy, "Home", new TileCoord(10, 10), neighbourhood: 0.5f);
+        var genos = NewGenos(world, economy, networkIds, new TileCoord(0, 0));
+
+        var result = new PlayerOnboarding(world, economy, networkIds, map).TryOnboard(PlayerId, genos, Tick);
+
+        Assert.NotNull(result);
+        Assert.Equal(home, UnitPropertyOf(world, genos));               // the grant still happens
+        Assert.Equal(new TileCoord(0, 0), world.Get<TilePosition>(genos).Tile);   // never teleported into water
+        Assert.Equal(-1, result!.UnitWalkTiles);                        // and there is no walk to that door
+    }
+
+    [Fact]
+    public void A_stocked_shop_beats_an_emptied_one_that_is_nearer()
+    {
+        var world = World.Create();
+        var economy = new EconomyContext(world);
+        var networkIds = new NetworkIdRegistry();
+        var map = NewMap(world);
+
+        CreateHome(world, economy, "Home", new TileCoord(100, 100), neighbourhood: 0.5f);
+        var near = CreateEmployer(world, economy, networkIds, "Near", new TileCoord(105, 100));
+        var far = CreateEmployer(world, economy, networkIds, "Far", new TileCoord(120, 100));
+
+        // The near store has been emptied (its rows carry no stock); the far one has food on the shelf.
+        // A fresh world has NO inventory rows at all, and that is not "unstocked" — see ShopCandidates.
+        AddShelf(world, near, stock: 0);
+        AddShelf(world, far, stock: 5);
+
+        var genos = NewGenos(world, economy, networkIds, new TileCoord(0, 0));
+
+        var result = new PlayerOnboarding(world, economy, networkIds, map).TryOnboard(PlayerId, genos, Tick);
+
+        Assert.NotNull(result);
+        Assert.Equal(NetworkIdOf(world, far), result!.ShopNetworkId);
+        Assert.Equal(20, result.ShopWalkTiles);                        // (100,100) -> (120,100)
+        // The SEAT is unaffected: it is the nearest employer that can hire, which is the near one.
+        Assert.Equal(NetworkIdOf(world, near), result.OfficeNetworkId);
+        Assert.Equal(5, result.OfficeWalkTiles);
+    }
+
+    [Fact]
+    public void A_world_with_no_shop_and_no_employer_says_so_in_numbers_not_prose()
+    {
+        var world = World.Create();
+        var economy = new EconomyContext(world);
+        var networkIds = new NetworkIdRegistry();
+        var map = NewMap(world);
+
+        CreateHome(world, economy, "Home", new TileCoord(10, 10), neighbourhood: 0.5f);
+        var genos = NewGenos(world, economy, networkIds, new TileCoord(0, 0));
+
+        var result = new PlayerOnboarding(world, economy, networkIds, map).TryOnboard(PlayerId, genos, Tick);
+
+        Assert.NotNull(result);
+        Assert.Equal(new TileCoord(10, 10), world.Get<TilePosition>(genos).Tile);   // the home is real
+        Assert.Equal(0, result!.UnitWalkTiles);
+        Assert.Equal(0UL, result.ShopNetworkId);
+        Assert.Equal(-1, result.ShopWalkTiles);
+        Assert.Equal(0UL, result.OfficeNetworkId);
+        Assert.Equal(-1, result.OfficeWalkTiles);
     }
 
     [Fact]
@@ -108,10 +210,12 @@ public sealed class PlayerOnboardingReachTests
 
     // ── a synthetic world: all-land 1024x1024, so TilePathfinder routes for real ─────────────
 
-    private static MapContext NewMap(World world)
+    private static MapContext NewMap(World world, HashSet<TileCoord>? water = null)
     {
         var options = new MapOptions { MapId = "reach-test", Width = 1024, Height = 1024, Seed = 1 };
-        var grid = TileGrid.Lazy(options.Bounds, _ => TileFlags.Land);
+        var grid = TileGrid.Lazy(
+            options.Bounds,
+            tile => water is not null && water.Contains(tile) ? TileFlags.Water : TileFlags.Land);
         var generated = new GeneratedMap
         {
             Options = options,
@@ -160,6 +264,17 @@ public sealed class PlayerOnboardingReachTests
             companyId, officeId, "Engineer", Money.FromUnits(900m), Skill.None, seats: 1, Tick);
         return office;
     }
+
+    /// <summary>One grocery shelf row for a store, with the given stock — the world's own storage shape.</summary>
+    private static void AddShelf(World world, Entity store, int stock)
+    {
+        world.Create(
+            new StoreInventory { ItemIndex = 0, Stock = stock, CurrentPrice = Money.FromUnits(3m), LastRestockTick = Tick },
+            new StoreStockLink { Store = store });
+    }
+
+    private static ulong NetworkIdOf(World world, Entity entity) =>
+        world.Has<NetworkId>(entity) ? world.Get<NetworkId>(entity).Value : 0UL;
 
     private static Entity PropertyNamed(World world, string name)
     {
