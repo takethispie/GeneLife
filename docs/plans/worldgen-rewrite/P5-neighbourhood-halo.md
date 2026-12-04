@@ -47,8 +47,15 @@ earlier pass's layer inside the padded set.
 ## Which passes consume the halo today: none in production
 
 Every pass in `MapGenerator.CreatePipeline()` declares `ReadRadius => 0` and is a per-tile function of the
-immutable coarse models: `TerrainSamplePass` (biome), `SettlementSitingPass`, `LandUsePass`, `RoadPass`,
-`RasteriserPass`. `RasteriserPass` is the only one that looks a couple of tiles past a tile — it does so by
+immutable coarse models — the complete list, because `ComputePassManifest()` serialises **every** pass in
+that pipeline with its radius: `TerrainSamplePass` (biome), `SettlementSitingPass`, `LandUsePass`,
+`RoadPass`, `RasteriserPass`.
+
+`TerrainClassifyPass` also declares `ReadRadius => 0` (`Genelife.Domain/Map/Generation/TerrainClassifyPass.cs:43`),
+but it is **not** in `CreatePipeline()` and therefore not in the manifest: it is the pinned legacy classifier
+that `RenderLegacyChunk` uses for a sub-product world, while a product world is the five passes above. It is
+listed here so the pass inventory is exhaustive and the next reader does not have to find it. `RasteriserPass`
+is the only one that looks a couple of tiles past a tile — it does so by
 rasterising its own expanded region internally (`margin = CleanupWindowTiles + ShoreBandTiles + 2`), a
 local-pass workaround that P5 now makes unnecessary *for a future pass*, but rewriting it is outside this
 phase.
@@ -60,7 +67,8 @@ That has a hard consequence, and it is the reason P5 ships the class and not a c
 > production pass to a non-zero radius, or adding a neighbourhood pass, is therefore a manifest change and
 > a separate card.
 
-So P5 changes **no tiles**. The code that decides that is the `ReadRadius => 0` on every production pass:
+So P5 changes **no tiles**. The code that decides that is the `ReadRadius => 0` on every pass in the
+pipeline the manifest is computed from (and, for the legacy world, on `TerrainClassifyPass` too):
 `Execute` resolves the halo to 0 and takes the unpadded path, so `develop` and this branch produce the same
 world and schema 19 restores unchanged. A difference would have been reported, not tuned away — there is
 none to report.
