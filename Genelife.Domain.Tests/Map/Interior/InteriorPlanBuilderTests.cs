@@ -1,0 +1,180 @@
+using Genelife.Api.DTOs;
+using Genelife.Api.Services;
+using Genelife.Enums;
+using Genelife.Map;
+
+namespace Genelife.UnitTests.Map.Interior;
+
+/// <summary>
+/// The interior plan read model (track-05 interiors spec §1, §3, §6; GLF-7).
+///
+/// <para>
+/// What is pinned: the nine room types closed, the programme arithmetic with its caps, bedrooms following the
+/// <b>unit</b> and never the footprint, <c>roomId</c> stability, three occupancy states and no fourth,
+/// <c>specHash</c> covering structure only, and an empty <c>affordances[]</c> being geometry rather than a
+/// hole.
+/// </para>
+/// </summary>
+public class InteriorPlanBuilderTests
+{
+    private static InteriorPlanSource Residential(int width, int height, int capacity, int revision = 1) =>
+        new(100, BuildingKind.Residential, width, height, revision,
+            UnitNetworkId: 900, UnitTier: HousingTier.Basic, UnitCapacity: capacity);
+
+    [Fact]
+    public void Every_room_type_is_one_of_the_nine()
+    {
+        foreach (var kind in Enum.GetValues<BuildingKind>())
+        {
+            var plan = InteriorPlanBuilder.Build(
+                new InteriorPlanSource(1, kind, 64, 64, Revision: 3));
+
+            Assert.All(plan.Rooms, room => Assert.Contains(room.RoomType, InteriorPlanBuilder.RoomTypes));
+        }
+    }
+
+    [Fact]
+    public void A_home_is_hall_living_kitchen_bath_bedroom_in_that_order()
+    {
+        var plan = InteriorPlanBuilder.Build(Residential(20, 20, capacity: 2));
+
+        Assert.Equal(
+            new[] { "hall", "living", "kitchen", "bath", "bedroom" },
+            plan.Rooms.Select(room => room.RoomType));
+        Assert.Equal(900UL, plan.UnitNetworkId);
+    }
+
+    [Fact]
+    public void Bedrooms_follow_the_unit_not_the_footprint()
+    {
+        // Same footprint, two different units: the room list follows the unit that is rented, not the
+        // block's area (§1.1). A 20-tile home with a capacity-3 unit has two bedrooms; capacity 2 has one.
+        var small = InteriorPlanBuilder.Build(Residential(20, 20, capacity: 2));
+        var large = InteriorPlanBuilder.Build(Residential(20, 20, capacity: 3));
+
+        Assert.Single(small.Rooms, room => room.RoomType == "bedroom");
+        Assert.Equal(2, large.Rooms.Count(room => room.RoomType == "bedroom"));
+    }
+
+    [Fact]
+    public void The_repeated_room_follows_the_footprint_and_respects_its_cap()
+    {
+        // Office base is hall, storeroom, office; extra = clamp((area − 20) / 40, 0, cap − 1) and cap is 4,
+        // so an 180-tile office repeats the office 3 times and a 600-tile one still 3 — the cap holds.
+        var medium = InteriorPlanBuilder.Build(new InteriorPlanSource(1, BuildingKind.Office, 20, 9, 1));
+        var huge = InteriorPlanBuilder.Build(new InteriorPlanSource(1, BuildingKind.Office, 60, 10, 1));
+
+        Assert.Equal(4, medium.Rooms.Count(room => room.RoomType == "office"));
+        Assert.Equal(4, huge.Rooms.Count(room => room.RoomType == "office"));
+        Assert.Equal("hall", medium.Rooms[0].RoomType);
+        Assert.Equal("storeroom", medium.Rooms[1].RoomType);
+    }
+
+    [Fact]
+    public void Room_ids_are_stable_and_indexed_in_programme_order()
+    {
+        var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(1, BuildingKind.School, 40, 20, 2));
+
+        for (var index = 0; index < plan.Rooms.Count; index++)
+        {
+            var room = plan.Rooms[index];
+            Assert.Equal(index, room.Order);
+            Assert.Equal($"room:{room.RoomType}:{index}", room.RoomId);
+        }
+
+        // The same facts give the same ids; a client cache can match a room across a refresh.
+        var again = InteriorPlanBuilder.Build(new InteriorPlanSource(1, BuildingKind.School, 40, 20, 2));
+        Assert.Equal(plan.Rooms.Select(room => room.RoomId), again.Rooms.Select(room => room.RoomId));
+    }
+
+    [Fact]
+    public void An_object_with_no_evaluable_affordance_is_geometry_not_a_hole()
+    {
+        // §2 rule: an object is published only when the server can evaluate an affordance — and when it
+        // cannot, the object is still drawn as geometry with an empty list. It is not omitted and no
+        // affordance is invented to fill it.
+        var plan = InteriorPlanBuilder.Build(Residential(20, 20, capacity: 2));
+
+        var kitchen = Assert.Single(plan.Rooms, room => room.RoomType == "kitchen");
+        var table = Assert.Single(kitchen.Objects, obj => obj.ObjectType == "table");
+
+        Assert.Empty(table.Affordances);
+        Assert.Contains(kitchen.Objects, obj => obj.ObjectType == "larder");
+        Assert.All(kitchen.Objects, obj => Assert.Empty(obj.Affordances));
+    }
+
+    [Fact]
+    public void Occupancy_is_occupied_head_first_when_the_unit_has_a_household()
+    {
+        var occupants = new List<InteriorOccupantDto>
+        {
+            new(9001, "Wren", "Head"),
+            new(9002, "Sam", "Partner"),
+            new(9003, "Ada", "Child")
+        };
+
+        var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
+            100, BuildingKind.Residential, 20, 20, 1,
+            UnitNetworkId: 900, UnitTier: HousingTier.Basic, UnitCapacity: 3,
+            Occupants: occupants));
+
+        Assert.NotNull(plan.Occupancy);
+        Assert.Equal("occupied", plan.Occupancy!.State);
+        Assert.Equal(new ulong[] { 9001, 9002, 9003 }, plan.Occupancy.Occupants.Select(member => member.GenosNetworkId));
+    }
+
+    [Fact]
+    public void A_vacant_dwelling_is_vacant_never_zero_residents()
+    {
+        var plan = InteriorPlanBuilder.Build(Residential(20, 20, capacity: 2));
+
+        Assert.NotNull(plan.Occupancy);
+        Assert.Equal("vacant", plan.Occupancy!.State);
+        Assert.Empty(plan.Occupancy.Occupants);
+        Assert.NotEqual("0 residents", plan.Occupancy.State);
+    }
+
+    [Fact]
+    public void A_non_dwelling_has_no_occupancy_field_at_all()
+    {
+        // Not an empty list, not a zero, not a placeholder: the field is null, which is the third state.
+        foreach (var kind in new[] { BuildingKind.Office, BuildingKind.School, BuildingKind.Store, BuildingKind.Civic })
+        {
+            var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(1, kind, 40, 40, 1));
+
+            Assert.Null(plan.Occupancy);
+            Assert.Null(plan.UnitNetworkId);
+        }
+    }
+
+    [Fact]
+    public void SpecHash_covers_structure_and_never_household_state()
+    {
+        var a = InteriorPlanBuilder.Build(Residential(20, 20, capacity: 2, revision: 7));
+        var sameFacts = InteriorPlanBuilder.Build(Residential(20, 20, capacity: 2, revision: 7));
+
+        Assert.Equal(a.SpecHash, sameFacts.SpecHash);
+
+        // A new revision, a different unit, a different footprint or capacity is a new plan.
+        Assert.NotEqual(a.SpecHash, InteriorPlanBuilder.Build(Residential(20, 20, 2, revision: 8)).SpecHash);
+        Assert.NotEqual(a.SpecHash, InteriorPlanBuilder.Build(Residential(24, 20, 2, revision: 7)).SpecHash);
+        Assert.NotEqual(a.SpecHash, InteriorPlanBuilder.Build(new InteriorPlanSource(
+            100, BuildingKind.Residential, 20, 20, 7, UnitNetworkId: 901,
+            UnitTier: HousingTier.Basic, UnitCapacity: 2)).SpecHash);
+        Assert.NotEqual(a.SpecHash, InteriorPlanBuilder.Build(Residential(20, 20, capacity: 3, revision: 7)).SpecHash);
+    }
+
+    [Fact]
+    public void Occupants_do_not_move_the_spec_hash()
+    {
+        // The one that would thrash the cache: a household moving in or out must not look like a new world.
+        var empty = InteriorPlanBuilder.Build(Residential(20, 20, capacity: 2));
+        var lived = InteriorPlanBuilder.Build(new InteriorPlanSource(
+            100, BuildingKind.Residential, 20, 20, 1,
+            UnitNetworkId: 900, UnitTier: HousingTier.Basic, UnitCapacity: 2,
+            Occupants: new List<InteriorOccupantDto> { new(9001, "Wren", "Head") }));
+
+        Assert.Equal(empty.SpecHash, lived.SpecHash);
+        Assert.NotEqual(empty.Occupancy!.State, lived.Occupancy!.State);
+    }
+}
