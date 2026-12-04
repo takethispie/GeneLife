@@ -223,7 +223,11 @@ public sealed partial class PlayerActionService
             return PlayerActionResult.Reject(PlayerRefusal.NotAvailable, "That building has no entrance to walk to.");
 
         var entry = world.Get<Placement>(plan.Building).Entry;
-        if (!WalkCommand.TryStart(world, movementIndex, genos, entry, mapVersion(), tick))
+        var start = WalkCommand.TryStart(world, movementIndex, genos, entry, mapVersion(), tick, map);
+        if (start == WalkStart.NoRoute)
+            return PlayerActionResult.Reject(PlayerRefusal.OutOfRange,
+                "There is no way to walk there.");
+        if (start == WalkStart.Unavailable)
             return PlayerActionResult.Reject(PlayerRefusal.WorldNotReady, "Your genos is not available.");
 
         // The catalogue declares the walk's duration; the action must carry it, or the dial promises a time
@@ -616,6 +620,20 @@ public sealed partial class PlayerActionService
         world.IsAlive(entity) && world.Has<NetworkId>(entity)
             ? world.Get<NetworkId>(entity).Value
             : 0UL;
+
+    /// <summary>
+    /// True when a walk from where the genos stands to <paramref name="entry"/> can be routed. Uses the
+    /// SAME <see cref="WalkCommand.FindRoute"/> the submission uses, so the dial cannot offer a walk the
+    /// apply would refuse. A world with no live map cannot answer this — it is not a no, so the walk stays
+    /// available and the pathfinder's queue answers later, exactly as before.
+    /// </summary>
+    private bool CanWalkTo(Entity genos, TileCoord entry)
+    {
+        if (map is null || !world.Has<TilePosition>(genos))
+            return true;
+
+        return WalkCommand.FindRoute(map, world.Get<TilePosition>(genos).Tile, entry) is not null;
+    }
 
     private bool Near(Entity genos, Entity building)
     {

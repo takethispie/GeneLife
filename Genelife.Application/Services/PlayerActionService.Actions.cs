@@ -1332,6 +1332,8 @@ public sealed partial class PlayerActionService
 
         if (Near(genos, property))
             return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "You are already home.");
+        if (!CanWalkTo(genos, world.Get<Placement>(property).Entry))
+            return ActionEvaluation.Refuse(PlayerRefusal.OutOfRange, "There is no way to walk there.");
 
         return ActionEvaluation.Allow(
             durationTicks: TravelDuration(genos, property),
@@ -1352,6 +1354,8 @@ public sealed partial class PlayerActionService
 
         if (Near(genos, office))
             return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "You are already at work.");
+        if (!CanWalkTo(genos, world.Get<Placement>(office).Entry))
+            return ActionEvaluation.Refuse(PlayerRefusal.OutOfRange, "There is no way to walk there.");
 
         return ActionEvaluation.Allow(
             durationTicks: TravelDuration(genos, office),
