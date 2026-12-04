@@ -173,6 +173,34 @@ public class RefusalMappingTests
         }
     }
 
+    [Fact]
+    public void Venue_activity_codes_map_onto_reasons_that_already_exist()
+    {
+        // GLF-35: five codes the venue emits and the mapping did not name, so a player hitting a closed cafe
+        // saw the client's version-skew state where a sentence should be — every evening. The ruling is
+        // codes grow, reasons do not: each maps onto a reason the design already owns.
+        var expected = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["venue_closed"] = "not_open",
+            ["activity_not_allowed"] = "not_open",
+            ["no_food"] = "no_stock",
+            ["activity_cooldown"] = "busy",
+            ["suspended"] = "not_open"
+        };
+
+        var reasons = ParseReasons(Read(MappingPath)).Select(reason => reason.Key).ToHashSet(StringComparer.Ordinal);
+        var codes = ParseCodes(Read(MappingPath)).ToDictionary(code => code.Value, StringComparer.Ordinal);
+
+        foreach (var (code, reason) in expected)
+        {
+            Assert.True(codes.TryGetValue(code, out var row),
+                $"{code} is emitted by Genelife.Domain/Social/VenueActivityService.cs but mapped nowhere: " +
+                "the client renders the skew state instead of a sentence.");
+            Assert.Equal(reason, row!.Reason);
+            Assert.Contains(row.Reason, reasons);
+        }
+    }
+
     /// <summary>The shipped client already phrases codes; every one of them must have a reason.</summary>
     [Fact]
     public void No_reason_is_dead()
