@@ -1999,7 +1999,7 @@ private readonly NetworkIdRegistry networkIds = new();
             // PlayerOnboarding refuses a life that already owns a wallet, household or job, so the two
             // guards independently make a second grant impossible.
             if (economy is not null)
-                new PlayerOnboarding(world, economy, networkIds).TryOnboard(playerId, entity, tick);
+                new PlayerOnboarding(world, economy, networkIds, mapContext).TryOnboard(playerId, entity, tick);
         }
     }
 
