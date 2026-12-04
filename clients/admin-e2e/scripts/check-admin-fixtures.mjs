@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -78,7 +78,36 @@ if (failures.length > 0) {
   console.error("Update clients/admin-e2e/e2e/admin/family-fixtures.ts to match FamilyStatus.cs.");
   process.exitCode = 1;
 } else {
-  console.info(`Admin family fixtures match ${dtoProperties.size} C# DTO shapes.`);
+  // The scope has to be true in the output, not only in the header comment: a
+  // reader who sees "20 DTO shapes" will otherwise take it for the whole admin
+  // surface. Both halves are derived from the tree, so a sixth fixture family
+  // names itself here the day it is added, without anyone updating this line.
+  const unguarded = stubbingFilesOutsideTheGuardedFamily();
+  console.info(
+    `Admin fixtures: FAMILY ONLY — ${dtoProperties.size} C# DTO types in e2e/admin/family-fixtures.ts ` +
+      `checked against Genelife.Contracts/Dtos/FamilyStatus.cs, by key name (not types, not values).`
+  );
+  console.info(
+    unguarded.length === 0
+      ? "No other admin fixture family exists in this tree."
+      : `Not shape-checked here (own stubbed payloads, never compared to a C# DTO): ${unguarded.join(", ")}.`
+  );
+}
+
+/**
+ * The stub files that carry their own payloads and are therefore NOT guarded by
+ * this script. Mechanical, not a list: a file stubs when it calls `page.route(`,
+ * and it is guarded when it takes its payloads from `family-fixtures`.
+ */
+function stubbingFilesOutsideTheGuardedFamily() {
+  const adminDir = join(root, "e2e", "admin");
+  return readdirSync(adminDir)
+    .filter((name) => name.endsWith(".ts"))
+    .filter((name) => {
+      const source = readFileSync(join(adminDir, name), "utf8");
+      return source.includes("page.route(") && !source.includes("from \"./family-fixtures\"");
+    })
+    .sort();
 }
 
 function parseDtoProperties(source) {
