@@ -1,10 +1,40 @@
 name: ci
 
 on:
+  # `push:` is UNFILTERED ON PURPOSE — do NOT "tidy" the asymmetry into a bug.
+  #
+  # Filtering `push:` makes the tip look unguarded: the commit that lands carries no `unit`/`admin-e2e`
+  # at all, so any reader of "the tip's checks" (a guard, the lander's post-merge audit, a human) reads
+  # `missing` on a CORRECT landing. This repo has no `develop-guard.yml` today (only ci.yml and
+  # performance.yml), so the price is smaller here than on GeneLife.Desktop — but the rule is the rule,
+  # and the next repo that copies this file may have a guard. The asymmetry is the design:
+  # `pull_request:` skips docs, `push:` never does.
   push:
-    branches: [master]
+    branches: [master]      # UNFILTERED on purpose — see the comment above
   pull_request:
+    # PO ruling 2026-12-04 (GLF-51): "docs-only PRs must not spend a run — land on review."
+    #
+    # The price, stated so nobody re-opens the filter: a docs-only PR now spends no run AND cannot
+    # auto-merge. The lander requires `unit` + `admin-e2e` green on the PR
+    # (`scripts/auto_lander.py` REQUIRED_CHECKS :106; `verify_checks` refuses anything that is not
+    # `completed + success`, `missing` included), so a docs PR reports "required checks not green:
+    # unit=missing, admin-e2e=missing" and god hand-merges it on review. A required check that never
+    # appears is not a failed check — it is a PR that is not eligible for the lander. That is the
+    # accepted price, and a docs-only PR's body says so: "docs only, no run spent, hand-merge on review".
+    #
+    # WHAT IS IGNORED, and why nothing executable can hide in it. This is deliberately NARROWER than
+    # the Desktop's `docs/**` + `**/*.md`, because this repo's docs tree is not prose-only: it holds
+    # `docs/research/tools/scan_terrain_blocks.py` (a script) and `docs/archive/terrain-manifest.json`
+    # (machine-read data), and `GDD/` holds html/css/js mockups beside its markdown. A blanket
+    # `docs/**` would let a code change ride in on an exemption, so the filter lists prose and static
+    # artifacts by extension instead. Nothing below is consumed by `unit` or `admin-e2e`.
+    paths-ignore:
+      - '**/*.md'          # markdown anywhere: docs/, GDD/, clients/, root README/CONTRIBUTING
+      - 'docs/**/*.txt'
+      - 'docs/**/*.png'
+      - 'docs/**/*.html'   # static review artifacts; nothing builds or serves them
   merge_group:
+    # NOT filtered: a merge-queue entry must run the checks it is queued for, or the queue is a lie.
 
 concurrency:
   group: ci-${{ github.ref }}
