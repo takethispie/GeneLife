@@ -78,7 +78,12 @@ const world = {
   economy: {},
   housing: {},
   lifecycle: {},
-  recentLedger: []
+  recentLedger: [],
+  // Present-and-null rather than absent: both are nullable on WorldDataStatus,
+  // and the Map page binds neither. Declared here so the payload is a complete
+  // WorldDataStatus shape and a future key cannot slip in unnoticed.
+  map: null,
+  schedule: null
 };
 
 /**
@@ -179,7 +184,8 @@ function respond(
       buildings: createdMap.buildings,
       population: 24,
       players: 1,
-      elapsedMs: 321
+      elapsedMs: 321,
+      startTick: 0
     });
   }
 

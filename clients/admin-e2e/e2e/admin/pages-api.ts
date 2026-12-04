@@ -142,7 +142,12 @@ const worldData = {
     health: []
   },
   map: null,
-  recentLedger: []
+  recentLedger: [],
+  // The day-ribbon read model. Null, not absent: `WorldDataStatus.Schedule` is
+  // nullable, so the wire carries the key and the client binds null. This
+  // fixture omitted it, which `check:admin-fixtures` reported as one missing key
+  // the day the guard reached `/api/data`.
+  schedule: null
 };
 
 const housingOverview = {
@@ -266,7 +271,25 @@ const table: { path: string | RegExp; body: unknown }[] = [
   { path: "/api/simulation/status", body: { isRunning: true } },
   { path: "/api/data", body: worldData },
   { path: "/api/economy/overview", body: worldData.economy },
-  { path: "/api/economy/fiscal", body: { governmentBalance: 200, pensionBalance: 80 } },
+  {
+    path: "/api/economy/fiscal",
+    // The full FiscalStatus: Economy.razor renders government, pension, loans-out
+    // and bank-interest-pool, so a two-key payload was already showing two zeros
+    // it never meant to show. The other six are zero because this fixture models
+    // no tax collection; they are present because the DTO is.
+    body: {
+      governmentBalance: 200,
+      incomeTaxCollected: 0,
+      corporateTaxCollected: 0,
+      benefitsPaid: 0,
+      officeCostsCollected: 0,
+      pensionBalance: 80,
+      pensionContributions: 0,
+      bankBalance: 0,
+      bankInterestPool: 0,
+      totalLoanOutstanding: 0
+    }
+  },
   { path: "/api/economy/metrics/history", body: [] },
   { path: "/api/economy/ledger", body: [] },
   { path: "/api/housing/overview", body: housingOverview },
