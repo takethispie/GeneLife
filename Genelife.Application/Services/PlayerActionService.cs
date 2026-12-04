@@ -199,7 +199,8 @@ public sealed partial class PlayerActionService
             PlayerActionKind.TryForChild => ApplyTryForChild(genos, evaluation, tick),
             PlayerActionKind.NameChild => ApplyNameChild(genos, evaluation, tick),
             PlayerActionKind.ChooseContinuation => ApplyChooseContinuation(playerId, genos, evaluation, tick),
-            PlayerActionKind.GoHome or PlayerActionKind.GoToWork => ApplyWalk(genos, evaluation, tick),
+            PlayerActionKind.GoHome or PlayerActionKind.GoToWork or PlayerActionKind.WalkToBuilding =>
+                ApplyWalk(genos, evaluation, tick),
             PlayerActionKind.EnterBuilding => ApplyEnterBuilding(playerId, genos, evaluation, tick),
             PlayerActionKind.TalkToGenos => ApplyTalk(genos, evaluation),
             PlayerActionKind.Sleep or PlayerActionKind.Shower or PlayerActionKind.UseToilet =>

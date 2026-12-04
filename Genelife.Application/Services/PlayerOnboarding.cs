@@ -73,6 +73,12 @@ public sealed class PlayerOnboarding
     /// <see cref="MovementOptions.MaxPathLength"/> (<b>4,096</b> tiles), the number the pathfinder is
     /// actually called with, so a "reachable" home is both walkable and affordable.</para>
     ///
+    /// <para><b>This is the DESIGN number; <see cref="MovementOptions.MaxPathLength"/> is the GUARD.</b>
+    /// 4,096 bounds the route search (≈3.3 µs/expansion, a failed request costs the cap, ~25 % of a tick's
+    /// pathfinding budget) and exists because a search bounded only by length sprayed ~20 GB in one tick at
+    /// the 32,000 extent. When a walk is refused there, the answer is the geometry — never this constant's
+    /// sibling.</para>
+    ///
     /// <para><b>Those are two different limits and the second one is the surprise.</b> The cap bounds a
     /// path's length AND the pathfinder's node expansions (<see cref="TilePathfinder"/>), and on open
     /// ground the tie-break expands the whole Manhattan rectangle between start and goal (~N²/2 nodes

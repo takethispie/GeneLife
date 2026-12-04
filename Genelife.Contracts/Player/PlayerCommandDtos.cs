@@ -52,7 +52,15 @@ public enum PlayerActionKind : byte
     Shower = 23,
 
     /// <summary>Use the toilet at home: 33 ticks, 5 in-game minutes (GLF-18).</summary>
-    UseToilet = 24
+    UseToilet = 24,
+
+    /// <summary>
+    /// Walk to a building the player names. GLF-85: every other movement verb goes only to the
+    /// player's own home or workplace, so a shop the catalogue can name was a counter no dial could
+    /// reach. Same route machinery and refusal vocabulary as <see cref="GoToWork"/>; the target is a
+    /// building's network id, the token the catalogue already publishes for shops and venues.
+    /// </summary>
+    WalkToBuilding = 25
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -119,6 +127,9 @@ public static class PlayerActionPayloads
 
     /// <summary>The building to enter, by network id.</summary>
     public sealed record EnterBuilding(ulong BuildingNetworkId);
+
+    /// <summary>The building to walk to, by network id — the same token <see cref="EnterBuilding"/> takes.</summary>
+    public sealed record WalkToBuilding(ulong BuildingNetworkId);
 
     /// <summary>The resident to talk to, by genos network id.</summary>
     public sealed record TalkToGenos(ulong TargetGenosNetworkId);
