@@ -8882,10 +8882,19 @@ private readonly NetworkIdRegistry networkIds = new();
             world.Query(in new QueryDescription().WithAll<TrustAccount, NetworkId>(),
                 (Entity entity, ref TrustAccount trust, ref NetworkId networkId) =>
                 {
+                    var beneficiaryId = GetNetworkId(world, trust.Beneficiary);
+                    // A trust outlives its beneficiary when the beneficiary dies (the entity is
+                    // destroyed, so the id resolves to 0). Restore refuses such a row -- "Trust N
+                    // references a missing beneficiary 0" -- and that threw away the WHOLE world
+                    // on the next boot. An orphaned trust is unreachable state: it is not saved,
+                    // so the document it lives in still restores.
+                    if (beneficiaryId == 0)
+                        return;
+
                     persistedTrusts.Add(new PersistedTrust
                     {
                         NetworkId = networkId.Value,
-                        BeneficiaryNetworkId = GetNetworkId(world, trust.Beneficiary),
+                        BeneficiaryNetworkId = beneficiaryId,
                         GuardianNetworkId = GetNetworkId(world, trust.Guardian),
                         BalanceCents = trust.Balance.Cents,
                         CreatedTick = trust.CreatedTick,
