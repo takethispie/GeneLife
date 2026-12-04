@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Genelife.Api.DTOs;
 
 public class GenosStatus
@@ -19,8 +21,20 @@ public class GenosStatus
     public bool HasMoveTarget { get; set; }
     public int MoveTargetX { get; set; }
     public int MoveTargetY { get; set; }
-    public decimal WalletBalance { get; set; }
-    public decimal SavingsBalance { get; set; }
+    /// <summary>
+    /// This genos' money, in the world currency. <b>Absent on the wire for a player</b> (GLF-72, PO ruling
+    /// 2026-12-04: needs are public, per-genos money is operator-only), which is why the type is nullable
+    /// and the field is omitted rather than sent as <c>0</c> — <b>a <c>0</c> is a real balance</b>, and a
+    /// player cannot tell "broke" from "not yours to see" if we send it. An admin receives the number.
+    /// Read the player's own money from the endpoints that resolve identity server-side
+    /// (<c>/api/player/me</c>, <c>/api/causes/me</c>), never from this town read.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? WalletBalance { get; set; }
+
+    /// <summary>As <see cref="WalletBalance"/>: absent for a player, a number for an operator.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? SavingsBalance { get; set; }
     public decimal UnmetDemand { get; set; }
     public ulong? HouseholdNetworkId { get; set; }
     public ulong? HousingUnitNetworkId { get; set; }
@@ -37,4 +51,17 @@ public class GenosStatus
     public string Seniority { get; set; } = string.Empty;
     public bool IsDead { get; set; }
     public AppearanceDto? Appearance { get; set; }
+
+    /// <summary>
+    /// A copy of this row with the per-genos money removed — the shape a <c>Player</c> caller receives.
+    /// A copy, never an edit: the same <see cref="GenosStatus"/> instances are shared by the cached town
+    /// payload that admins read, and nulling them in place would empty the operator's view (GLF-72).
+    /// </summary>
+    public GenosStatus WithoutMoney()
+    {
+        var copy = (GenosStatus)MemberwiseClone();
+        copy.WalletBalance = null;
+        copy.SavingsBalance = null;
+        return copy;
+    }
 }
