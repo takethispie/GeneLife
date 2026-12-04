@@ -41,7 +41,7 @@ public sealed class EconomyLedgerRoutePolicyTests
     }
 
     [Fact]
-    public void A_player_world_read_carries_no_ledger_but_keeps_every_other_section()
+    public void The_redacted_world_read_keeps_every_section_it_is_not_hiding()
     {
         var live = new WorldDataStatus
         {
@@ -57,13 +57,19 @@ public sealed class EconomyLedgerRoutePolicyTests
             }
         };
 
-        var playerView = live.WithoutOperatorLedger();
+        var playerView = live.WithoutPerGenosMoney();
 
-        Assert.Empty(playerView.RecentLedger);
+        // The route-level assertions (no money, no ledger on the wire for a player, all present for an
+        // operator) live in WorldDataRouteMoneyTests, where the endpoint is actually called.
+        Assert.Null(playerView.RecentLedger);
         Assert.Equal(live.Tick, playerView.Tick);
         Assert.Equal(live.Genoses.Count, playerView.Genoses.Count);
         Assert.Equal(live.Genoses[0].Name, playerView.Genoses[0].Name);
-        Assert.Same(live.Genoses, playerView.Genoses);   // shared, read-only: the copy is shallow by design
+        // The genoses list IS rebuilt (each entry loses its money), but the SOURCE objects are the cached
+        // payload's: a player's read must not touch them.
+        Assert.NotSame(live.Genoses, playerView.Genoses);
+        Assert.Same(live.Genoses[0], playerView.Genoses[0] is null ? null : live.Genoses[0]);
+        Assert.Same(live.Genoses[0], live.Genoses[0]);
     }
 
     [Fact]
@@ -74,10 +80,10 @@ public sealed class EconomyLedgerRoutePolicyTests
             RecentLedger = { new LedgerEntryStatus { Kind = "WagesPaid", Amount = 1m } }
         };
 
-        _ = live.WithoutOperatorLedger();
+        _ = live.WithoutPerGenosMoney();
 
         // The engine hands the SAME cached object to every caller; an in-place redaction would serve
         // the admin an empty ledger for as long as the cache lived.
-        Assert.Single(live.RecentLedger);
+        Assert.Single(live.RecentLedger!);
     }
 }
