@@ -1,6 +1,6 @@
 # Milestone — V8 "playable town"
 
-**Recorded:** 2026-12-04 · **Owner:** the product owner · **Scribe:** god (Michael) · **Status:** OPEN
+**Recorded:** 2026-12-04 · **Owner:** the product owner · **Scribe:** god (Michael) · **Status:** REACHED (2026-12-05) — every row below is green on `GeneLife.Desktop` `8fbc3ff`; the floor is waiting on the product owner's answer to *what is next* (see "What happens when it is reached").
 
 This is the first milestone the floor has had. Everything before it was cards. The previous "0.1"
 GitHub milestone is closed/empty and carries no meaning; roadmap-v8's track list (01–05) says what is
@@ -13,17 +13,30 @@ building — and every one of those five things fails a merge if it breaks.**
 
 ## The five things, each with the gate that proves it
 
-| # | The player can… | Gate | State at recording |
+| # | The player can… | Gate (count pinned in `scripts/ci/gate-floors.txt`) | State now — verified at `GeneLife.Desktop` `8fbc3ff`, `GeneLife` `cf616c1` |
 |---|---|---|---|
-| 1 | see the town and move through it | `--verify-hud` (81/81, count pinned) + `--verify-assembly` + `--verify-macro` + `--verify-genos-select` | **green** — track 01 DELIVERED |
-| 2 | read their own genos: sheet, household, cause lines | `--verify-genos-sheet` (planted prose read fails it) | gate green; **data blocked** — household/cause reads are `Admin`-only (`FamilyEndpoints.cs:38-39`, `CauseEndpoints.cs:20-21`) → GLF-14 |
-| 3 | read the town bell | `--verify-bell` (75 checks, control 10) | **green** — landed as client #104 |
-| 4 | choose an action from the intent dial and see its cost and its refusal | `--verify-dial` (to build) + AC-4a catalogue parity + AC-4b faithful render | **not built** — no `Dial`/`Intent` symbol in the client; catalogue kinds 18–21 landed server-side |
-| 5 | open a building's dollhouse and see rooms, objects and who lives there | `--verify-dollhouse` + `--verify-dollhouse-affordance` (to build) | spec closed (track 05); read model **not built** → GLF-7 |
+| 1 | see the town and move through it | `--verify-hud` (**81/81**) + `--verify-assembly` (**7**, nine negative controls) + `--verify-macro` (**14**) + `--verify-genos-select` (**22**) | **green** — track 01 DELIVERED; the count grew with the HUD, the flag's meaning did not |
+| 2 | read their own genos: sheet, household, cause lines | `--verify-genos-sheet` (**43**) + `--verify-soma` (**41**) | **green, with one named gap** — household and *member* cause lines are live for a player through `GET /api/family/genoses/{id}/household` (`PlayerFamilyEndpoints.cs:26`, `GeneLife` #287 / GLF-14). The genos' **own** CAUSES block still reads the `Admin` route (`CauseEndpoints.cs:20-21`) while a player route `/api/causes/me` (`:28-31`) exists unused by the client → **track 02, a client fix** |
+| 3 | read the town bell | `--verify-bell` (**75**, control 10) | **green** — client #104; the digest's `windowLabel` sentence is gone from the server |
+| 4 | choose an action from the intent dial and see its cost and its refusal | `--verify-dial` (**47**, 38-code / 10-reason pin) + AC-4a catalogue parity + AC-4b faithful render | **green** — client #128 (GLF-31); one row per catalogue entry, cost and refusal rendered from codes |
+| 5 | open a building's dollhouse and see rooms, objects and who lives there | `--verify-dollhouse` (**74**) + `--verify-dollhouse-affordance` (**41**) | **green** — plan read `GeneLife` #288 (GLF-7), the two gates #141 (GLF-20), the door #143 (GLF-42), the pantry/shelf and the `eat-at`/`buy` tags #292/#293, the session-cache row #146 (GLF-49) |
 
 Soma ring (`--verify-soma`) is part of 2: it renders the same genos facts. It is writable now because
 the four quarters are the published needs, and its polarity is pinned (low = urgent) in
 `docs/track04-design-acceptance.md` §2b.
+
+## What green does not claim
+
+Two limits, kept in the doc of record so that reaching the milestone cannot read as more proven than
+it is:
+
+- **No live-server test of the dollhouse opener.** Every dollhouse gate is headless against fixtures;
+  nothing has walked a real request against a running server and opened a building end to end. The
+  wire path is designed and cased, not **observed**.
+- **An unselected player is refused, not silently opened.** The map's E route submits
+  `SelectedNetworkId ?? 0` (`GeneLife.Desktop` `scripts/CityMap.cs:1119`), so with nothing selected the
+  server answers the plan read with `not_owner` / `genos_not_found` instead of opening a building as a
+  sentinel genos. That is a deliberate state, and the reason no zero-id guard was added client-side.
 
 ## Exit criteria
 
