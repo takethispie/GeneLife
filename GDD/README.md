@@ -1,6 +1,6 @@
 # GeneLife — Game Design Document (GDD)
 
-> **Status:** Draft v0.11 — living document, open for revision.
+> **Status:** Draft v0.12 — living document, open for revision.
 > **Owner / compiler:** @roberto (Solution Researcher). Technical chapter co-owned with @tech-leader; UI/UX chapter co-owned with @adriano.
 > **Branch:** `feature/gdd` (targets `develop`).
 > **Location:** `/GDD` at the repository root.
@@ -43,7 +43,7 @@ game's identity must cite the product owner's ruling.
 | 04 | [Simulation Core](04-simulation-core.md) | Draft | roberto |
 | 05 | [The Player & Control Model](05-player-and-control.md) | Draft | roberto |
 | 06 | [Social & Shared World](06-social-and-shared-world.md) | Draft v0.5 | roberto |
-| 07 | [UI/UX Design Language & Screens](07-ui-ux.md) | Draft v0.4 + [mockups](mockups/index.html) | adriano |
+| 07 | [UI/UX Design Language & Screens](07-ui-ux.md) | Draft v0.5 + [mockups](mockups/index.html) | adriano |
 | 08 | [Technical Architecture & Constraints](08-technical-architecture.md) | Draft v0.4 | tech-leader (co-author) |
 | 09 | [Roadmaps Ahead](09-roadmaps.md) | Draft v0.4 | tech-leader (co-author) |
 | 10 | [Risks & Open Questions](10-risks-and-open-questions.md) | Draft v0.5 | roberto |
@@ -82,6 +82,7 @@ server-authoritative town can host for many players at once.
 | 0.9 | 2026-11-28 | roberto (recording adriano) | PR #120 landed: the contrast rule is **single-sourced** in `GDD/mockups/assets/contrast-pairs.json` (read by both the CI test and the local script — no second copy of the pair table), and the rule file is **itself guarded** by `The_rule_cannot_be_softened_or_emptied` (≥ 15 pairs; thresholds pinned to 4.5 / 7 per §7.5.2). Chapter 07 §7.6 **splits AC-4**: **AC-4a** = server parity (catalogue ⇄ `Evaluate`, including `refusalCode`, over every `PlayerActionKind` × fixture states), **AC-4b** = the client renders it faithfully. Verified first-hand: `ContrastTokenTests` **4/4**, `Category=Documentation` **11/11**, script **15/15**, and mutation-tested (threshold 7 → 3 fails the guard; revert clean). |
 | 0.10 | 2026-11-28 | adriano | Chapter 07 v0.4: **§7.2.3 refusal is a reason, not a boolean** — the closed reason set, four rules (code selects presentation, unknown code = version skew, canonical strings frozen, mapping is consumer-side and per-surface) — with `GDD/mockups/assets/refusal-reasons.json` as the one source and `RefusalMappingTests` deriving the action path's code set rather than counting it. Budgeted for the Phase D catalogue card's acceptance criteria. |
 | 0.11 | 2026-11-30 | roberto | **World-extent correction (32000 → 16000).** The PO halved the product world extent (sim #188; client #53), so the GDD no longer restates a literal extent: §10.3's standing ruling is **amended** to defer to **`MapOptions.Default`** (its principle — the client's city map *is* the sim world, and a large extent is intended — is unchanged), and the cross-references that repeated the number as current are updated in ch.03 §3.3, ch.08 (§8.2 scope 3, §8.3, §8.4, §8.5(3), §8.7) and ch.09 (Phase A/B, §9.1). Measurements taken at 32000 and the migration's own name are kept as history. |
+| 0.12 | 2026-12-04 | jim (Game Designer; recording the orchestrator's ruling) | Chapter 07 v0.5: **§7.2.2(b) amended** — the soma ring's fourth quarter is **bladder**, not *resolve*. `resolve` is not a simulated need: the server publishes exactly `Hunger`, `Energy`, `Hygiene` and `Bladder` (`Genelife.Contracts/Dtos/GenosStatus.cs:9-12`; component `Genelife.Domain/Components/Gen/Needs.cs:8-11`), so a ring keyed to it could not be asserted against a value that does not exist. The ruling, and the client acceptance line it unblocks, are recorded in `GeneLife.Desktop` `docs/track04-design-acceptance.md` §2b and §7. No other chapter changed. |
 
 ---
 
