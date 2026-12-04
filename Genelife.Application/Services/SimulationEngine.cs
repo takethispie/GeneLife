@@ -103,6 +103,8 @@ public class SimulationEngine : IDisposable
     private GuardianshipService? guardianshipService;
     private SystemRegistry? systems;
     private bool isRunning;
+    /// <summary>True while a restore is rebuilding the world; the tick stays idle (see Restore).</summary>
+    private volatile bool restoring;
     private long tick;
     private WorldSnapshot? _latest;
     // The agents' draw read published with each snapshot (see PublishSnapshot and
@@ -755,6 +757,17 @@ private readonly NetworkIdRegistry networkIds = new();
 
     public void Tick(float deltaTime)
     {
+        // A world that is not running yet (boot restore in flight) has nothing to tick.
+        // Queueing for the write lock there made the loop wait out the whole restore and
+        // then report it as a ~40 s "tick overrun" plus hundreds of dropped catch-up ticks
+        // for a world that did not exist yet. Clear the last measurement too: the loop
+        // re-reads it every tick, and a stale value is logged as an overrun for ever.
+        if (!Volatile.Read(ref isRunning) || restoring)
+        {
+            LastTickMilliseconds = 0;
+            return;
+        }
+
         var events = tickEvents;
         events.Clear();
 
@@ -8625,6 +8638,17 @@ private readonly NetworkIdRegistry networkIds = new();
                 });
             });
 
+            // One pass over the seats, not one full-world query per posting: the capture
+            // holds the tick's exclusive world lock, and asking OfficeSeatAccounting per
+            // posting made this section O(postings x open seats) — seconds of frozen clock
+            // on a world with thousands of postings.
+            var openSeatsByPosting = new Dictionary<Entity, int>();
+            world.Query(in new QueryDescription().WithAll<OpenPosition>(),
+                (Entity seatEntity, ref OpenPosition seat) =>
+                {
+                    openSeatsByPosting[seat.Posting] = openSeatsByPosting.GetValueOrDefault(seat.Posting) + 1;
+                });
+
             var postingQuery = new QueryDescription().WithAll<JobPosting, NetworkId>();
             world.Query(in postingQuery, (Entity entity, ref JobPosting posting, ref NetworkId nid) =>
             {
@@ -8636,7 +8660,7 @@ private readonly NetworkIdRegistry networkIds = new();
                     Position = posting.Position,
                     SalaryCents = posting.SalaryPerCycle.Cents,
                     Requirements = (int)posting.Requirements,
-                    OpenSeats = OfficeSeatAccounting.OpenSeatsForPosting(world, entity),
+                    OpenSeats = openSeatsByPosting.GetValueOrDefault(entity),
                     TotalSeats = posting.TotalSeats,
                     PostedAtTick = posting.PostedAtTick,
                     IsClosed = posting.IsClosed
@@ -8858,10 +8882,19 @@ private readonly NetworkIdRegistry networkIds = new();
             world.Query(in new QueryDescription().WithAll<TrustAccount, NetworkId>(),
                 (Entity entity, ref TrustAccount trust, ref NetworkId networkId) =>
                 {
+                    var beneficiaryId = GetNetworkId(world, trust.Beneficiary);
+                    // A trust outlives its beneficiary when the beneficiary dies (the entity is
+                    // destroyed, so the id resolves to 0). Restore refuses such a row -- "Trust N
+                    // references a missing beneficiary 0" -- and that threw away the WHOLE world
+                    // on the next boot. An orphaned trust is unreachable state: it is not saved,
+                    // so the document it lives in still restores.
+                    if (beneficiaryId == 0)
+                        return;
+
                     persistedTrusts.Add(new PersistedTrust
                     {
                         NetworkId = networkId.Value,
-                        BeneficiaryNetworkId = GetNetworkId(world, trust.Beneficiary),
+                        BeneficiaryNetworkId = beneficiaryId,
                         GuardianNetworkId = GetNetworkId(world, trust.Guardian),
                         BalanceCents = trust.Balance.Cents,
                         CreatedTick = trust.CreatedTick,
@@ -9531,6 +9564,24 @@ private readonly NetworkIdRegistry networkIds = new();
     }
 
     public void Restore(PersistedWorldState state, NetworkIdRegistry networkIds)
+    {
+        // The world is marked running half-way through the restore (Initialize sets it), so a
+        // tick arriving after that point would queue for the write lock the restore is holding
+        // for the rest of the rebuild: ~20-40 s of "the clock stopped" at boot, logged as a
+        // tick overrun with hundreds of dropped catch-up ticks. The flag keeps the loop idle
+        // until the world is whole.
+        restoring = true;
+        try
+        {
+            RestoreCore(state, networkIds);
+        }
+        finally
+        {
+            restoring = false;
+        }
+    }
+
+    private void RestoreCore(PersistedWorldState state, NetworkIdRegistry networkIds)
     {
         using (WriteLock())
         {

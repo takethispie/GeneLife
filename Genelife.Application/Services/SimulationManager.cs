@@ -258,11 +258,17 @@ public class SimulationManager : IHostedService, IDisposable
         if (!engine.IsRunning)
             throw new InvalidOperationException("Simulation is not running");
 
+        var captureStart = System.Diagnostics.Stopwatch.GetTimestamp();
         var state = engine.CaptureState(networkIds);
+        var captureMs = System.Diagnostics.Stopwatch.GetElapsedTime(captureStart).TotalMilliseconds;
         store.Save(state);
         LastSaveTime = DateTime.UtcNow;
-        logger?.LogDebug("Snapshot saved at tick {Tick} with {GenosCount} genoses, {CompanyCount} companies",
-            state.Tick, state.Genoses.Count, state.Companies.Count);
+        // The capture runs under the world lock the tick needs, so its duration is the
+        // freeze a client would see. Logged at Debug: it is the number to look at when the
+        // in-game clock stalls on a save.
+        logger?.LogDebug(
+            "Snapshot saved at tick {Tick} with {GenosCount} genoses, {CompanyCount} companies; capture={CaptureMs:F1}ms",
+            state.Tick, state.Genoses.Count, state.Companies.Count, captureMs);
         return state;
     }
 
