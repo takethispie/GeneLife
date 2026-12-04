@@ -45,6 +45,11 @@
     { "code": "building_not_found", "reason": "not_here", "surface": "engine", "producer": "Genelife.Application/Services/SimulationEngine.cs" },
     { "code": "role_not_allowed", "reason": "not_open", "surface": "engine", "producer": "Genelife.Application/Services/SimulationEngine.cs" },
     { "code": "stale_sequence", "reason": "already_done", "surface": "engine", "producer": "Genelife.Application/Services/SimulationEngine.cs" },
-    { "code": "blocked", "reason": "not_here", "surface": "engine", "producer": "Genelife.Application/Services/SimulationEngine.cs" }
+    { "code": "blocked", "reason": "not_here", "surface": "engine", "producer": "Genelife.Application/Services/SimulationEngine.cs" },
+    { "code": "venue_closed", "reason": "not_open", "surface": "engine", "producer": "Genelife.Domain/Social/VenueActivityService.cs" },
+    { "code": "activity_not_allowed", "reason": "not_open", "surface": "engine", "producer": "Genelife.Domain/Social/VenueActivityService.cs" },
+    { "code": "no_food", "reason": "no_stock", "surface": "engine", "producer": "Genelife.Domain/Social/VenueActivityService.cs" },
+    { "code": "activity_cooldown", "reason": "busy", "surface": "engine", "producer": "Genelife.Domain/Social/VenueActivityService.cs" },
+    { "code": "suspended", "reason": "not_open", "surface": "engine", "producer": "Genelife.Domain/Social/VenueActivityService.cs" }
   ]
 }
