@@ -186,8 +186,20 @@ public sealed class GameDataService
             ?? new List<EconomySnapshotData>();
     }
 
+    /// <summary>
+    /// The operator ledger (<c>GET /api/economy/ledger</c>) — admin-only since GLF-65, so this asks for
+    /// an admin token first, exactly like <see cref="GetCommandResultAsync"/> does for the other
+    /// operator routes. <c>SendWithAuthRetryAsync</c> only retries a 401; a 403 is an answer, not a
+    /// transport failure, so a player token would fail here rather than silently return nothing.
+    ///
+    /// <para>The Economy page reads its ledger table from <c>recentLedger</c> on <c>/api/data</c> (which
+    /// stays populated for an admin), so this method has no caller today. It is kept honest anyway: a
+    /// future caller must not inherit the assumption that a player token can reach the buffer.</para>
+    /// </summary>
     public async Task<List<LedgerEntryData>> GetLedgerAsync(int take = 200, CancellationToken cancellationToken = default)
     {
+        await EnsureAdminTokenAsync(cancellationToken);
+
         using var response = await SendWithAuthRetryAsync(
             () => http.GetAsync($"api/economy/ledger?take={take}", cancellationToken), cancellationToken);
         response.EnsureSuccessStatusCode();
