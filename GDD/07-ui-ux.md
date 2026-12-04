@@ -1,6 +1,6 @@
 # 07 — UI/UX Design Language & Screens
 
-> **Status: Draft v0.4 — authored by @adriano (UI/UX).** Supersedes the outline in v0.1.
+> **Status: Draft v0.5 — authored by @adriano (UI/UX).** Supersedes the outline in v0.1. §7.2.2(b)'s fourth quarter was amended to **bladder** on 2026-12-04; the change is recorded in the revision log (GDD index, §4).
 > **Contract status:** all seven interface→simulation questions are answered in chapter 08 §8.5 (§7.4 below);
 > the remaining items are the two product-level rulings parked in chapter 10 §10.2.
 > **Product owner's instruction stands:** these are **new desktop-client designs**, not a port of the
@@ -101,7 +101,7 @@ player's action set in `Genelife.Contracts`. Adding a verb means adding an inten
 | Apply for a job… | employment application intent | openings, skill gates |
 
 **(b) The soma ring — physiology at a glance, never four bars forever.**
-A quartered ring around the portrait shows food, rest, hygiene and resolve in one shape; the sheet opens the
+A quartered ring around the portrait shows food, rest, hygiene and bladder in one shape; the sheet opens the
 detail. Needs only *surface* as chips when they cross a threshold (“hungry”), which is the structural version of
 "quiet by default".
 
