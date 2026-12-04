@@ -38,7 +38,11 @@ public enum PlayerActionKind : byte
 
     /// <summary>Enter the building at the payload's <c>buildingNetworkId</c>. Requires the genos to be at
     /// the entrance (one tile), exactly the rule the use-building intent applies.</summary>
-    EnterBuilding = 20
+    EnterBuilding = 20,
+
+    /// <summary>Talk to another resident. Committed as an action span only — there is no relationship
+    /// model, social need or dialogue behind it (GLF-24, human ruling).</summary>
+    TalkToGenos = 21
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -105,6 +109,9 @@ public static class PlayerActionPayloads
 
     /// <summary>The building to enter, by network id.</summary>
     public sealed record EnterBuilding(ulong BuildingNetworkId);
+
+    /// <summary>The resident to talk to, by genos network id.</summary>
+    public sealed record TalkToGenos(ulong TargetGenosNetworkId);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {

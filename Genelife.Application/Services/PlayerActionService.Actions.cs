@@ -69,6 +69,7 @@ public sealed partial class PlayerActionService
             PlayerActionKind.GoHome => EvaluateGoHome(genos),
             PlayerActionKind.GoToWork => EvaluateGoToWork(genos),
             PlayerActionKind.EnterBuilding => EvaluateEnterBuilding(genos, payload),
+            PlayerActionKind.TalkToGenos => EvaluateTalkToGenos(genos, payload),
             _ => ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "Unknown player action.")
         };
     }
@@ -1242,6 +1243,9 @@ public sealed partial class PlayerActionService
     /// <summary>An entry verb: the building the genos is standing at and may use.</summary>
     private readonly record struct EnterBuildingPlan(Entity Building);
 
+    /// <summary>A talk verb: the resident the span is spent with.</summary>
+    private readonly record struct TalkPlan(Entity Target);
+
     private readonly record struct ArrearsPlan(
         Entity Household,
         Money Amount,
@@ -1366,6 +1370,61 @@ public sealed partial class PlayerActionService
             durationTicks: 0,
             targetHint: Hint("building", request.BuildingNetworkId),
             plan: new EnterBuildingPlan(building));
+    }
+
+    /// <summary>
+    /// Talk to another resident (GLF-24). Deliberately narrow: a real cost, duration and refusal, no
+    /// relationship model, no social need, no dialogue and no NPC reply generation behind it — the outcome
+    /// is the committed span on the ribbon (docs/action-catalogue-values.md §3.5).
+    ///
+    /// <para>
+    /// Refusals follow the designer's traps: an absent or vanished resident is <c>invalid_state</c>
+    /// (not an offer, so never <c>target_not_found</c>), and being out of reach is <c>out_of_range</c>.
+    /// <c>declined</c> is in the vocabulary but nothing here produces it: a resident refusing needs a
+    /// relationship or consent model, which is out of scope by ruling. Reported, not faked.
+    /// </para>
+    /// </summary>
+    private ActionEvaluation EvaluateTalkToGenos(Entity genos, JsonElement payload)
+    {
+        if (!PlayerActionPayloads.TryParse<PlayerActionPayloads.TalkToGenos>(payload, out var request, out var error))
+            return RefuseMalformed(error);
+
+        if (request!.TargetGenosNetworkId == 0)
+            return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "Choose a resident to talk to.");
+
+        if (!TryEntity(request.TargetGenosNetworkId, out var target) || !world.IsAlive(target) || world.Has<Dead>(target))
+            return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "That resident is not here.");
+
+        if (target == genos)
+            return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "You cannot talk to yourself.");
+
+        if (!NearEnoughToTalk(genos, target))
+            return ActionEvaluation.Refuse(PlayerRefusal.OutOfRange, "You are not near enough to talk.");
+
+        return ActionEvaluation.Allow(
+            costCents: 0,
+            durationTicks: TalkDurationTicks,
+            targetHint: Hint("genos", request.TargetGenosNetworkId),
+            plan: new TalkPlan(target));
+    }
+
+    /// <summary>The declared talk span (GLF-25 table: 100 ticks = 15 in-game minutes).</summary>
+    private const long TalkDurationTicks = 100;
+
+    /// <summary>
+    /// How close two residents must be to talk. The table names the refusal (<c>out_of_range</c>) but no
+    /// radius, so this is the implementer's row: three tiles, a room or a kerb apart — declared in the PR
+    /// rather than reverse-engineered later.
+    /// </summary>
+    private const int TalkRadiusTiles = 3;
+
+    private bool NearEnoughToTalk(Entity genos, Entity target)
+    {
+        if (!world.Has<TilePosition>(genos) || !world.Has<TilePosition>(target))
+            return true;
+
+        return world.Get<TilePosition>(genos).Tile
+            .ChebyshevDistanceTo(world.Get<TilePosition>(target).Tile) <= TalkRadiusTiles;
     }
 
     /// <summary>

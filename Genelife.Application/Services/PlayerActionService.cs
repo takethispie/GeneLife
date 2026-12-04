@@ -201,6 +201,7 @@ public sealed partial class PlayerActionService
             PlayerActionKind.ChooseContinuation => ApplyChooseContinuation(playerId, genos, evaluation, tick),
             PlayerActionKind.GoHome or PlayerActionKind.GoToWork => ApplyWalk(genos, evaluation, tick),
             PlayerActionKind.EnterBuilding => RejectMovementAsAction(kind),
+            PlayerActionKind.TalkToGenos => ApplyTalk(genos, evaluation),
             _ => evaluation.ToActionResult()
         };
 
@@ -250,6 +251,28 @@ public sealed partial class PlayerActionService
         PlayerActionResult.Reject(
             PlayerRefusal.InvalidState,
             $"{kind} is a use-building verb; submit a use-building intent instead.");
+
+    /// <summary>
+    /// Spends the declared talk span: the action's length reaches <see cref="CurrentAction"/> in SECONDS
+    /// (docs/action-catalogue-values.md §3.2), so the dial's "15 min" and the ribbon are the same fact.
+    /// Nothing else changes — no need, no relationship, no ledger entry (GLF-24's explicit non-goals).
+    /// </summary>
+    private PlayerActionResult ApplyTalk(Entity genos, ActionEvaluation evaluation)
+    {
+        var plan = (TalkPlan)evaluation.Plan!;
+        if (!world.IsAlive(plan.Target) || world.Has<Dead>(plan.Target))
+            return PlayerActionResult.Reject(PlayerRefusal.InvalidState, "That resident is not here.");
+
+        var action = new CurrentAction(
+            ActionType.Idle,
+            evaluation.DurationTicks / (float)SimulationLoop.TicksPerSecond);
+        if (world.Has<CurrentAction>(genos))
+            world.Get<CurrentAction>(genos) = action;
+        else
+            world.Add(genos, action);
+
+        return PlayerActionResult.Success("Talking.", new { targetGenosNetworkId = NetworkIdOf(plan.Target) });
+    }
 
     /// <summary>
     /// Marks monthly attendance when a player works at their own office. The

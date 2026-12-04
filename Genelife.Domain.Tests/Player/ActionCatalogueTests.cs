@@ -150,6 +150,21 @@ public sealed class ActionCatalogueTests
     }
 
     [Fact]
+    public void A_talk_commits_the_declared_span_in_seconds()
+    {
+        // 100 ticks at 20 ticks/s is 5 s on CurrentAction.TimeRemaining — the dial says 15 in-game min and
+        // the ribbon gets the same fact (docs/action-catalogue-values.md §3.2).
+        using var scenario = new Scenario();
+        var payload = Payload(new { targetGenosNetworkId = scenario.Get(scenario.Partner) });
+
+        var applied = scenario.Actions.Apply("p1", scenario.Genos, PlayerActionKind.TalkToGenos, payload, Tick);
+
+        Assert.True(applied.Applied, applied.Message);
+        var action = scenario.World.Get<CurrentAction>(scenario.Genos);
+        Assert.Equal(5f, action.TimeRemaining, precision: 3);
+    }
+
+    [Fact]
     public void A_movement_verb_starts_the_walk_through_the_action_path()
     {
         // GLF-26: the dial has ONE commit path. The action path starts the walk through the same
@@ -441,6 +456,24 @@ public sealed class ActionCatalogueTests
                     s.StandAtOffice();
                     return s;
                 }),
+
+            // ---- TalkToGenos (GLF-24): a real span, no relationship model behind it.
+            F("TalkToGenos/valid", PlayerActionKind.TalkToGenos,
+                s => Payload(new { targetGenosNetworkId = s.Get(s.Partner) }),
+                null),
+            F("TalkToGenos/absent-target", PlayerActionKind.TalkToGenos,
+                _ => Payload(new { targetGenosNetworkId = 0UL }),
+                "invalid_state"),
+            F("TalkToGenos/gone", PlayerActionKind.TalkToGenos,
+                _ => Payload(new { targetGenosNetworkId = 999_999UL }),
+                "invalid_state"),
+            F("TalkToGenos/self", PlayerActionKind.TalkToGenos,
+                s => Payload(new { targetGenosNetworkId = s.Get(s.Genos) }),
+                "invalid_state"),
+            F("TalkToGenos/out-of-range", PlayerActionKind.TalkToGenos,
+                s => Payload(new { targetGenosNetworkId = s.Get(s.Partner) }),
+                "out_of_range",
+                () => { var s = new Scenario(); s.MoveFar(); return s; }),
 
             // ---- EnterBuilding (use-building, G1): the range rule is the tick's own out_of_range rule.
             F("EnterBuilding/valid", PlayerActionKind.EnterBuilding,
