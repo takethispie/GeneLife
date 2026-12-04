@@ -699,8 +699,7 @@ public class SimulationManager : IHostedService, IDisposable
 
             try
             {
-                SaveSnapshot();
-                await SaveWorldDocumentsAsync();
+                await SaveSnapshotIncrementallyAsync(ct);
                 LastPersistenceError = null;
             }
             catch (Exception ex)
@@ -717,6 +716,47 @@ public class SimulationManager : IHostedService, IDisposable
                     LastPersistenceError);
             }
         }
+    }
+
+    private async Task SaveSnapshotIncrementallyAsync(CancellationToken ct)
+    {
+        // The tick thread captures the snapshot a slice per tick, so the world lock is
+        // never held for the whole world. This thread only waits for the finished state
+        // and does the store writes, off the tick loop.
+        var capture = engine.TryRequestWorldSave(networkIds);
+        if (capture == null)
+        {
+            // Never queue: a save that is behind is skipped and recorded, so a slow store
+            // cannot pile captures up behind the tick (and so the gap is visible in logs).
+            logger?.LogWarning(
+                "Periodic save skipped: the previous snapshot is still capturing or being written (skipped so far: {SkippedSnapshots})",
+                engine.SkippedSnapshots);
+            return;
+        }
+
+        WorldSaveSnapshot? snapshot;
+        using (ct.Register(engine.AbandonSnapshot))
+            snapshot = await capture.ConfigureAwait(false);
+
+        if (snapshot is null)
+            return;
+
+        store.Save(snapshot.State);
+        LastSaveTime = DateTime.UtcNow;
+        // The capture no longer holds the world lock, so its total is not a client-visible
+        // freeze; the worst slice is, and that is the number to watch. Logged at
+        // Information so a save cycle is visible in the server log without Debug.
+        logger?.LogInformation(
+            "Snapshot captured incrementally at tick {Tick}: {GenosCount} genoses, {CompanyCount} companies, {Slices} slice(s), {CaptureMs:F1}ms total, worst slice {WorstSliceMs:F1}ms",
+            snapshot.State.Tick,
+            snapshot.State.Genoses.Count,
+            snapshot.State.Companies.Count,
+            snapshot.Slices,
+            snapshot.CaptureMilliseconds,
+            snapshot.WorstSliceMilliseconds);
+
+        if (snapshot.Batch != null && worldPersistence != null)
+            await worldPersistence.SaveBatchAsync(snapshot.Batch);
     }
 
     private async Task SaveWorldDocumentsAsync()

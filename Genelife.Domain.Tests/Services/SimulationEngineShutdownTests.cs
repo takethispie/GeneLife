@@ -32,11 +32,22 @@ public class SimulationEngineShutdownTests
 
         public IWorldSaveBatch? Build(World world, EmploymentIndex employmentIndex) => new StubBatch();
 
+        public IWorldSaveBatchBuilder BeginBuild(World world, EmploymentIndex employmentIndex) => new StubBuilder();
+
         public Task SaveBatchAsync(IWorldSaveBatch batch)
         {
             SaveAttempted = true;
             throw new InvalidOperationException("store unavailable");
         }
+    }
+
+    private sealed class StubBuilder : IWorldSaveBatchBuilder
+    {
+        public void AddEntities(ReadOnlySpan<Entity> entities)
+        {
+        }
+
+        public IWorldSaveBatch Complete() => new StubBatch();
     }
 
     private sealed class StubBatch : IWorldSaveBatch

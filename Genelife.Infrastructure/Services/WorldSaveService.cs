@@ -36,11 +36,143 @@ public class WorldSaveService : IWorldPersistence
 
     public WorldSaveBatch Build(World world, EmploymentIndex employmentIndex)
     {
-        var genoses = new List<GenosDocument>();
+        // One pass over the world's entities, fed to the same incremental builder the
+        // periodic save uses. Build and the sliced path therefore cannot drift: the
+        // batch is defined in exactly one place.
+        var entities = new List<Entity>(world.Size);
+        var allEntities = new QueryDescription();
+        world.Query(in allEntities, (Entity entity) => entities.Add(entity));
 
-        var genosQuery = new QueryDescription().WithAll<GenName, Needs, CurrentAction, NetworkId>();
-        world.Query(in genosQuery, (Entity entity, ref GenName name, ref Needs needs, ref CurrentAction action, ref NetworkId nid) =>
+        var builder = new BatchBuilder(world, employmentIndex);
+        builder.AddEntities(entities.ToArray());
+        return (WorldSaveBatch)builder.Complete();
+    }
+    private static long NetworkIdOf(World world, Entity entity) =>
+        world.IsAlive(entity) && world.Has<NetworkId>(entity)
+            ? (long)world.Get<NetworkId>(entity).Value
+            : 0;
+
+    /// <summary>
+    /// Network id of a placed building entity, or 0 when the entity is missing, dead,
+    /// unplaced or unregistered. Mirrors <c>SimulationEngine.BuildGenosSnapshots</c> so the
+    /// persisted read model and the live snapshot agree; the caller maps 0 to a null client field.
+    /// </summary>
+    private static long BuildingNetworkIdOf(World world, Entity building)
+    {
+        if (building == Entity.Null || !world.IsAlive(building) || !world.Has<Placement>(building))
+            return 0;
+
+        return NetworkIdOf(world, building);
+    }
+
+    private static string? Blank(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value;
+
+    public async Task SaveAsync(World world, EmploymentIndex employmentIndex)
+    {
+        if (documentStore == null)
         {
+            logger?.LogInformation("No document store available; skipping world save");
+            return;
+        }
+
+        await SaveBatchAsync(Build(world, employmentIndex));
+    }
+
+    public async Task SaveBatchAsync(WorldSaveBatch batch)
+    {
+        if (documentStore == null)
+        {
+            logger?.LogInformation("No document store available; skipping world save");
+            return;
+        }
+
+        // Serialised against the simulation event writer: both upsert the same
+        // mt_doc_genosdocument rows, and unguarded concurrent upserts deadlock
+        // (40P01). See DocumentWriteCoordinator for why this is the fix.
+        await writeCoordinator.ExecuteAsync(async cancellationToken =>
+        {
+            await using var session = documentStore.LightweightSession();
+
+            foreach (var doc in batch.Genoses)
+                session.Store(doc);
+
+            foreach (var doc in batch.Companies)
+                session.Store(doc);
+
+            await session.SaveChangesAsync(cancellationToken);
+        });
+
+        logger?.LogInformation("World saved to Marten: {GenosCount} genoses, {CompanyCount} companies",
+            batch.Genoses.Count, batch.Companies.Count);
+    }
+
+    IWorldSaveBatch? IWorldPersistence.Build(World world, EmploymentIndex employmentIndex) =>
+        Build(world, employmentIndex);
+
+    IWorldSaveBatchBuilder IWorldPersistence.BeginBuild(World world, EmploymentIndex employmentIndex) =>
+        new BatchBuilder(world, employmentIndex);
+
+    Task IWorldPersistence.SaveBatchAsync(IWorldSaveBatch batch) =>
+        SaveBatchAsync((WorldSaveBatch)batch);
+
+    /// <summary>
+    /// Builds the batch a slice of entities at a time. The periodic world save feeds it
+    /// one bounded slice per tick so the world lock is never held for the whole world
+    /// (which froze the in-game clock for hundreds of milliseconds per save). Company
+    /// rows are deferred to <see cref="Complete"/> because their office count is a
+    /// cross-entity aggregate that is only final once every slice has landed.
+    /// </summary>
+    private sealed class BatchBuilder : IWorldSaveBatchBuilder
+    {
+        private readonly World world;
+        private readonly EmploymentIndex employmentIndex;
+        private readonly List<GenosDocument> genoses = new();
+        private readonly List<CompanyDocument> companies = new();
+        private readonly List<Entity> companyEntities = new();
+        private readonly Dictionary<Entity, int> officesByCompany = new();
+
+        public BatchBuilder(World world, EmploymentIndex employmentIndex)
+        {
+            this.world = world;
+            this.employmentIndex = employmentIndex;
+        }
+
+        public void AddEntities(ReadOnlySpan<Entity> entities)
+        {
+            foreach (var entity in entities)
+            {
+                if (!world.IsAlive(entity))
+                    continue;
+
+                if (world.TryGet<Office>(entity, out var office))
+                {
+                    if (!office.IsClosed)
+                        officesByCompany[office.Company] = officesByCompany.GetValueOrDefault(office.Company) + 1;
+                }
+
+                AddGenos(entity);
+
+                if (world.Has<CompanyName>(entity) && world.Has<NetworkId>(entity))
+                    companyEntities.Add(entity);
+            }
+        }
+
+        private void AddGenos(Entity entity)
+        {
+            if (!world.Has<GenName>(entity) ||
+                !world.Has<Needs>(entity) ||
+                !world.Has<CurrentAction>(entity) ||
+                !world.Has<NetworkId>(entity))
+            {
+                return;
+            }
+
+            var name = world.Get<GenName>(entity);
+            var needs = world.Get<Needs>(entity);
+            var action = world.Get<CurrentAction>(entity);
+            var nid = world.Get<NetworkId>(entity);
+
             long householdNetworkId = 0;
             long unitNetworkId = 0;
             long housingBuildingNetworkId = 0;
@@ -137,106 +269,44 @@ public class WorldSaveService : IWorldPersistence
             }
 
             genoses.Add(document);
-        });
+        }
 
-        var companies = new List<CompanyDocument>();
-
-        var officesByCompany = CompanyOfficeCounter.CountOpenByCompany(world);
-
-        var companyQuery = new QueryDescription().WithAll<CompanyName, NetworkId>();
-        world.Query(in companyQuery, (Entity entity, ref CompanyName name, ref NetworkId nid) =>
+        public IWorldSaveBatch Complete()
         {
-            var document = new CompanyDocument
+            foreach (var entity in companyEntities)
             {
-                Id = DocumentIds.ForNetworkId(nid.Value),
-                NetworkId = (long)nid.Value,
-                Name = name.Name,
-                EmployeeCount = employmentIndex.CountEmployees(entity),
-                OfficeCount = officesByCompany.GetValueOrDefault(entity),
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow
-            };
+                if (!world.IsAlive(entity))
+                    continue;
 
-            if (world.TryGet<CompanyAccount>(entity, out var account))
-            {
-                var financials = CompanyFinancialSnapshot.From(account);
-                document.Balance = financials.Balance;
-                document.ReservedForPayroll = financials.ReservedForPayroll;
-                document.Arrears = financials.Arrears;
-                document.RevenueLastCycle = financials.RevenueLastCycle;
-                document.WagesLastCycle = financials.WagesLastCycle;
-                document.Solvency = financials.Solvency;
+                var name = world.Get<CompanyName>(entity);
+                var nid = world.Get<NetworkId>(entity);
+
+                var document = new CompanyDocument
+                {
+                    Id = DocumentIds.ForNetworkId(nid.Value),
+                    NetworkId = (long)nid.Value,
+                    Name = name.Name,
+                    EmployeeCount = employmentIndex.CountEmployees(entity),
+                    OfficeCount = officesByCompany.GetValueOrDefault(entity),
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    UpdatedAt = DateTimeOffset.UtcNow
+                };
+
+                if (world.TryGet<CompanyAccount>(entity, out var account))
+                {
+                    var financials = CompanyFinancialSnapshot.From(account);
+                    document.Balance = financials.Balance;
+                    document.ReservedForPayroll = financials.ReservedForPayroll;
+                    document.Arrears = financials.Arrears;
+                    document.RevenueLastCycle = financials.RevenueLastCycle;
+                    document.WagesLastCycle = financials.WagesLastCycle;
+                    document.Solvency = financials.Solvency;
+                }
+
+                companies.Add(document);
             }
 
-            companies.Add(document);
-        });
-
-        return new WorldSaveBatch(genoses, companies);
-    }
-
-    private static long NetworkIdOf(World world, Entity entity) =>
-        world.IsAlive(entity) && world.Has<NetworkId>(entity)
-            ? (long)world.Get<NetworkId>(entity).Value
-            : 0;
-
-    /// <summary>
-    /// Network id of a placed building entity, or 0 when the entity is missing, dead,
-    /// unplaced or unregistered. Mirrors <c>SimulationEngine.BuildGenosSnapshots</c> so the
-    /// persisted read model and the live snapshot agree; the caller maps 0 to a null client field.
-    /// </summary>
-    private static long BuildingNetworkIdOf(World world, Entity building)
-    {
-        if (building == Entity.Null || !world.IsAlive(building) || !world.Has<Placement>(building))
-            return 0;
-
-        return NetworkIdOf(world, building);
-    }
-
-    private static string? Blank(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value;
-
-    public async Task SaveAsync(World world, EmploymentIndex employmentIndex)
-    {
-        if (documentStore == null)
-        {
-            logger?.LogInformation("No document store available; skipping world save");
-            return;
+            return new WorldSaveBatch(genoses, companies);
         }
-
-        await SaveBatchAsync(Build(world, employmentIndex));
     }
-
-    public async Task SaveBatchAsync(WorldSaveBatch batch)
-    {
-        if (documentStore == null)
-        {
-            logger?.LogInformation("No document store available; skipping world save");
-            return;
-        }
-
-        // Serialised against the simulation event writer: both upsert the same
-        // mt_doc_genosdocument rows, and unguarded concurrent upserts deadlock
-        // (40P01). See DocumentWriteCoordinator for why this is the fix.
-        await writeCoordinator.ExecuteAsync(async cancellationToken =>
-        {
-            await using var session = documentStore.LightweightSession();
-
-            foreach (var doc in batch.Genoses)
-                session.Store(doc);
-
-            foreach (var doc in batch.Companies)
-                session.Store(doc);
-
-            await session.SaveChangesAsync(cancellationToken);
-        });
-
-        logger?.LogInformation("World saved to Marten: {GenosCount} genoses, {CompanyCount} companies",
-            batch.Genoses.Count, batch.Companies.Count);
-    }
-
-    IWorldSaveBatch? IWorldPersistence.Build(World world, EmploymentIndex employmentIndex) =>
-        Build(world, employmentIndex);
-
-    Task IWorldPersistence.SaveBatchAsync(IWorldSaveBatch batch) =>
-        SaveBatchAsync((WorldSaveBatch)batch);
 }
