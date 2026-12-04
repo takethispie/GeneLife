@@ -60,12 +60,45 @@ rasterising its own expanded region internally (`margin = CleanupWindowTiles + S
 local-pass workaround that P5 now makes unnecessary *for a future pass*, but rewriting it is outside this
 phase.
 
-That has a hard consequence, and it is the reason P5 ships the class and not a consumer:
+## No generation pass can consume a halo today — measured (`GLF-47`)
 
-> `ReadRadius` is part of `ComputePassManifest()` (`id:type:version:readRadius:output`), and per the PO
-> ruling recorded under P4 a save whose manifest differs is **refused** — regenerate the world. Flipping a
-> production pass to a non-zero radius, or adding a neighbourhood pass, is therefore a manifest change and
-> a separate card.
+P5 ships the class and not a consumer, and that is a **measurement now, not a caution**:
+
+- **All five passes in `CreatePipeline()` are world-scale samplers** — `terrain.BiomeAt`, `siting.Settlements`,
+  `landUse.ClassifyAt`, `roads.ClassAt`, `Rasteriser.Rasterise`. Each is a per-tile function of a global model, so
+  none of them has a *neighbour* to read: a declared radius would pad every chunk and change **zero** tiles.
+- **No production pass reads an earlier pass's layer**, and the section above makes that the only legal channel to
+  a neighbour's tiles: `ChunkLayers.Read` occurs exclusively in `MapGenerator.RenderChunk:301-302`, *after*
+  `Execute` has returned.
+- Measured on the pipeline the manifest is computed from: manifest before = after =
+  `1:TerrainSamplePass:1:0:2;6:SettlementSitingPass:1:0:3;7:LandUsePass:1:0:4;8:RoadPass:1:0:5;9:RasteriserPass:1:0:6`;
+  `DeclaredReadRadius = 0`; `HaloTests` 7/7.
+
+The acceptance row this phase was written against — *the interior changes where the halo matters* — is therefore
+**unreachable for any sampler**, because the hazard a halo guards against does not exist for a pure function of a
+world-scale model.
+
+**The one pass that looks past its tile, and why converting it would not be a consumer.** `RasteriserPass.cs:45`
+rasterises an expanded rect (margin 6) — but it does so by **re-evaluating the world function**, not by reading a
+layer. Making it read a neighbour's baked tiles honestly means splitting it into **stamp + cleanup** at its true
+radius, and that radius is **2, not 1**: `MajorityWater`/`IsLandSoleIn2x2` reach ±1 and `MarkShore` reaches
+±`ShoreBandTiles` = ±2. That is two passes and a rewrite of `Rasteriser` internals which guard the riverbank
+invariants and the golden digests, for an output that would not move one tile. It is building the consumer to prove
+the consumer; it was measured, refused, and is left to the phase that needs it.
+
+**The customer is a different phase: mutation, not generation.** A pass that reads a *neighbour's baked tiles* is a
+**mutation-time re-bake after an edge edit**, and it cannot exist before **"the map is not state"** — the open
+defect recorded at the end of [`STATUS.md`](STATUS.md). Generation never needs one, because every input is a
+world-scale function; mutation will, because once a chunk is edited its neighbours are no longer derivable from that
+function alone. So the class is correct and unexercised, and *that* is the state this note records. One consequence
+worth saying out loud: **"regenerate, no edits" is still the policy**, and nothing here tests it either way.
+
+**A radius change is a manifest change, and two artifacts disagree about what that costs.** The milestone's
+decision **D-V8-3** (`docs/plans/roadmap-v8/MILESTONE-v8-playable-town.md:54`) rules the manifest **versioned, not
+refused**; `Genelife.Application/Persistence/PersistedMapCodec.cs:176-181` still **throws** on any mismatch. This
+note records both and settles neither: which one is current is a code question (`GLF-17`), and the milestone doc
+carries the same disagreement from its own side. Either way a radius change stays a separate card from P5 — a
+versioned manifest does not make the consumer exist.
 
 So P5 changes **no tiles**. The code that decides that is the `ReadRadius => 0` on every pass in the
 pipeline the manifest is computed from (and, for the legacy world, on `TerrainClassifyPass` too):
@@ -98,4 +131,5 @@ persistent state, no wire change, no client change.
 
 - No pass-implementation rewrite, no golden movement, no schema or manifest change, no client change.
 - No parallel execution of chunks (the halo makes it *possible*; this phase does not schedule it).
-- No new pass that consumes the halo: that is the follow-up card, and it carries the manifest bump.
+- No new pass that consumes the halo: that is the follow-up card, and it carries a manifest change (see the
+  manifest note above — the ruling and the codec do not agree on its cost).
