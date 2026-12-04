@@ -105,8 +105,17 @@ public sealed class MapGenerator
     /// noise term. The lattice is now 32 tiles (two blocks per chunk) and the cover is resolved per
     /// tile through a domain warp (<c>TerrainModel.NaturalCoverAt</c>). The land-use field, the lots'
     /// zones, the road density field and the signature all move with it.
+    /// <br/>
+    /// <b>14</b> — the land-use boundary is organic at tile scale. The block lattice is still the
+    /// authority (the argmax and the §8.4 relaxation are unchanged, so <c>Blocks</c>, the manifest and
+    /// this signature's block inputs do not move), but <see cref="Zoning.LandUseModel.ClassifyAt"/>
+    /// now samples it at a deterministic, seed-derived <b>domain-warped</b> coordinate: a coarse
+    /// (7 tiles / 128) plus a fine (3 tiles / 28) displacement bends a district edge by several tiles
+    /// instead of stepping along the 32-tile block grid. The shipped tile class therefore changes for
+    /// the same seed — the deliberate world change this version records — while the raster dimensions,
+    /// the wire format and the block map are untouched.
     /// </summary>
-    public const int GeneratorVersion = 13;
+    public const int GeneratorVersion = 14;
 
     public GeneratedMap Generate(MapOptions options, MapGenerationOptions? generationOptions = null)
     {

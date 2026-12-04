@@ -61,6 +61,38 @@ public sealed record ZoneOptions
     public int MergePasses { get; init; } = 2;
 
     /// <summary>
+    /// Amplitude of the tile-scale boundary warp, in tiles. The shipped zone map is the block lattice,
+    /// but a tile's class is resolved by sampling that lattice at a <b>warped</b> coordinate, so a district
+    /// edge meanders instead of stepping along the 32-tile block grid. 7 tiles is a fifth of a block: an
+    /// edge wanders by a few tiles while every block's core still resolves to its own class.
+    /// </summary>
+    public int ZoneWarpAmplitudeTiles { get; init; } = 7;
+
+    /// <summary>Wavelength of the coarse boundary warp, in tiles — long enough that a whole district's edge bends smoothly.</summary>
+    public int ZoneWarpWavelength { get; init; } = 128;
+
+    /// <summary>Amplitude of the fine boundary warp, in tiles: the small-scale wobble that breaks a straight run.</summary>
+    public int ZoneWarpFineAmplitudeTiles { get; init; } = 3;
+
+    /// <summary>Wavelength of the fine boundary warp, in tiles — about one block, so a run of no more than a block stays straight.</summary>
+    public int ZoneWarpFineWavelength { get; init; } = 28;
+
+    /// <summary>
+    /// Stretch applied to the fBm's deviation from its mean, per mille. Two-octave fBm is concentrated
+    /// near 0.5 (its standard deviation is only ~16 % of the range), so using it raw gives a warp of a
+    /// tile or two — invisible. ×3 spreads a typical sample over about half the amplitude and clips the
+    /// rare outliers, which is what makes the edge actually wander.
+    /// </summary>
+    public int ZoneWarpGainPerMille { get; init; } = 3000;
+
+    /// <summary>
+    /// Spacing of the precomputed warp lattice, in tiles (power of two). The warp field is evaluated once
+    /// at these nodes and bilinearly interpolated per tile, so a tile pays an interpolation and not two
+    /// fBm evaluations — the difference between a few ns and ~100 ns on a 64² chunk.
+    /// </summary>
+    public int ZoneWarpNodeTiles { get; init; } = 16;
+
+    /// <summary>
     /// §10's default-class baseline, per mille. Nature wins any tile whose class fields do not beat it, so
     /// this is the single knob that sets §13's "empty nature fraction" (target 55–70 % at 16 km).
     /// </summary>

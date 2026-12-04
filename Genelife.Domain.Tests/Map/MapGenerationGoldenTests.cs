@@ -222,8 +222,13 @@ public class MapGenerationGoldenTests
             new MapOptions { Width = 256, Height = 256 },
             MapGenerationOptions.Default);
 
+        // UPDATED DELIBERATELY for generator version 14 (land-use zone edges warp at tile scale).
+        // A world genuinely changes when a generation rule changes, so its canonical signature must
+        // change with it: this pin is a tripwire on the RULE, not a promise that the world equals
+        // the previous one. Previous pin (generator 13):
+        // B42968ABB035B01ED983C01F69BE33C10B456023DA58C91FC9FAA65ABAAEA813
         Assert.Equal(
-            "B42968ABB035B01ED983C01F69BE33C10B456023DA58C91FC9FAA65ABAAEA813",
+            "E42B335F3E8AD592F4C4CD8E6611FEBBC576F9E180F251835293DAAEBDC557F9",
             map.CanonicalSignature);
     }
 
