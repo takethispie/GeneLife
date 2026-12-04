@@ -5974,12 +5974,13 @@ private readonly NetworkIdRegistry networkIds = new();
             take = Math.Clamp(take, 1, 500);
             skip = Math.Max(0, skip);
 
-            // One snapshot for the whole page: an admin reading 500 lives must not read the job market 500 times.
-            var seats = SeatMarket.Snapshot(world);
+            // One snapshot for the whole page, and only if a row needs it: an admin reading 500 lives must
+            // not read the job market 500 times, nor at all when every row is employed.
+            var seats = new Lazy<SeatMarket>(() => SeatMarket.Snapshot(world));
             var rows = new List<PlayerLifeStatus>();
             foreach (var profile in playerRegistry.All().OrderBy(p => p.PlayerId, StringComparer.Ordinal))
             {
-                var status = BuildPlayerLifeStatus(profile, seats);
+                var status = BuildPlayerLifeStatus(profile, () => seats.Value);
                 if (!MatchesPlayerFilter(status, search, state))
                     continue;
                 rows.Add(status);
@@ -6018,7 +6019,12 @@ private readonly NetworkIdRegistry networkIds = new();
                 return null;
             if (!playerRegistry.TryGet(playerId, out var profile))
                 return null;
-            return BuildPlayerLifeStatus(profile, SeatMarket.Snapshot(world));
+            // GLF-79: the market is built on the branch that publishes it, not for every poll. SeatSearch
+            // is null for an employed life, a too-young one and one with no tile — and /api/player/me is
+            // the client's polled endpoint, so an eager snapshot charged every poll three world passes
+            // (postings, employees, reserved seats) for a field it then dropped.
+            var seats = new Lazy<SeatMarket>(() => SeatMarket.Snapshot(world));
+            return BuildPlayerLifeStatus(profile, () => seats.Value);
         }
     }
 
@@ -6040,7 +6046,7 @@ private readonly NetworkIdRegistry networkIds = new();
     /// One life's play surface. <paramref name="seats"/> is the town's job-market snapshot, built once by
     /// the caller so an admin page of lives reads the market once rather than per row.
     /// </summary>
-    private PlayerLifeStatus BuildPlayerLifeStatus(PlayerProfile profile, SeatMarket seats)
+    private PlayerLifeStatus BuildPlayerLifeStatus(PlayerProfile profile, Func<SeatMarket> seats)
     {
         var worldRef = world!;
         var genos = profile.ControlledGenos;
@@ -6066,7 +6072,7 @@ private readonly NetworkIdRegistry networkIds = new();
         var seatSearch = !genosAlive || worldRef.Has<Employee>(genos) || !worldRef.Has<Alive>(genos) ||
                          worldRef.Get<Alive>(genos).Age < economy!.Life.Policy.WorkStartAge
             ? null
-            : seats.Describe(
+            : seats().Describe(
                 worldRef.Has<TilePosition>(genos) ? (TileCoord?)worldRef.Get<TilePosition>(genos).Tile : null,
                 PlayerOnboarding.WalkBudgetTiles);
 

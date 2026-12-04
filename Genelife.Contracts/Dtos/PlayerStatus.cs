@@ -40,7 +40,18 @@ public static class SeatSearchOutcomes
     /// <summary>Seats exist, but no office holding one is within the walk budget of where the life stands.</summary>
     public const string NoneNear = "none_near";
 
-    /// <summary>A seat is within the budget: nothing is wrong with the town, the life has not applied.</summary>
+    /// <summary>
+    /// An opening's office door is inside the walk budget **as a straight line** from where the life
+    /// stands. That is a distance fact, not an instruction to apply (GLF-79):
+    /// <list type="bullet">
+    /// <item>a straight line is a lower bound — the door may still have no route, so `near` does not
+    /// promise a walk either;</item>
+    /// <item><b>no catalogue verb walks a life to an office</b>: <c>ApplyForJob</c> itself requires
+    /// arrival ("Walk to the office entrance first"), <c>EnterBuilding</c> requires arrival, and
+    /// <c>GoToWork</c> needs an existing job. So a player in this state cannot take the work, and the
+    /// client must say "there is work within reach" — never "apply".</item>
+    /// </list>
+    /// </summary>
     public const string Near = "near";
 }
 
@@ -48,6 +59,12 @@ public static class SeatSearchOutcomes
 /// "Why have I no job?" as facts (GLF-73). Published only for an unemployed adult, so the numbers
 /// describe the state at the moment the player reads them — not the state at enrolment, which may have
 /// changed since.
+///
+/// <para><b>What a re-read can and cannot tell you (GLF-79).</b> It can tell you where the work is and
+/// whether the town has any. It <b>cannot</b> tell you that this life was <i>refused</i>: an employer's
+/// refusal (<c>HiringSystem.TryHireApplicant</c>) is returned to its caller and persisted nowhere, so
+/// "every employer refused on solvency" reads exactly like "never applied". The refusal is told at the
+/// moment of the command, and this record must not pretend to remember it.</para>
 ///
 /// <para><b>A straight line is a lower bound, not a route.</b> <see cref="NearOpenings"/> uses the
 /// straight-line distance to an office door, which is never longer than the walk; it says a door is not
