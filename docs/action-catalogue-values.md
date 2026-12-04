@@ -14,17 +14,37 @@ chosen, with the arithmetic shown so they can be checked rather than trusted.
 ## 0. The duration field already has history — and one defect
 
 **Correction to an earlier draft of this file.** It claimed no catalogue entry declared a duration. That was
-wrong: a grep for the property name missed the named argument `durationTicks:`. What is actually on `develop`
-(before this card's kinds) is:
+wrong: a grep for the property name missed the named argument `durationTicks:`. The corrected claim then took two
+more passes to get right, and both errors were the same kind: **I counted verbs when I should have counted sites**,
+so the lifetime group was "six kinds" when it is eight (ten sites). What follows is the site table itself, so the
+next reader re-derives it rather than trusting a count.
 
-| Kind | `durationTicks` today | What the number means |
-|---|---|---|
-| `MoveOut` | `travel` — `Genelife.Application/Services/PlayerActionService.Actions.cs:316` | a real action duration: the walk |
-| `BuyItem`, `ConsumeItem` | `TravelDuration(genos, store)` — `:377`, `:395` | a real action duration: the walk to the store |
-| `ApplyForJob`, `RequestHousing` | `offerLifetime` — `:178`, `:247` | **the offer's life**, not the action's |
-| `AcceptJobOffer`, `AcceptLease` | `offer.ExpiresTick − tick` — `:205`, `:277` | **the offer's remaining life** |
-| `InvitePartner` | `invitationLifetime` — `:472`, and `RespondToInvitation` `:592`/`:610` | **the invitation's life** |
-| everything else | `0` | no end declared |
+**How to re-derive:** `git show origin/develop:Genelife.Application/Services/PlayerActionService.Actions.cs |
+grep -n 'durationTicks:'` returns **16 sites**; map each to its enclosing `Evaluate*`. As of `develop` (after #271):
+
+| Line | Evaluator | Expression | Reading |
+|---|---|---|---|
+| `:178` | `EvaluateApplyForJob` | `offerLifetime` | **offer's life** |
+| `:205` | `EvaluateAcceptJobOffer` | `Math.Max(0, offer.ExpiresTick - tick)` | **offer's remaining life** |
+| `:247` | `EvaluateRequestHousing` | `offerLifetime` | **offer's life** |
+| `:277` | `EvaluateAcceptLease` | `Math.Max(0, offer.ExpiresTick - tick)` | **offer's remaining life** |
+| `:316` | `EvaluateMoveOut` | `travel` | action duration: the walk |
+| `:377` | `EvaluateBuyItem` (goods branch) | `TravelDuration(genos, store)` | action duration: the walk to the store |
+| `:395` | `EvaluateBuyItem` (grocery branch) | `TravelDuration(genos, store)` | action duration: the walk to the store |
+| `:472` | `EvaluateInvitePartner` (accept path) | `invitationLifetime` | **invitation's life** |
+| `:491` | `EvaluateInvitePartner` (other path) | `invitationLifetime` | **invitation's life** |
+| `:514` | `EvaluateInviteCohabit` | `invitationLifetime` | **invitation's life** |
+| `:592` | `EvaluateRespondToInvitation` | `Math.Max(0, invitation.ExpiresTick - tick)` | **invitation's remaining life** |
+| `:610` | `EvaluateRespondToInvitation` (player's own) | `Math.Max(0, playerInvitation.ExpiresTick - tick)` | **invitation's remaining life** |
+| `:633` | `EvaluateTryForChild` | `invitationLifetime` | **invitation's life** |
+| `:1327` | `EvaluateGoHome` | `TravelDuration(genos, property)` | action duration: the walk |
+| `:1347` | `EvaluateGoToWork` | `TravelDuration(genos, office)` | action duration: the walk |
+| `:1366` | `EvaluateEnterBuilding` | `0` | instant — no length |
+
+Totals: **5 action-duration sites** (`MoveOut`, `BuyItem` ×2, `GoHome`, `GoToWork`), **10 lifetime sites across 8
+kinds** (`ApplyForJob`, `AcceptJobOffer`, `RequestHousing`, `AcceptLease`, `InvitePartner` ×2, `InviteCohabit`,
+`RespondToInvitation` ×2, `TryForChild`), and **1 zero** (`EnterBuilding`). `ConsumeItem` declares none; earlier
+drafts listed it because I attributed a `BuyItem` site to it without checking the enclosing method.
 
 Two things follow, and the second is a defect to rule on, not to copy.
 
@@ -32,13 +52,13 @@ Two things follow, and the second is a defect to rule on, not to copy.
    (`GeneLife.Desktop/docs/day-ribbon.md` §3: `expectedEndTick == startTick` ⇒ the open block stops at *now*). The
    values below must keep that meaning, and the kinds with no fixed end must keep `0` rather than invent one.
 2. **A lifetime is not a duration.** The dial renders `durationTicks` as "how long this takes" (`35 min` in
-   GDD §7.2.2(a)'s example), but for the offer/invitation kinds the field carries the *window in which the offer
-   stands*. A dial row that reads "Accept the offer · 8 640 min" is quoting the offer's expiry, not an action.
+   GDD §7.2.2(a)'s example), but on those ten sites the field carries the *window in which the offer stands*. A dial
+   row that reads "Accept the offer · 8 640 min" is quoting the offer's expiry, not an action.
    **Ruled 2026-12-04 — `GLF-27`:** `durationTicks` is the action's length only; an offer's expiry belongs to the
-   surface that carries the offer id, and those six kinds set `0`. That changes a frozen catalogue field's meaning, so
-   it is a card, not a patch. `GLF-27`'s first check is whether the offer DTOs already publish expiry: if they do
-   not, the lifetime was accidentally the only wire carrier of a fact the player can see, and the fix must **report a
-   wire gap rather than lose it**.
+   surface that carries the offer id, and **all eight kinds set `0`**. That changes a frozen catalogue field's
+   meaning, so it is a card, not a patch. `GLF-27`'s first check is whether the offer DTOs already publish expiry: if
+   they do not, the lifetime was accidentally the only wire carrier of a fact the player can see, and the fix must
+   **report a wire gap rather than lose it**.
 
 ## 1. The time arithmetic (fixed, not chosen)
 
