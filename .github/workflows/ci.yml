@@ -7,32 +7,31 @@ on:
   # at all, so any reader of "the tip's checks" (a guard, the lander's post-merge audit, a human) reads
   # `missing` on a CORRECT landing. This repo has no `develop-guard.yml` today (only ci.yml and
   # performance.yml), so the price is smaller here than on GeneLife.Desktop — but the rule is the rule,
-  # and the next repo that copies this file may have a guard. The asymmetry is the design:
-  # `pull_request:` skips docs, `push:` never does.
+  # and the next repo that copies this file may have a guard: `push:` never filters.
   push:
     branches: [master]      # UNFILTERED on purpose — see the comment above
   pull_request:
-    # PO ruling 2026-12-04 (GLF-51): "docs-only PRs must not spend a run — land on review."
+    # GLF-54 (2026-12-04): docs-only PRs still RUN BOTH CHECKS — they just skip the heavy steps.
     #
-    # The price, stated so nobody re-opens the filter: a docs-only PR now spends no run AND cannot
-    # auto-merge. The lander requires `unit` + `admin-e2e` green on the PR
-    # (`scripts/auto_lander.py` REQUIRED_CHECKS :106; `verify_checks` refuses anything that is not
-    # `completed + success`, `missing` included), so a docs PR reports "required checks not green:
-    # unit=missing, admin-e2e=missing" and god hand-merges it on review. A required check that never
-    # appears is not a failed check — it is a PR that is not eligible for the lander. That is the
-    # accepted price, and a docs-only PR's body says so: "docs only, no run spent, hand-merge on review".
+    # The first attempt was `paths-ignore` here (as on GeneLife.Desktop). That was the wrong tool for
+    # THIS repo, and it stranded a docs PR in front of a god who could not merge it:
+    #   * `paths-ignore` does not "skip" the workflow — it never starts it, so `unit` and `admin-e2e`
+    #     are not reported at all. The ruleset on `develop` has `enforce_admins: true`, and an
+    #     expected-but-absent required check blocks the merge for everyone:
+    #     `gh pr merge --admin` -> "2 of 2 required status checks are expected".
+    #   * A required check is satisfied by a check run that EXISTS and concluded `success`. Nothing
+    #     else. Not a skip, not an absence, not an exception for admins.
+    # The Desktop got away with `paths-ignore` because it is private with no GitHub-side protection;
+    # skill does not transfer across that difference, so the mechanism changes, not the goal.
     #
-    # WHAT IS IGNORED, and why nothing executable can hide in it. This is deliberately NARROWER than
-    # the Desktop's `docs/**` + `**/*.md`, because this repo's docs tree is not prose-only: it holds
-    # `docs/research/tools/scan_terrain_blocks.py` (a script) and `docs/archive/terrain-manifest.json`
-    # (machine-read data), and `GDD/` holds html/css/js mockups beside its markdown. A blanket
-    # `docs/**` would let a code change ride in on an exemption, so the filter lists prose and static
-    # artifacts by extension instead. Nothing below is consumed by `unit` or `admin-e2e`.
-    paths-ignore:
-      - '**/*.md'          # markdown anywhere: docs/, GDD/, clients/, root README/CONTRIBUTING
-      - 'docs/**/*.txt'
-      - 'docs/**/*.png'
-      - 'docs/**/*.html'   # static review artifacts; nothing builds or serves them
+    # What runs now: the `docs-only` job below answers "is every changed file prose?" in a few seconds
+    # (no checkout, no toolchain — the PR's own file list via the API). `unit` and `admin-e2e` ALWAYS
+    # run and always report; on a docs-only PR their heavy steps are skipped by `if:` and the job
+    # concludes success in seconds. Same checks, same names, same green — just fast.
+    #
+    # Fail-safe direction is deliberate: every doubt (not a pull_request event, API error, empty list,
+    # any path we do not recognise) answers "not docs-only" and runs the real CI. A wrong `true` would
+    # silently skip real code; a wrong `false` costs one run. The asymmetry of costs decides the default.
   merge_group:
     # NOT filtered: a merge-queue entry must run the checks it is queued for, or the queue is a lie.
 
@@ -41,50 +40,126 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Answers one question: is every file this PR changes prose? Output is a boolean string.
+  # Must never fail: `unit`/`admin-e2e` depend on it, and a failed dependency would skip them
+  # (`skipped` is not `success`, so it would block the merge — the very bug this replaces).
+  docs-only:
+    name: docs-only
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.filter.outputs.docs_only }}
+    steps:
+      - name: Is every changed file prose?
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -u
+          echo "docs_only=false" >>"$GITHUB_OUTPUT"     # default: run the real CI
+          if [ -z "${PR_NUMBER:-}" ]; then
+            echo "not a pull_request event -> running full CI"
+            exit 0
+          fi
+          files=$(gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/files" --jq '.[].filename' 2>/dev/null) || {
+            echo "changed-file list unavailable -> running full CI"
+            exit 0
+          }
+          if [ -z "$files" ]; then
+            echo "empty changed-file list -> running full CI"
+            exit 0
+          fi
+          # Prose and static review artifacts only. `*.md` covers docs/, GDD/, clients/ and the root;
+          # `docs/*.txt|png|html` is the same narrow set GLF-51 settled on — this repo's docs tree
+          # holds a script and a machine-read json, so nothing executable may be ignored here.
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            case "$f" in
+              *.md|docs/*.txt|docs/*.png|docs/*.html) continue ;;
+              *)
+                echo "non-prose change: $f -> running full CI"
+                exit 0
+                ;;
+            esac
+          done <<EOF
+          $files
+          EOF
+          echo "docs_only=true" >>"$GITHUB_OUTPUT"
+          echo "every changed file is prose -> the heavy steps will be skipped"
+
   unit:
+    needs: docs-only
     runs-on: ubuntu-latest
     steps:
+      - name: Docs-only PR — reporting success without building
+        if: needs.docs-only.outputs.docs_only == 'true'
+        run: |
+          echo "docs-only PR: no build to run. This step is what makes 'unit' a real, green check run instead of a missing one."
       - uses: actions/checkout@v4
+        if: needs.docs-only.outputs.docs_only != 'true'
       - uses: actions/setup-dotnet@v4
+        if: needs.docs-only.outputs.docs_only != 'true'
         with:
           dotnet-version: "10.0.x"
       - run: dotnet restore GeneLife.sln
+        if: needs.docs-only.outputs.docs_only != 'true'
       - run: dotnet build GeneLife.AppHost/GeneLife.AppHost.csproj -c Release --no-restore
+        if: needs.docs-only.outputs.docs_only != 'true'
       # Compile-only: keeps the local-only integration suite from rotting. Never runs it.
       - run: dotnet build Genelife.Api.IntegrationTests/Genelife.Api.IntegrationTests.csproj -c Release --no-restore
+        if: needs.docs-only.outputs.docs_only != 'true'
       - run: dotnet build Genelife.Domain.Tests/Genelife.Domain.Tests.csproj -c Release --no-restore
+        if: needs.docs-only.outputs.docs_only != 'true'
       - run: >
           dotnet run --project Genelife.Domain.Tests/Genelife.Domain.Tests.csproj
           -c Release --no-build --no-launch-profile --
           -trait- "Category=Scenario"
+        if: needs.docs-only.outputs.docs_only != 'true'
       - run: dotnet build Genelife.Web.Tests/Genelife.Web.Tests.csproj -c Release --no-restore
+        if: needs.docs-only.outputs.docs_only != 'true'
       - run: >
           dotnet run --project Genelife.Web.Tests/Genelife.Web.Tests.csproj
           -c Release --no-build --no-launch-profile
+        if: needs.docs-only.outputs.docs_only != 'true'
 
   admin-e2e:
+    needs: docs-only
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: clients/admin-e2e
     steps:
+      - name: Docs-only PR — reporting success without a browser
+        if: needs.docs-only.outputs.docs_only == 'true'
+        working-directory: .          # the job default points at clients/admin-e2e, which is not checked out
+        run: |
+          echo "docs-only PR: no admin-e2e run. This step is what makes 'admin-e2e' a real, green check run instead of a missing one."
       - uses: actions/checkout@v4
+        if: needs.docs-only.outputs.docs_only != 'true'
       - uses: actions/setup-dotnet@v4
+        if: needs.docs-only.outputs.docs_only != 'true'
         with:
           dotnet-version: "10.0.x"
       - uses: actions/setup-node@v4
+        if: needs.docs-only.outputs.docs_only != 'true'
         with:
           node-version: "26"
           cache: npm
           cache-dependency-path: clients/admin-e2e/package-lock.json
       - run: dotnet build Genelife.Web/Genelife.Web.csproj -c Release
+        if: needs.docs-only.outputs.docs_only != 'true'
         working-directory: ${{ github.workspace }}
       - run: npm ci
+        if: needs.docs-only.outputs.docs_only != 'true'
       - run: npm run check:admin-fixtures
+        if: needs.docs-only.outputs.docs_only != 'true'
       - run: npx playwright install --with-deps chromium
+        if: needs.docs-only.outputs.docs_only != 'true'
       - run: npm run test:e2e:admin
+        if: needs.docs-only.outputs.docs_only != 'true'
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() && needs.docs-only.outputs.docs_only != 'true'
         with:
           name: playwright-report-admin
           path: clients/admin-e2e/playwright-report-admin
