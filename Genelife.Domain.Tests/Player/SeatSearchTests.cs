@@ -138,7 +138,33 @@ public sealed class SeatSearchTests
         Assert.Equal(SeatSearchOutcomes.NoneNear, search.Outcome);
     }
 
+    [Fact]
+    public void Near_is_a_straight_line_and_never_promises_a_route()
+    {
+        // GLF-79: `near` is a distance fact. This world has no map at all — so no route to the office
+        // exists, by construction — and the market still reports `near`, because the count is arithmetic.
+        // Two consequences unreachable from here: ApplyForJob requires arrival ("Walk to the office
+        // entrance first") and no catalogue verb walks a life to an office, so a player in this state
+        // cannot take the work. The client must phrase "there is work within reach", never "apply"; if a
+        // movement verb to a chosen building ever lands, SeatSearchOutcomes.Near's sentence is the thing
+        // to change.
+        var world = World.Create();
+        var office = CreateOffice(world, new TileCoord(100, 100), capacity: 3);
+        CreatePosting(world, office, seats: 1);
+
+        var search = SeatSearchReadModelFor(world);
+
+        Assert.NotNull(search);
+        Assert.Equal(200, search!.NearestTilesStraightLine);
+        Assert.Equal(SeatSearchOutcomes.Near, search.Outcome);
+        Assert.True(search.NearOpenings > 0);
+    }
+
     // ── fixtures ────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>A market measured from the origin — the shape the read model is given.</summary>
+    private static PlayerSeatSearchStatus? SeatSearchReadModelFor(World world) =>
+        SeatMarket.Snapshot(world).Describe(new TileCoord(0, 0), Budget);
 
     private static Entity CreateOffice(World world, TileCoord entry, int capacity = 10)
     {
