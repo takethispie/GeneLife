@@ -103,6 +103,8 @@ public class SimulationEngine : IDisposable
     private GuardianshipService? guardianshipService;
     private SystemRegistry? systems;
     private bool isRunning;
+    /// <summary>True while a restore is rebuilding the world; the tick stays idle (see Restore).</summary>
+    private volatile bool restoring;
     private long tick;
     private WorldSnapshot? _latest;
     // The agents' draw read published with each snapshot (see PublishSnapshot and
@@ -760,7 +762,7 @@ private readonly NetworkIdRegistry networkIds = new();
         // then report it as a ~40 s "tick overrun" plus hundreds of dropped catch-up ticks
         // for a world that did not exist yet. Clear the last measurement too: the loop
         // re-reads it every tick, and a stale value is logged as an overrun for ever.
-        if (!Volatile.Read(ref isRunning))
+        if (!Volatile.Read(ref isRunning) || restoring)
         {
             LastTickMilliseconds = 0;
             return;
@@ -9553,6 +9555,24 @@ private readonly NetworkIdRegistry networkIds = new();
     }
 
     public void Restore(PersistedWorldState state, NetworkIdRegistry networkIds)
+    {
+        // The world is marked running half-way through the restore (Initialize sets it), so a
+        // tick arriving after that point would queue for the write lock the restore is holding
+        // for the rest of the rebuild: ~20-40 s of "the clock stopped" at boot, logged as a
+        // tick overrun with hundreds of dropped catch-up ticks. The flag keeps the loop idle
+        // until the world is whole.
+        restoring = true;
+        try
+        {
+            RestoreCore(state, networkIds);
+        }
+        finally
+        {
+            restoring = false;
+        }
+    }
+
+    private void RestoreCore(PersistedWorldState state, NetworkIdRegistry networkIds)
     {
         using (WriteLock())
         {
