@@ -34,10 +34,11 @@ Two things follow, and the second is a defect to rule on, not to copy.
 2. **A lifetime is not a duration.** The dial renders `durationTicks` as "how long this takes" (`35 min` in
    GDD §7.2.2(a)'s example), but for the offer/invitation kinds the field carries the *window in which the offer
    stands*. A dial row that reads "Accept the offer · 8 640 min" is quoting the offer's expiry, not an action.
-   **Recommendation (needs a ruling, not a silent fix):** `durationTicks` means the action's length only; an offer's
-   expiry belongs to the offer's own surface (the sheet/notice that carries the offer id), and those kinds should set
-   `0`. That changes a frozen catalogue field's *meaning*, so it is the catalogue owner's and the PO's call — it is
-   recorded here so nobody copies the misuse into the new kinds.
+   **Ruled 2026-12-04 — `GLF-27`:** `durationTicks` is the action's length only; an offer's expiry belongs to the
+   surface that carries the offer id, and those six kinds set `0`. That changes a frozen catalogue field's meaning, so
+   it is a card, not a patch. `GLF-27`'s first check is whether the offer DTOs already publish expiry: if they do
+   not, the lifetime was accidentally the only wire carrier of a fact the player can see, and the fix must **report a
+   wire gap rather than lose it**.
 
 ## 1. The time arithmetic (fixed, not chosen)
 
@@ -84,7 +85,9 @@ disabled control with a reason — a defect under GDD §7.7.5. The home sofa is 
 ## 3. The rules these values obey (rules, not notes)
 
 1. **`0` means "no end declared", never "zero minutes".** `EnterBuilding` is `0` because entering is instant; the
-   client renders **now**, never "0 min". The ribbon already honours `0` as "no forward end promised".
+   client renders **now**, never "0 min". The ribbon already honours `0` as "no forward end promised". It carries two
+   readings — *no end declared* on the ribbon and *no action length* on the dial — and they are the same fact said
+   twice, which is only safe because both are true.
 2. **A declared duration must be set on the action, in seconds.**
    `CurrentAction(type, durationTicks / 20f)` — `TimeRemaining` is seconds (`Genelife.Application/Services/SimulationLoop.cs:14`). Today
    `UseBuildingIntent` passes `0f` (`Genelife.Application/Services/SimulationEngine.cs:1758`). Without this, the dial promises "15 min" and the
@@ -131,7 +134,7 @@ codes**, each mapped to one reason. `not_yours` and `already_done` are **reasons
    "Choose a building to enter" is not "That isn't yours to do", and "That building no longer exists" is not "That
    offer has lapsed". Same defect class as trap 3: both should be **`invalid_state`** → *not_ready*, so the line is
    true and carries no affordance. The codes are canonical and already mapped, so this is an evaluator change, not a
-   vocabulary change.
+   vocabulary change. **Ruled 2026-12-04, folded into `GLF-26`:** both become `invalid_state`.
 5. **"You need to be there" is `out_of_range` → *not_here*, and its affordance is "Go there · n min".** Both a
    movement refusal and a "target not visible" refusal land here; the affordance is the same.
 6. **No new code without a mapping test, and no new reason without one either.** Both live in
