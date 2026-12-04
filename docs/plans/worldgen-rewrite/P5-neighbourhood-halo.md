@@ -32,13 +32,15 @@ earlier pass's layer inside the padded set.
 - **Writes in the margin are discarded.** A pass may write anywhere in the padded set (its loops already
   walk `dst.Bounds`); only the chunk interior survives the crop, so margin writes can never reach another
   chunk.
-- **A world edge is not a special case.** The padded set is not clipped to the world: a chunk at the world border is
-  padded past it, so an interior tile still has its full kernel and neighbour sampling at an edge or corner is
-  silent, never an exception (research §8.6). The cells outside the world are produced by earlier passes over the
-  padding like any others, and they are discarded with the rest of the margin. At the *padded buffer's* outer edge
-  a pass that samples there clamps; those margin values are discarded, so they cannot affect the world.
+- **A world edge is not a special case, and it is never an exception.** The padded set is clipped to the world,
+  the same rule `RasteriserPass` already applies to its internal margin. A chunk on the border gets a shorter halo
+  on that side instead of padding over ground that does not exist, so world geometry is never sampled out of
+  bounds (research §8.6). A pass therefore clamps its samples near the world edge; those are interior tiles, and
+  "outside the world is empty" is the rule that decides them — not the halo width.
 - **A halo of 0 takes the old path byte for byte.** No padding, no copy: a pipeline whose passes all
   declare 0 is executed and returned exactly as before P5.
+- **Clipping is not silent resizing.** The padded set is clipped to the world, never to the chunk: the
+  interior always keeps the tiles that exist, and only non-existent ground is dropped.
 - **Chunk-local indexing.** Padding is computed in chunk-local coordinates; nothing here reintroduces a
   global `y * width + x` layout.
 
@@ -72,7 +74,7 @@ property tests are not vacuous.
 | Test | What it asserts |
 |---|---|
 | `Doubled_halo_produces_identical_interior_tiles` | a 64-tile chunk generated with halo 16 has the same interior as halo 8 — no state beyond 8 tiles leaks in (research §8.5) |
-| `Doubled_halo_produces_identical_interior_tiles_at_the_world_edge` | the same property on a chunk on the world border: the halo is not clipped, so the edge behaves like the interior |
+| `Doubled_halo_produces_identical_interior_tiles_at_the_world_edge` | the same property on a corner chunk: the clipped halo never samples outside the world, so the edge behaves like the interior |
 | `The_halo_is_materialised_at_the_declared_width` | the padded set the probe sees is `(64+2·8)²` at halo 8 and `(64+2·16)²` at halo 16 — 1.56× / 2.25× the chunk's area, the documented costs |
 | `Reading_past_the_declared_radius_throws` | a pass that reads at radius+1 fails at the buffer bounds check — neighbour state cannot leak past the declaration |
 | `A_halo_pass_is_independent_of_chunk_size` | a whole 128² world rendered at chunk sizes 32 and 64 is identical — the same invariant the local passes already hold |
