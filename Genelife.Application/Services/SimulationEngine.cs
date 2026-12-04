@@ -571,7 +571,13 @@ private readonly NetworkIdRegistry networkIds = new();
             // connected-player registry, and NeedsDecay/Decision below read it.
             systems.Register(new PlayerPresenceSystem(world, connectedPlayers));
             systems.Register(new NeedsDecaySystem(world));
-            systems.Register(new PathfindingSystem(world, mapContext.Map, movementIndex, MovementOptions.PathRequestBudgetPerTick, MovementOptions.MaxPathIterationsPerTick));
+            systems.Register(new PathfindingSystem(
+                world,
+                mapContext.Map,
+                movementIndex,
+                MovementOptions.PathRequestBudgetPerTick,
+                MovementOptions.MaxPathIterationsPerTick,
+                (entity, _) => OnPlayerRouteFailed(entity)));
             systems.Register(new MovementSystem(world, mapContext.Map, movementIndex, MovementOptions.PlayerSpeedTilesPerSecond));
             systems.Register(new VenuePresenceSystem(venueService));
             systems.Register(mapMetrics);
@@ -1590,6 +1596,59 @@ private readonly NetworkIdRegistry networkIds = new();
             RejectIntent(intent.PlayerId, intent.Sequence, code ?? "rejected", message ?? "Command rejected.");
     }
 
+    /// <summary>
+    /// A route the pathfinder could not find for a PLAYER's walk (GLF-69). Admission had already answered
+    /// that command "Walking.", so this RE-ANSWERS the same command id: <c>GET /api/player/actions/{id}</c>
+    /// now reports a rejection with the closed set's <c>out_of_range</c> code (the client renders that as
+    /// its <c>not_here</c> reason), and the audit row moves with it. Nobody asked an NPC to walk, so an
+    /// NPC's failure stays the silent clear it always was — the silence was only ever a defect when
+    /// someone had been told the walk started.
+    ///
+    /// <para>The command is found from the player's audit: the most recent walk verb that was APPLIED and
+    /// has not been superseded by a newer answer. A hub <c>MoveIntent</c> carries no command id of its own
+    /// (it is answered by <c>IntentRejected</c> at admission), so a late failure of one has nothing to
+    /// re-answer here.</para>
+    /// </summary>
+    private void OnPlayerRouteFailed(Entity genos)
+    {
+        var playerId = GetOwnerPlayerId(genos);
+        if (string.IsNullOrWhiteSpace(playerId))
+            return;
+        if (!playerCommandAudit.TryGetValue(playerId, out var rows))
+            return;
+
+        var walk = rows.LastOrDefault(row =>
+            row.Kind is PlayerActionKind.GoHome or PlayerActionKind.GoToWork);
+        if (walk is null || walk.Status != PlayerCommandStatus.Applied)
+            return;
+
+        var answer = new PlayerCommandResult(
+            walk.CommandId,
+            playerId,
+            walk.Kind,
+            PlayerCommandStatus.Rejected,
+            PlayerRefusal.OutOfRange.WireCode(),
+            "There is no way to walk there.",
+            tick);
+
+        playerCommandResults[walk.CommandId] = answer;
+        rows.Enqueue(answer);
+        while (rows.Count > MaxAuditRowsPerPlayer && rows.TryDequeue(out _))
+        {
+        }
+
+        economy?.Emit(new PlayerCommandApplied(
+            walk.CommandId,
+            playerId,
+            world is not null && world.Has<NetworkId>(genos) ? world.Get<NetworkId>(genos).Value : 0UL,
+            walk.Kind.ToString(),
+            answer.Status.ToString(),
+            answer.Code,
+            tick));
+
+        // The target itself is cleared by the caller (PathfindingSystem); this only answers the player.
+    }
+
     private void ApplyMoveIntent(MoveIntent intent)
     {
         if (world is null || mapContext is null || movementIndex is null)
@@ -1651,8 +1710,14 @@ private readonly NetworkIdRegistry networkIds = new();
         }
 
         // The walk itself starts in WalkCommand: the action path's movement verbs reach the same call, so
-        // the dial has one commit path for a walk (GLF-26).
-        WalkCommand.TryStart(world, movementIndex, genos, target, mapContext.Version, tick);
+        // the dial has one commit path for a walk (GLF-26). With the live map the route is resolved HERE,
+        // so a target the pathfinder cannot reach is refused at admission instead of being announced and
+        // then dropped (GLF-69); `blocked` is the engine's existing code for "the way is not there".
+        var start = WalkCommand.TryStart(world, movementIndex, genos, target, mapContext.Version, tick, mapContext.Map);
+        if (start == WalkStart.NoRoute)
+            RejectIntent(intent.PlayerId, intent.Sequence, "blocked", "There is no way to walk there");
+        else if (start == WalkStart.Unavailable)
+            RejectIntent(intent.PlayerId, intent.Sequence, "genos_not_found", "Your genos is not available");
     }
 
     private void ApplyUseBuildingIntent(UseBuildingIntent intent)

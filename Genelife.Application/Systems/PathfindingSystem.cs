@@ -13,14 +13,28 @@ public sealed class PathfindingSystem : ISimulationSystem
     private readonly MovementIndex index;
     private readonly int budget;
     private readonly int maxIterationsPerTick;
+    private readonly Action<Entity, TileCoord>? onRouteFailed;
 
-    public PathfindingSystem(World world, WorldMap map, MovementIndex index, int budget = 32, int maxIterationsPerTick = 16_384)
+    /// <param name="onRouteFailed">
+    /// Called with the genos and the tile it could not route to, BEFORE the target is cleared. The engine
+    /// uses it to answer a player whose walk was already acknowledged (GLF-69): without it this system
+    /// dropped the target in silence and the last thing the player heard was "Walking.". Null in tests and
+    /// in worlds with no player to answer; the clearing behaviour is the same either way.
+    /// </param>
+    public PathfindingSystem(
+        World world,
+        WorldMap map,
+        MovementIndex index,
+        int budget = 32,
+        int maxIterationsPerTick = 16_384,
+        Action<Entity, TileCoord>? onRouteFailed = null)
     {
         this.world = world;
         this.map = map;
         this.index = index;
         this.budget = Math.Max(1, budget);
         this.maxIterationsPerTick = Math.Max(this.budget, maxIterationsPerTick);
+        this.onRouteFailed = onRouteFailed;
     }
 
     public string Name => "Pathfinding";
@@ -46,6 +60,8 @@ public sealed class PathfindingSystem : ISimulationSystem
             remainingIterations -= usedIterations;
             if (path is null)
             {
+                onRouteFailed?.Invoke(request.Entity, request.Target);
+
                 if (world.Has<MoveTarget>(request.Entity))
                 {
                     var target = world.Get<MoveTarget>(request.Entity);
