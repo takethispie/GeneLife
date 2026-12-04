@@ -136,9 +136,11 @@ public sealed record PlayerAdminActionApplied(
 /// <summary>
 /// A newly enrolled player's first life was given its starting state (GLF-61): the settle-in grant
 /// (ledgered as <c>LedgerKind.Grant</c>, reference <c>player.onboarding.grant</c>), the household and
-/// unit it was placed in, and the seat it was hired into. Zero on a half means the world had nothing
-/// to give on that side (no vacant unit / no open seat) — the event states that rather than guessing.
-/// Emitted at most once per life; a reconnect, an heir and a restore emit nothing.
+/// unit it was placed in, and the seat it was hired into. Zero on an id means the world had nothing
+/// to give on that side (no vacant unit / no open seat / no shop) — the event states that rather than
+/// guessing. Since GLF-73 the life also STANDS at the granted home's door, and the three walk numbers
+/// below are the routed walks from there. Emitted at most once per life; a reconnect, an heir and a
+/// restore emit nothing.
 /// </summary>
 public sealed record PlayerOnboarded(
     string PlayerId,
@@ -152,11 +154,25 @@ public sealed record PlayerOnboarded(
     long SalaryCents,
     long Tick,
     /// <summary>
-    /// Routed walking distance, in tiles, from the player's spawn to the granted home's entry:
-    /// 0 when no home was granted, -1 when even a MaxPathLength route does not exist, otherwise the
-    /// path's length. Above PlayerOnboarding.WalkBudgetTiles the home is one the slice's row 1 cannot
-    /// walk in a single span — granted anyway, and stated here rather than hidden.
+    /// Routed walking distance, in tiles, from the tile the genos actually stands on to the granted
+    /// home's entry. <b>0</b> is the normal case: the life was placed at its home's door. <b>-1</b> means
+    /// there is no walk to a home at all — none was granted, or no <c>MaxPathLength</c> route exists, or
+    /// the world has no map (there is no tile geometry to walk). Above
+    /// <c>PlayerOnboarding.WalkBudgetTiles</c> the home is one the slice's row 1 cannot reach in a single
+    /// span — granted anyway, and stated here rather than hidden.
     /// </summary>
     int UnitWalkTiles = 0,
-    /// <summary>As <c>UnitWalkTiles</c>, for the granted seat's office entry.</summary>
-    int OfficeWalkTiles = 0);
+    /// <summary>
+    /// As <c>UnitWalkTiles</c>, for the granted seat's office entry: <b>-1</b> when no seat was granted (or
+    /// no route to it), otherwise the routed walk from the same tile.
+    /// </summary>
+    int OfficeWalkTiles = 0,
+    /// <summary>
+    /// The shop the first day's food comes from (the nearest office that can sell, since the grocer is an
+    /// office in this world): 0 when the world has no shop with a placement at all.
+    /// </summary>
+    ulong ShopNetworkId = 0,
+    /// <summary>
+    /// As <c>UnitWalkTiles</c>, for that shop's entry: <b>-1</b> when no shop exists or none is routable.
+    /// </summary>
+    int ShopWalkTiles = 0);

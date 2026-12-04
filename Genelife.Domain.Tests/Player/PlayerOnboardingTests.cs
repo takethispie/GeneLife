@@ -2,6 +2,7 @@ using Arch.Core;
 using Genelife.Api.Repositories;
 using Genelife.Api.Services;
 using Genelife.Components.Company;
+using Genelife.Components.Map;
 using Genelife.Components.Employment;
 using Genelife.Components.Finance;
 using Genelife.Components.Gen;
@@ -10,6 +11,7 @@ using Genelife.Components.Player;
 using Genelife.Economy;
 using Genelife.Enums;
 using Genelife.Housing;
+using Genelife.Map;
 using Genelife.Values;
 
 namespace Genelife.UnitTests.Players;
@@ -200,6 +202,8 @@ public sealed class PlayerOnboardingTests
         Assert.False(world.Has<Employee>(genos));
         Assert.Equal(0UL, result!.UnitNetworkId);
         Assert.Equal(0UL, result.OfficeNetworkId);
+        Assert.Equal(-1, result.UnitWalkTiles);          // GLF-73: -1 = no home, so no walk to one
+        Assert.Equal(-1, result.ShopWalkTiles);
     }
 
     [Fact]
@@ -214,6 +218,10 @@ public sealed class PlayerOnboardingTests
         Assert.Equal(0UL, result!.UnitNetworkId);
         Assert.Equal(0, result.FoodUnits);
         Assert.False(world.Has<HouseholdMember>(genos));
+        // A life granted no home is a STATE, not prose: the walk to a home it does not have is -1
+        // (GLF-73), never a 0 that would read "already at home".
+        Assert.Equal(-1, result.UnitWalkTiles);
+        Assert.NotEqual(0UL, result.GenosNetworkId);
     }
 
     [Fact]
@@ -290,6 +298,40 @@ public sealed class PlayerOnboardingTests
         Assert.NotEqual(0UL, life.Employment.OfficeId);
         Assert.True(life.Employment.SalaryCents > 0);
         Assert.False(string.IsNullOrWhiteSpace(life.Employment.Position));
+
+        // GLF-73, as the state a session can prove: the life STANDS at its home's door, and the three
+        // walks the first session spends — home, seat, shop — are each inside the budget, measured by the
+        // production pathfinder from the tile the genos really stands on (not from the tile it was
+        // minted on, which is ~5,100 Manhattan away in the live world and unroutable under the cap).
+        var mapRef = engine.MapContext!;
+        var walks = engine.ExecuteWithWorld(world =>
+        {
+            Assert.True(engine.NetworkIds.TryGetEntity(new NetworkId(genosNetworkId), out var genos));
+            var here = world.Get<TilePosition>(genos).Tile;
+            var household = world.Get<HouseholdMember>(genos).Household;
+            var unit = world.Get<Household>(household).Unit;
+            var door = world.Get<Placement>(world.Get<HousingUnit>(unit).Property).Entry;
+
+            int Route(TileCoord to) =>
+                TilePathfinder.FindPath(mapRef.Map, here, to, MovementOptions.Default.MaxPathLength)?.Count ?? -1;
+
+            var shops = new List<TileCoord>();
+            world.Query(in new QueryDescription().WithAll<Office>(),
+                (Entity entity, ref Office _) =>
+                {
+                    if (world.Has<Placement>(entity))
+                        shops.Add(world.Get<Placement>(entity).Entry);
+                });
+
+            var seat = world.Has<Employee>(genos)
+                ? Route(world.Get<Placement>(world.Get<Employee>(genos).Office).Entry)
+                : -1;
+            return (Here: here, Door: door, Seat: seat, Shop: shops.Count == 0 ? -1 : shops.Min(Route));
+        });
+
+        Assert.Equal(walks.Door, walks.Here);                        // at the home's door
+        Assert.True(walks.Seat is >= 0 and <= PlayerOnboarding.WalkBudgetTiles, $"seat walk {walks.Seat}");
+        Assert.True(walks.Shop is >= 0 and <= PlayerOnboarding.WalkBudgetTiles, $"shop walk {walks.Shop}");
 
         // And the reconnect does not re-grant: /api/player/me calls EnsurePlayerGenos every request.
         var again = engine.EnsurePlayerGenos(PlayerId);

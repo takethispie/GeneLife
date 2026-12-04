@@ -59,6 +59,10 @@ public sealed class WalkRefusalTests
         new PlayerOnboarding(world, economy, ids, map).TryOnboard("p1", genos, Tick);
         Assert.True(world.Has<HouseholdMember>(genos));
 
+        // GLF-73: enrolment now STANDS the life at its home's door, so a test about walking home has to
+        // put the genos back on the far side of the map afterwards — that walk is what GoHome asks for.
+        world.Get<TilePosition>(genos) = new TilePosition(new TileCoord(-10, 0));
+
         var players = new PlayerRegistry();
         players.GetOrCreate("p1", genos, 0);
         var relationships = new RelationshipIndex();
