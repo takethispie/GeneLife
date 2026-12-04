@@ -557,7 +557,9 @@ private readonly NetworkIdRegistry networkIds = new();
                 playerRelationships,
                 venueService,
                 venueActivities,
-                mapContext.Map);
+                mapContext.Map,
+                movementIndex,
+                () => mapContext.Version);
 
             systems = new SystemRegistry(
                 samplingInterval: 5,
@@ -1625,28 +1627,9 @@ private readonly NetworkIdRegistry networkIds = new();
             MapSpawner.PlaceGenosAt(world, genos, mapContext, current);
         }
 
-        if (!world.Has<MovementState>(genos))
-            world.Add(genos, new MovementState(MovementOptions.PlayerSpeedTilesPerSecond));
-
-        if (current == target)
-        {
-            if (world.Has<MoveTarget>(genos))
-            {
-                var existing = world.Get<MoveTarget>(genos);
-                existing.HasTarget = false;
-                world.Get<MoveTarget>(genos) = existing;
-            }
-            movementIndex.Clear(genos);
-            return;
-        }
-
-        var moveTarget = new MoveTarget(target, tick, movementIndex.PathVersion);
-        if (world.Has<MoveTarget>(genos))
-            world.Get<MoveTarget>(genos) = moveTarget;
-        else
-            world.Add(genos, moveTarget);
-
-        movementIndex.RequestPath(genos, current, target, mapContext.Version);
+        // The walk itself starts in WalkCommand: the action path's movement verbs reach the same call, so
+        // the dial has one commit path for a walk (GLF-26).
+        WalkCommand.TryStart(world, movementIndex, genos, target, mapContext.Version, tick);
     }
 
     private void ApplyUseBuildingIntent(UseBuildingIntent intent)
