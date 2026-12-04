@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Arch.Core;
 using Genelife.Api.Commands;
+using Genelife.Api.DTOs;
 using Genelife.Api.Services;
 using Genelife.Components.Company;
 using Genelife.Components.Consumption;
@@ -201,6 +202,53 @@ public sealed class ActionCatalogueTests
 
         Assert.False(applied.Applied);
         Assert.Equal(PlayerRefusal.WorldNotReady.WireCode(), applied.Code);
+    }
+
+    [Fact]
+    public void Offer_and_invitation_kinds_declare_no_action_length()
+    {
+        // GLF-27: durationTicks is the action's length, and the dial renders it as "how long this takes". An
+        // offer's expiry is a different fact — the window in which it stands — and a kind that quoted it here
+        // made the dial read "Accept the offer · 8640 min", an expiry dressed as an action.
+        var offerKinds = new[]
+        {
+            PlayerActionKind.ApplyForJob, PlayerActionKind.AcceptJobOffer,
+            PlayerActionKind.RequestHousing, PlayerActionKind.AcceptLease,
+            PlayerActionKind.InvitePartner, PlayerActionKind.InviteCohabit,
+            PlayerActionKind.RespondToInvitation, PlayerActionKind.TryForChild
+        };
+
+        foreach (var fixture in Matrix.Where(fixture => offerKinds.Contains(fixture.Kind)))
+        {
+            using var scenario = fixture.Build();
+            var evaluation = scenario.Actions.Evaluate(scenario.Genos, fixture.Kind, fixture.Payload(scenario), Tick);
+
+            Assert.True(evaluation.DurationTicks == 0,
+                $"{fixture.Label}: declared an action length of {evaluation.DurationTicks} ticks — " +
+                "a lifetime is not a duration and belongs to the surface that carries the offer id");
+        }
+    }
+
+    [Fact]
+    public void The_offer_and_invitation_surfaces_still_publish_their_expiry()
+    {
+        // The other half of GLF-27: zeroing the field would lose a fact a player can see if the lifetime were
+        // its only carrier. It is not — expiry travels on the surface that owns the offer id.
+        var surfaces = new[]
+        {
+            (Name: "PlayerJobOfferStatus", Type: typeof(PlayerJobOfferStatus)),
+            (Name: "PlayerLeaseOfferStatus", Type: typeof(PlayerLeaseOfferStatus)),
+            (Name: "PlayerInvitationStatus", Type: typeof(PlayerInvitationStatus)),
+            (Name: "PlayerRelationshipInvitationStatus", Type: typeof(PlayerRelationshipInvitationStatus))
+        };
+
+        foreach (var (name, type) in surfaces)
+        {
+            var expiry = type.GetProperty("ExpiresTick");
+            Assert.True(expiry is not null && expiry.PropertyType == typeof(long),
+                $"{name} no longer publishes a long ExpiresTick — the offer's lifetime has lost its carrier, " +
+                "so removing it from durationTicks would have taken a fact the player can see");
+        }
     }
 
     private static IReadOnlyList<Fixture> BuildMatrix()
