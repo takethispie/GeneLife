@@ -1,6 +1,6 @@
 # 07 — UI/UX Design Language & Screens
 
-> **Status: Draft v0.5 — authored by @adriano (UI/UX).** Supersedes the outline in v0.1. §7.2.2(b)'s fourth quarter was amended to **bladder** on 2026-12-04; the change is recorded in the revision log (GDD index, §4).
+> **Status: Draft v0.6 — authored by @adriano (UI/UX).** Supersedes the outline in v0.1. Two amendments of 2026-12-04 are recorded in the revision log (GDD index, §4): §7.2.2(b)'s fourth quarter is **bladder**, and §7.2.2(e) now cites the closed interior vocabulary and states V1's limits.
 > **Contract status:** all seven interface→simulation questions are answered in chapter 08 §8.5 (§7.4 below);
 > the remaining items are the two product-level rulings parked in chapter 10 §10.2.
 > **Product owner's instruction stands:** these are **new desktop-client designs**, not a port of the
@@ -115,11 +115,28 @@ A single panel with a count, grouping events by consequence rather than by subsy
 shortfall number), a school place, a completed shift's pay, a knock at the door. Nothing else ever appears over
 the world.
 
-**(e) The dollhouse interior — a roof that lifts.**
+**(e) The dollhouse interior — a roof that lifts, over a closed vocabulary.**
 Entering a building keeps the town on screen as a dark surround and lifts the roof off a floor plan, with
-affordance tags on objects (“Table — eat here · 20 min”; “Kitchen — cook · needs flour”). Unavailable
-affordances explain themselves instead of greying out silently. Interiors are player-scoped by design (per
-chapter 03 §3.4), and the UI never asks for more than the one building's plan.
+affordance tags on objects (“Table — eat here · 20 min”). Unavailable affordances explain themselves instead
+of greying out silently. Interiors are player-scoped by design (per chapter 03 §3.4), and the UI never asks for
+more than the one building's plan.
+
+The rooms, the objects and each object's affordance are **specified, not invented here**. The closed vocabulary
+is `GeneLife.Desktop/docs/track05-interiors-spec.md` (track 05): nine room types, thirteen object types, one
+affordance per object mapped to an existing wire action or explicitly absent, and the client's prohibitions.
+This paragraph carries only what the **design** requires of it:
+
+- **Occupancy is one of three states, and the sheet says which.** `occupied` — the dwelling's household, head
+  first; **`no household — vacant`** — the unit exists with nobody in it; `not-a-dwelling` — office, school,
+  store and civic have no occupancy at all. NPCs never appear inside in V1: they stay footprint presence
+  outside (chapter 10 §10.3).
+- **V1 is a roof cutaway on one level**: no floor selector and no z (chapter 10 §10.3;
+  `MapBuildingStatus.Floors` stays a display fact, never a selectable interior floor).
+- **Two V1 limits, stated so nobody mistakes them for a contract.** The player's genos has **no in-room
+  marker**: per-room position is `InteriorLocation` (§7.4), a replicated per-genos field whose implementation
+  is a schema decision not yet taken (GLF-21), so V1 shows the genos at the building's published entry tile.
+  A home carries **one tag**, `eat-at`, until the household pantry and its item list are published as a read
+  (G-3 / GLF-19). A dollhouse that showed more would be inventing it.
 
 ### 7.2.3 Refusal is a reason, not a boolean
 
