@@ -157,7 +157,7 @@ codes**, each mapped to one reason. `not_yours` and `already_done` are **reasons
    "Choose a building to enter" is not "That isn't yours to do", and "That building no longer exists" is not "That
    offer has lapsed". Same defect class as trap 3: both should be **`invalid_state`** → *not_ready*, so the line is
    true and carries no affordance. The codes are canonical and already mapped, so this is an evaluator change, not a
-   vocabulary change. **Ruled 2026-12-04, folded into `GLF-26`:** both become `invalid_state`.
+   vocabulary change. **Ruled 2026-12-04, folded into `GLF-28`:** both become `invalid_state`.
 5. **"You need to be there" is `out_of_range` → *not_here*, and its affordance is "Go there · n min".** Both a
    movement refusal and a "target not visible" refusal land here; the affordance is the same.
 6. **`declined` has no producer in this verb, so `TalkToGenos` does not list it.** A resident refusing would need

@@ -251,6 +251,36 @@ public sealed class ActionCatalogueTests
     }
 
     [Fact]
+    public void A_use_building_verb_enters_through_the_action_path()
+    {
+        // GLF-28: entering commits through the same UseBuildingCommand the hub's use-building intent uses,
+        // so the action path and the intent cannot disagree about a bed, a venue, an office or a school.
+        using var scenario = new Scenario();
+        scenario.Employ();
+        scenario.StandAtOffice();
+
+        var payload = Payload(new { buildingNetworkId = scenario.Get(scenario.Office) });
+        var applied = scenario.Actions.Apply("p1", scenario.Genos, PlayerActionKind.EnterBuilding, payload, Tick);
+
+        Assert.True(applied.Applied, applied.Message);
+        Assert.Equal(ActionType.Working, scenario.World.Get<CurrentAction>(scenario.Genos).Type);
+    }
+
+    [Fact]
+    public void A_use_building_verb_refuses_a_building_that_is_no_longer_there()
+    {
+        // Between render and commit the building can go. That is invalid_state -> not_ready, not
+        // target_not_found -> expired: a building is not an offer, and "that offer has lapsed" is false.
+        using var scenario = new Scenario();
+        var payload = Payload(new { buildingNetworkId = 999_999UL });
+
+        var applied = scenario.Actions.Apply("p1", scenario.Genos, PlayerActionKind.EnterBuilding, payload, Tick);
+
+        Assert.False(applied.Applied);
+        Assert.Equal(PlayerRefusal.InvalidState.WireCode(), applied.Code);
+    }
+
+    [Fact]
     public void Offer_and_invitation_kinds_declare_no_action_length()
     {
         // GLF-27: durationTicks is the action's length, and the dial renders it as "how long this takes". An
@@ -640,10 +670,10 @@ public sealed class ActionCatalogueTests
                 () => { var s = new Scenario(); s.StandAtProperty(); return s; }),
             F("EnterBuilding/unknown-building", PlayerActionKind.EnterBuilding,
                 _ => Payload(new { buildingNetworkId = 999_999UL }),
-                "target_not_found"),
+                "invalid_state"),
             F("EnterBuilding/no-target", PlayerActionKind.EnterBuilding,
                 _ => Payload(new { buildingNetworkId = 0UL }),
-                "target_required")
+                "invalid_state")
         };
     }
 

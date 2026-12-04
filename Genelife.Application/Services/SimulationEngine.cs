@@ -1682,77 +1682,24 @@ private readonly NetworkIdRegistry networkIds = new();
             return;
         }
 
-        if (world.Has<SocialVenue>(building))
+        if (!UseBuildingCommand.TryEnter(
+                world,
+                intent.PlayerId,
+                genos,
+                building,
+                venueService,
+                movementIndex,
+                playerActions is null ? null : playerActions.RecordWorkPresence,
+                tick,
+                out var refusalCode,
+                out var refusalMessage))
         {
-            if (venueService is null)
-            {
-                RejectIntent(intent.PlayerId, intent.Sequence, "venue_unavailable", "The venue is not available");
-                return;
-            }
-
-            if (!venueService.TryEnter(intent.PlayerId, building, tick, out var venueCode, out var venueMessage))
-            {
-                RejectIntent(
-                    intent.PlayerId,
-                    intent.Sequence,
-                    venueCode.Length == 0 ? "venue_unavailable" : venueCode,
-                    venueMessage.Length == 0 ? "The venue is not available" : venueMessage);
-                return;
-            }
-
-            if (world.Has<MoveTarget>(genos))
-            {
-                var moveTarget = world.Get<MoveTarget>(genos);
-                moveTarget.HasTarget = false;
-                world.Get<MoveTarget>(genos) = moveTarget;
-            }
-            movementIndex?.Clear(genos);
-            return;
+            RejectIntent(
+                intent.PlayerId,
+                intent.Sequence,
+                refusalCode ?? "role_not_allowed",
+                refusalMessage ?? "You cannot use this building");
         }
-
-        ActionType? action = null;
-        if (world.Has<Property>(building))
-        {
-            action = ActionType.Sleeping;
-        }
-        else if (world.Has<Office>(building))
-        {
-            if (!world.Has<Employee>(genos) || world.Get<Employee>(genos).Office != building)
-            {
-                RejectIntent(intent.PlayerId, intent.Sequence, "role_not_allowed", "You cannot use this building");
-                return;
-            }
-            action = ActionType.Working;
-        }
-        else if (world.Has<School>(building))
-        {
-            action = ActionType.Studying;
-        }
-
-        if (action is null)
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "role_not_allowed", "You cannot use this building");
-            return;
-        }
-
-        var current = world.Has<CurrentAction>(genos)
-            ? world.Get<CurrentAction>(genos)
-            : new CurrentAction(ActionType.Idle, 0f);
-        current = new CurrentAction(action.Value, action.Value == ActionType.Studying ? 60f : 0f);
-        if (world.Has<CurrentAction>(genos))
-            world.Get<CurrentAction>(genos) = current;
-        else
-            world.Add(genos, current);
-
-        if (action.Value == ActionType.Working)
-            playerActions?.RecordWorkPresence(genos, tick);
-
-        if (!world.Has<MoveTarget>(genos))
-            return;
-        var target = world.Get<MoveTarget>(genos);
-        target.HasTarget = false;
-        world.Get<MoveTarget>(genos) = target;
-        movementIndex?.Clear(genos);
     }
 
     private Entity ResolvePlayerGenos(string playerId, ulong networkId)    {
