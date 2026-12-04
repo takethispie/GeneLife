@@ -4701,6 +4701,40 @@ private readonly NetworkIdRegistry networkIds = new();
     }
 
     /// <summary>
+    /// An operator places one genos on a tile (GLF-88). <b>Answers with the tile the genos now stands on</b>
+    /// (read back after the move, never echoed from the request) and <b>refuses</b> an impossible tile with
+    /// the existing vocabulary instead of clamping: outside the world is <c>out_of_range</c>, a wall or
+    /// water is <c>invalid_state</c>, a dead genos <c>invalid_state</c>, no map <c>world_not_ready</c>, an
+    /// unknown id <c>genos_not_found</c>. The refusal paths do not touch the world, so a caller that ignores
+    /// the code still cannot believe a move happened.
+    /// </summary>
+    public AdminPlaceGenosResult AdminPlaceGenos(ulong networkId, TileCoord tile)
+    {
+        using (WriteLock())
+        {
+            if (world is null || mapContext is null)
+                return new(AdminPlaceGenosOutcome.WorldNotReady, null);
+            if (!networkIds.TryGetEntity(new NetworkId(networkId), out var genos) || !world.IsAlive(genos))
+                return new(AdminPlaceGenosOutcome.GenosNotFound, null);
+            if (world.Has<Dead>(genos))
+                return new(AdminPlaceGenosOutcome.Dead, null);
+            if (!mapContext.Map.IsInBounds(tile))
+                return new(AdminPlaceGenosOutcome.OutsideWorld, null);
+            if (!mapContext.Map.IsWalkable(tile))
+                return new(AdminPlaceGenosOutcome.NotWalkable, null);
+
+            MapSpawner.PlaceGenosAt(world, genos, mapContext, tile);
+
+            // The answer is the OBSERVED position, not the request.
+            var at = world.Has<TilePosition>(genos) ? world.Get<TilePosition>(genos).Tile : tile;
+            var location = world.Has<Location>(genos) ? world.Get<Location>(genos).Position : default;
+            return new(
+                AdminPlaceGenosOutcome.Moved,
+                new AdminPlaceGenosStatus(networkId, at.X, at.Y, location.X, location.Y));
+        }
+    }
+
+    /// <summary>
     /// One genos' current-day action ledger - the ribbon's single timeline. Closed spans of the current
     /// in-game day sorted by start tick, plus the span in flight. All values are ticks; the client scales
     /// with <c>ticksPerDay</c>. A genos that has done nothing today yields <c>entries: []</c> and
@@ -10114,3 +10148,18 @@ private readonly NetworkIdRegistry networkIds = new();
         state.BalanceBackfilled = true;
     }
 }
+/// <summary>Why an operator placement did or did not happen (GLF-88).</summary>
+public enum AdminPlaceGenosOutcome
+{
+    Moved = 1,
+    WorldNotReady = 2,
+    GenosNotFound = 3,
+    Dead = 4,
+    OutsideWorld = 5,
+    NotWalkable = 6
+}
+
+/// <summary>A placement's outcome and, when it happened, the position the genos now holds.</summary>
+public sealed record AdminPlaceGenosResult(
+    AdminPlaceGenosOutcome Outcome,
+    Genelife.Api.DTOs.AdminPlaceGenosStatus? Position);
