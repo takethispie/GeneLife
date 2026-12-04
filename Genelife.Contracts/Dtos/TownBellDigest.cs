@@ -26,7 +26,6 @@ public sealed record TownBellDigestDto(
     long AsOfTick,
     long WindowStartTick,
     long WindowTicks,
-    string WindowLabel,
     int EntryCount,
     IReadOnlyList<DigestEntryDto> Entries);
 

@@ -1,4 +1,5 @@
 using Genelife.Api.Digest;
+using Genelife.Api.DTOs;
 using Genelife.Messages.Events;
 
 namespace Genelife.UnitTests.Digest;
@@ -11,6 +12,22 @@ namespace Genelife.UnitTests.Digest;
 [Trait("Category", "Unit")]
 public sealed class TownBellDigestProjectionTests
 {
+    [Fact]
+    public void The_play_surface_digest_carries_no_server_composed_sentence()
+    {
+        // GLF-15: a string a player can see is composed on the client only. The digest hands over the
+        // window as ticks and events as counted entries; nothing on this DTO is prose.
+        var names = typeof(TownBellDigestDto).GetProperties().Select(property => property.Name).ToArray();
+
+        Assert.DoesNotContain("WindowLabel", names);
+
+        var prose = names.Where(name =>
+            name.Contains("Label", StringComparison.Ordinal) ||
+            name.Contains("Message", StringComparison.Ordinal) ||
+            name.Contains("Text", StringComparison.Ordinal)).ToArray();
+        Assert.True(prose.Length == 0, $"play-surface digest grew a server sentence: {string.Join(", ", prose)}");
+    }
+
     private static TownBellDigestService NewService(string window = "5s", int capacity = 100_000) =>
         new(new DigestOptions { Window = window, BufferCapacity = capacity });
 
