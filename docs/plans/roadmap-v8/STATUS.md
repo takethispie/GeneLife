@@ -1,6 +1,6 @@
 # Roadmap V8 — delivered state
 
-Last updated: **2026-12-05**, verified against `GeneLife.Desktop` @ `8fbc3ff` and `GeneLife` @ `cf616c1`.
+Last updated: **2026-12-05**, verified against `GeneLife.Desktop` @ `ed7b670` and `GeneLife` @ `0cbffab`.
 This records what is DELIVERED, per the roadmap convention. It is not release sign-off. The previous
 revision was `2026-12-04` @ `48abcc6`; every row that moved since names the PR that moved it and the count
 its gate prints today, because a state claim without its evidence is the defect this file exists to stop.
@@ -43,7 +43,7 @@ Track 01 is therefore not the fix any more: it is delivered and gated.
 | # | Track | State | Gate(s) |
 |---|---|---|---|
 | 01 | assembly & interaction spine | **DELIVERED** | `--verify-assembly` (7, nine negative controls), `--verify-camera` (33), canonical boot |
-| 02 | genos surface | **PARTIAL** — one client read left | `--verify-genos` (45), `--verify-genos-sheet` (**43**), `--verify-soma` (**41**) |
+| 02 | genos surface | **DELIVERED** | `--verify-genos` (45), `--verify-genos-sheet` (**49**, floor 43 → 49), `--verify-soma` (**41**) |
 | 03 | live HUD | **DELIVERED** | `--verify-day-ribbon` (103), `--verify-bell` (**75**), `--verify-loading` (8), `--verify-offline` (8), `--verify-hud` (**81**) |
 | 04 | interaction models | **DELIVERED** — 5 of 5 | `--verify-dial` (**47**), `--verify-soma` (**41**), `--verify-dollhouse` (**74**) |
 | 05 | interiors | **DELIVERED** — one building, gated | `--verify-dollhouse` (**74**), `--verify-dollhouse-affordance` (**41**) |
@@ -59,7 +59,7 @@ Track 01 is therefore not the fix any more: it is delivered and gated.
 
 Not verified here: a human opening the windowed app. The gate is headless.
 
-### Track 02 — genos surface — PARTIAL
+### Track 02 — genos surface — DELIVERED
 
 | The track asked for | State | Evidence |
 |---|---|---|
@@ -67,16 +67,15 @@ Not verified here: a human opening the windowed app. The gate is headless.
 | selection by click, survives a pan, cleared on empty ground | delivered | `scripts/Map/GenosSelfTest.cs:217-251`; live probe `scripts/Map/GenosSelectionProbe.cs:46` (needs a server, so it is not a CI gate) |
 | the sheet: identity, home and workplace links | delivered | `scripts/hud/GenosSheet.cs:30` reads `GET /api/genoses/{id}` (`scripts/Genos/GenosReadClient.cs:102`) |
 | the sheet: household composition | delivered | the client reads the player-policy `GET /api/family/genoses/{id}/household` (`scripts/Genos/GenosReadClient.cs:125`), served by `PlayerFamilyEndpoints.cs:26` with `PlayerHouseholdPolicy.Decide` as a pure Domain function (`GeneLife` #287, GLF-14) — member names and each member's cause lines, an empty list never a sentence; the `Admin` route (`FamilyEndpoints.cs:38-39`) is untouched |
-| the sheet: structured cause lines (the genos' own CAUSES block) | **not live — a client gap, not a server gap** | the sheet still reads the `Admin` route `GET /api/causes/{id}` (`scripts/Genos/GenosReadClient.cs:113`; `CauseEndpoints.cs:20-21`), so a player sees the stated absence — while the player route `GET /api/causes/me` (`:28-31`) exists and no client code calls it |
+| the sheet: structured cause lines (the genos' own CAUSES block) | delivered | `scripts/Genos/GenosCausesRoute.cs` picks the route from a **server-stated** identity (`/causes/me`'s own payload), never from the map selection: own genos → `GET /api/causes/me` (`CauseEndpoints.cs:28-31`, `Player`), someone else's → the admin route, where the 403 is the designed answer; client #149 (`ed7b670`, GLF-53). `--verify-genos-sheet` (**49**) asserts **which route was asked** through a path-recording transport, and **control 36** takes the admin route for the caller's own genos and fails naming it |
 | AC-5: no visible string from a server prose field | delivered | `--verify-genos-sheet`: a grep-style source assertion, a runtime enumeration and a DTO reflection check, each with a negative control (`scripts/hud/GenosSheetVerification.cs:18-39,64-65`) |
 | the 5-entry cap, asserted | delivered | `scripts/hud/GenosSheetVerification.cs:73` (AC-3: the 5-entry cap) |
-| the sheet's values equal a direct API read | delivered for identity, needs, money, links and the household | the same gate, run with a server; the own-causes read above is the one exception |
+| the sheet's values equal a direct API read | delivered for identity, needs, money, links, the household and the own causes | the same gate, run with a server |
 
-**Why PARTIAL, precisely:** every row above is live for a player except one. Household composition and the
-members' cause lines now load through the player-policy household read (#287). What remains is the genos'
-**own** CAUSES block: the sheet asks the admin causes route while a player route for the caller's own causes
-exists (`/api/causes/me`) and is not called. That is a **client** fix — call the player route when the sheet's
-genos is the caller's own — and it is the only thing between this track and DELIVERED.
+**DELIVERED** since client #149 (`ed7b670`, GLF-53). The last gap was narrow and is worth one clause because
+it was a *route* mistake rather than a missing read: the sheet asked the `Admin` causes route for the caller's
+**own** genos and rendered the stated absence a 403 produces. It now asks `/api/causes/me`, and the gate fails
+if the admin route is used for your own genos.
 
 ### Track 03 — live HUD — DELIVERED
 
@@ -138,15 +137,16 @@ refused state answered by the action catalogue, never by the client.
 
 ## Server gaps found while verifying the client
 
-**1. RESOLVED for the household read, OPEN for the genos' own causes.** `GET /api/family/genoses/{genosId}`
-(`FamilyEndpoints.cs:38-39`) and `GET /api/causes/{genosNetworkId}` (`CauseEndpoints.cs:20-21`) were both
-`Admin`-only while the sheet is a player surface. The household half is fixed: `GET
-/api/family/genoses/{id}/household` (`PlayerFamilyEndpoints.cs:26`, `GeneLife` #287 / GLF-14) serves the
-caller's own household under a stated scoping rule, with `PlayerHouseholdPolicy.Decide` as a pure Domain
-function so the rule runs in the `unit` gate and the endpoint only maps it. No existing player endpoint was
-widened and the admin routes are untouched. **What is left is not a server gap:** a `Player` route for the
-caller's own causes already exists (`GET /api/causes/me`, `CauseEndpoints.cs:28-31`) and the client does not
-call it, so the sheet's own CAUSES block still asks the admin route and renders a stated absence.
+**1. CLOSED — both halves.** `GET /api/family/genoses/{genosId}` (`FamilyEndpoints.cs:38-39`) and
+`GET /api/causes/{genosNetworkId}` (`CauseEndpoints.cs:20-21`) are `Admin`-only while the sheet is a player
+surface, and both now have a player path that the client actually takes. Household:
+`GET /api/family/genoses/{id}/household` (`PlayerFamilyEndpoints.cs:26`, `GeneLife` #287 / GLF-14), with
+`PlayerHouseholdPolicy.Decide` as a pure Domain function so the rule runs in the `unit` gate and the endpoint
+only maps it. Own causes: `GET /api/causes/me` (`CauseEndpoints.cs:28-31`, `Player`), chosen by
+`scripts/Genos/GenosCausesRoute.cs` from a server-stated identity — client #149 (`ed7b670`, GLF-53) — with
+`--verify-genos-sheet` (**49**) asserting which route was asked and **control 36** failing the gate if the
+caller's own causes take the admin route. No existing player endpoint was widened and the admin routes stay
+`Admin`-only: that is the operator surface by design, not a gap.
 
 **2. CLOSED.** The town-bell digest's `windowLabel` (`$"last {window} ticks"`) no longer exists in the
 server — `windowLabel` appears nowhere in `GeneLife` @ `cf616c1` — so the play-surface DTO carries the tick
@@ -163,6 +163,9 @@ is closed in place with the evidence that closed it — never by deleting the pa
   `docs/godot-ui-spec.md` is the reference instead.
 - A live-server walk of the dollhouse opener or of any gated surface: the gates are headless and the
   dollhouse's are fixture-driven (see track 05).
+- A live-server exercise of the causes route: #149 proves *which route* the sheet asks, over a
+  path-recording transport, and the route decision is read from source — the player policy itself was not
+  walked end to end against a running server.
 - Release sign-off. That is `docs/plans/release-roadmap-V8/README.md`'s flat checklist.
 
 ## Open defects carried into this roadmap
