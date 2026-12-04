@@ -150,6 +150,52 @@ public sealed class ActionCatalogueTests
     }
 
     [Fact]
+    public void Home_verbs_commit_their_declared_span_in_seconds()
+    {
+        // Shower 100 ticks and UseToilet 33 are fixed; both land on CurrentAction.TimeRemaining in SECONDS
+        // (docs/action-catalogue-values.md §3.2), so "15 min" on the dial is 5 s on the ribbon's clock.
+        foreach (var (kind, action, expectedSeconds) in new[]
+                 {
+                     (PlayerActionKind.Shower, ActionType.Showering, 5f),
+                     (PlayerActionKind.UseToilet, ActionType.UsingToilet, 1.65f)
+                 })
+        {
+            using var scenario = new Scenario();
+            scenario.HouseGenosIn(scenario.Unit);
+            scenario.StandAtProperty();
+
+            var applied = scenario.Actions.Apply("p1", scenario.Genos, kind, Payload(new { }), Tick);
+
+            Assert.True(applied.Applied, applied.Message);
+            var current = scenario.World.Get<CurrentAction>(scenario.Genos);
+            Assert.Equal(action, current.Type);
+            Assert.Equal(expectedSeconds, current.TimeRemaining, precision: 3);
+        }
+    }
+
+    [Fact]
+    public void Sleep_ends_at_0630_and_a_full_day_is_9600_ticks_not_zero()
+    {
+        // The day is 9,600 ticks and 06:30 is tick 2,600. At tick 100 there are 2,500 ticks left; standing
+        // exactly on 06:30 the remainder is 0 and the answer is a whole day — "0" would mean "no end
+        // declared", which is the opposite of sleeping until morning (research §3.1, designer §1).
+        using var scenario = new Scenario();
+        scenario.HouseGenosIn(scenario.Unit);
+        scenario.StandAtProperty();
+
+        var payload = Payload(new { });
+
+        var beforeDawn = scenario.Actions.Evaluate(scenario.Genos, PlayerActionKind.Sleep, payload, Tick);
+        Assert.True(beforeDawn.Allowed, beforeDawn.Message);
+        Assert.Equal(2500, beforeDawn.DurationTicks);
+        Assert.Equal(125f, beforeDawn.DurationTicks / 20f, precision: 3);
+
+        var onTheDot = scenario.Actions.Evaluate(scenario.Genos, PlayerActionKind.Sleep, payload, 2600);
+        Assert.True(onTheDot.Allowed, onTheDot.Message);
+        Assert.Equal(9600, onTheDot.DurationTicks);
+    }
+
+    [Fact]
     public void A_talk_commits_the_declared_span_in_seconds()
     {
         // 100 ticks at 20 ticks/s is 5 s on CurrentAction.TimeRemaining — the dial says 15 in-game min and
@@ -410,6 +456,56 @@ public sealed class ActionCatalogueTests
                 s => Payload(new { childNetworkId = s.Get(s.Child), name = "  " }),
                 "invalid_state",
                 () => { var s = new Scenario(); s.ShareHouseholdWithChild(); return s; }),
+
+            // ---- Sleep / Shower / UseToilet (GLF-18): home verbs, durations from the designer's table.
+            F("Sleep/valid", PlayerActionKind.Sleep,
+                _ => Payload(new { }),
+                null,
+                () =>
+                {
+                    var s = new Scenario();
+                    s.HouseGenosIn(s.Unit);
+                    s.StandAtProperty();
+                    return s;
+                }),
+            F("Sleep/no-household", PlayerActionKind.Sleep,
+                _ => Payload(new { }),
+                "no_household"),
+            F("Sleep/out-of-range", PlayerActionKind.Sleep,
+                _ => Payload(new { }),
+                "out_of_range",
+                () => { var s = new Scenario(); s.HouseGenosIn(s.Unit); return s; }),
+            F("Sleep/already-doing", PlayerActionKind.Sleep,
+                _ => Payload(new { }),
+                "invalid_state",
+                () =>
+                {
+                    var s = new Scenario();
+                    s.HouseGenosIn(s.Unit);
+                    s.StandAtProperty();
+                    s.BeginAction(ActionType.Sleeping);
+                    return s;
+                }),
+            F("Shower/valid", PlayerActionKind.Shower,
+                _ => Payload(new { }),
+                null,
+                () =>
+                {
+                    var s = new Scenario();
+                    s.HouseGenosIn(s.Unit);
+                    s.StandAtProperty();
+                    return s;
+                }),
+            F("UseToilet/valid", PlayerActionKind.UseToilet,
+                _ => Payload(new { }),
+                null,
+                () =>
+                {
+                    var s = new Scenario();
+                    s.HouseGenosIn(s.Unit);
+                    s.StandAtProperty();
+                    return s;
+                }),
 
             // ---- ChooseContinuation
             F("ChooseContinuation/valid", PlayerActionKind.ChooseContinuation,
@@ -691,6 +787,16 @@ public sealed class ActionCatalogueTests
         public void StandAtProperty() => World.Get<TilePosition>(Genos) = new TilePosition(new TileCoord(21, 20));
 
         public void StandAtOffice() => World.Get<TilePosition>(Genos) = new TilePosition(new TileCoord(11, 10));
+
+        /// <summary>Puts the genos in an action, so the "already doing that" refusal can be exercised.</summary>
+        public void BeginAction(ActionType type)
+        {
+            var action = new CurrentAction(type, 5f);
+            if (World.Has<CurrentAction>(Genos))
+                World.Get<CurrentAction>(Genos) = action;
+            else
+                World.Add(Genos, action);
+        }
 
         public void ZeroWallet() => World.Get<Wallet>(Genos) = new Wallet(Money.Zero);
 

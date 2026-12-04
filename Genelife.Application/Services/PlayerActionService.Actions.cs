@@ -70,6 +70,9 @@ public sealed partial class PlayerActionService
             PlayerActionKind.GoToWork => EvaluateGoToWork(genos),
             PlayerActionKind.EnterBuilding => EvaluateEnterBuilding(genos, payload),
             PlayerActionKind.TalkToGenos => EvaluateTalkToGenos(genos, payload),
+            PlayerActionKind.Sleep => EvaluateSleep(genos, payload, tick),
+            PlayerActionKind.Shower => EvaluateShower(genos, payload),
+            PlayerActionKind.UseToilet => EvaluateUseToilet(genos, payload),
             _ => ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "Unknown player action.")
         };
     }
@@ -1246,6 +1249,9 @@ public sealed partial class PlayerActionService
     /// <summary>A talk verb: the resident the span is spent with.</summary>
     private readonly record struct TalkPlan(Entity Target);
 
+    /// <summary>A home verb: the property the span is spent at, and the action it becomes.</summary>
+    private readonly record struct HomeActionPlan(Entity Property, ActionType Action);
+
     private readonly record struct ArrearsPlan(
         Entity Household,
         Money Amount,
@@ -1406,6 +1412,108 @@ public sealed partial class PlayerActionService
             durationTicks: TalkDurationTicks,
             targetHint: Hint("genos", request.TargetGenosNetworkId),
             plan: new TalkPlan(target));
+    }
+
+    /// <summary>
+    /// Sleep at home until 06:30 (GLF-18). The duration is the designer's fixed arithmetic — the day is
+    /// 9,600 ticks and 06:30 is tick 2,600, so the remainder is <c>(2600 − asOfTick mod 9600 + 9600) mod 9600</c>
+    /// and a zero remainder means a full day (9,600), never "no end declared" (docs/action-catalogue-values.md §1, §3.1).
+    /// </summary>
+    private ActionEvaluation EvaluateSleep(Entity genos, JsonElement payload, long tick)
+    {
+        var refusal = RefuseAtHome<PlayerActionPayloads.Sleep>(genos, payload, ActionType.Sleeping, out var property);
+        if (refusal is { } refused)
+            return refused;
+
+        return ActionEvaluation.Allow(
+            durationTicks: SleepTicks(tick),
+            targetHint: Hint("building", NetworkIdOf(property)),
+            plan: new HomeActionPlan(property, ActionType.Sleeping));
+    }
+
+    /// <summary>
+    /// Sleep's declared length in ticks: to 06:30, or a whole day when the clock already stands at 06:30.
+    /// </summary>
+    internal static long SleepTicks(long asOfTick)
+    {
+        const long ticksPerDay = 9600;
+        const long morningTick = 2600;
+
+        var remaining = SleepMod(morningTick - SleepMod(asOfTick, ticksPerDay), ticksPerDay);
+        return remaining == 0 ? ticksPerDay : remaining;
+    }
+
+    private static long SleepMod(long value, long modulus)
+    {
+        var result = value % modulus;
+        return result < 0 ? result + modulus : result;
+    }
+
+    /// <summary>Shower at home: 100 ticks = 15 in-game minutes (GLF-18).</summary>
+    private ActionEvaluation EvaluateShower(Entity genos, JsonElement payload)
+    {
+        var refusal = RefuseAtHome<PlayerActionPayloads.Shower>(genos, payload, ActionType.Showering, out var property);
+        if (refusal is { } refused)
+            return refused;
+
+        return ActionEvaluation.Allow(
+            durationTicks: 100,
+            targetHint: Hint("building", NetworkIdOf(property)),
+            plan: new HomeActionPlan(property, ActionType.Showering));
+    }
+
+    /// <summary>Use the toilet at home: 33 ticks = 5 in-game minutes (GLF-18).</summary>
+    private ActionEvaluation EvaluateUseToilet(Entity genos, JsonElement payload)
+    {
+        var refusal = RefuseAtHome<PlayerActionPayloads.UseToilet>(genos, payload, ActionType.UsingToilet, out var property);
+        if (refusal is { } refused)
+            return refused;
+
+        return ActionEvaluation.Allow(
+            durationTicks: 33,
+            targetHint: Hint("building", NetworkIdOf(property)),
+            plan: new HomeActionPlan(property, ActionType.UsingToilet));
+    }
+
+    /// <summary>
+    /// The shared half of the three home verbs: parse, find the household's home, refuse <c>no_household</c>
+    /// when there is none, <c>out_of_range</c> when the genos is not at the entrance, and <c>invalid_state</c>
+    /// when it is already doing that (docs/action-catalogue-values.md §4 trap 2). Returns null and the property
+    /// when the verb may be committed.
+    /// </summary>
+    private ActionEvaluation? RefuseAtHome<TPayload>(
+        Entity genos,
+        JsonElement payload,
+        ActionType action,
+        out Entity property) where TPayload : class
+    {
+        property = Entity.Null;
+
+        if (!PlayerActionPayloads.TryParse<TPayload>(payload, out _, out var error))
+            return RefuseMalformed(error);
+
+        if (world.Has<CurrentAction>(genos) && world.Get<CurrentAction>(genos).Type == action)
+            return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "You are already doing that.");
+
+        if (!world.Has<TilePosition>(genos))
+            return ActionEvaluation.Refuse(PlayerRefusal.WorldNotReady, "Your position is not known yet.");
+
+        var household = LifeSystemHelpers.HouseholdOf(world, economy, genos);
+        if (household == Entity.Null)
+            return ActionEvaluation.Refuse(PlayerRefusal.NoHousehold, "You do not have a home.");
+
+        var unit = economy.Housing.UnitOf(household);
+        if (unit == Entity.Null || !world.Has<HousingUnit>(unit))
+            return ActionEvaluation.Refuse(PlayerRefusal.NoHousehold, "You do not have a home.");
+
+        property = world.Get<HousingUnit>(unit).Property;
+        if (!world.IsAlive(property) || !world.Has<Placement>(property))
+            return ActionEvaluation.Refuse(PlayerRefusal.NotAvailable, "Your home has no usable entrance.");
+
+        if (!Near(genos, property))
+            return ActionEvaluation.Refuse(PlayerRefusal.OutOfRange, "You need to be at home.");
+
+        return null;
     }
 
     /// <summary>The declared talk span (GLF-25 table: 100 ticks = 15 in-game minutes).</summary>

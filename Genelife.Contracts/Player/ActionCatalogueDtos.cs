@@ -99,6 +99,9 @@ public static class ActionCataloguePayloads
             PlayerActionKind.GoToWork => new PlayerActionPayloads.GoToWork(),
             PlayerActionKind.EnterBuilding => new PlayerActionPayloads.EnterBuilding(0),
             PlayerActionKind.TalkToGenos => new PlayerActionPayloads.TalkToGenos(0),
+            PlayerActionKind.Sleep => new PlayerActionPayloads.Sleep(),
+            PlayerActionKind.Shower => new PlayerActionPayloads.Shower(),
+            PlayerActionKind.UseToilet => new PlayerActionPayloads.UseToilet(),
             _ => null
         };
 

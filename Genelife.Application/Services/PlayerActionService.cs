@@ -202,6 +202,8 @@ public sealed partial class PlayerActionService
             PlayerActionKind.GoHome or PlayerActionKind.GoToWork => ApplyWalk(genos, evaluation, tick),
             PlayerActionKind.EnterBuilding => RejectMovementAsAction(kind),
             PlayerActionKind.TalkToGenos => ApplyTalk(genos, evaluation),
+            PlayerActionKind.Sleep or PlayerActionKind.Shower or PlayerActionKind.UseToilet =>
+                ApplyHomeAction(genos, evaluation),
             _ => evaluation.ToActionResult()
         };
 
@@ -251,6 +253,29 @@ public sealed partial class PlayerActionService
         PlayerActionResult.Reject(
             PlayerRefusal.InvalidState,
             $"{kind} is a use-building verb; submit a use-building intent instead.");
+
+    /// <summary>
+    /// Spends a home verb's declared span: <c>CurrentAction(type, durationTicks / 20f)</c> — seconds
+    /// (docs/action-catalogue-values.md §3.2). Sleep to 06:30, shower 15 min, toilet 5 min; the duration is
+    /// the evaluator's arithmetic, not this method's, so the dial and the ribbon cannot disagree.
+    /// </summary>
+    private PlayerActionResult ApplyHomeAction(Entity genos, ActionEvaluation evaluation)
+    {
+        var plan = (HomeActionPlan)evaluation.Plan!;
+        if (!world.IsAlive(plan.Property) || !world.Has<Placement>(plan.Property))
+            return PlayerActionResult.Reject(PlayerRefusal.NotAvailable, "Your home is no longer there.");
+
+        var seconds = evaluation.DurationTicks / (float)SimulationLoop.TicksPerSecond;
+        var action = new CurrentAction(plan.Action, seconds);
+        if (world.Has<CurrentAction>(genos))
+            world.Get<CurrentAction>(genos) = action;
+        else
+            world.Add(genos, action);
+
+        // No message: the client owns the words (GDD §7.6). The data carries the facts it renders.
+        return PlayerActionResult.Success(
+            data: new { action = plan.Action.ToString(), durationSeconds = seconds });
+    }
 
     /// <summary>
     /// Spends the declared talk span: the action's length reaches <see cref="CurrentAction"/> in SECONDS
