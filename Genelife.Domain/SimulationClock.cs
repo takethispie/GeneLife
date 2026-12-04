@@ -12,9 +12,9 @@ namespace Genelife;
 /// </summary>
 public sealed class SimulationClockOptions
 {
-    public int TicksPerMonth { get; set; } = 288_000;
-    public int TicksPerPayCycle { get; set; } = 864_000;
-    public int TicksPerYear { get; set; } = 3_456_000;
+    public int TicksPerMonth { get; set; } = 72_000;
+    public int TicksPerPayCycle { get; set; } = 216_000;
+    public int TicksPerYear { get; set; } = 864_000;
 
     /// <summary>
     /// In-game days in a month. Fixes the day length as
