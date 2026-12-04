@@ -88,11 +88,14 @@ target (the same way `TimeRemaining` is computed for shifts) — it is not a con
 | `Sleep` | 0 | **computed to 06:30**: `(2600 − asOfTick mod 9600 + 9600) mod 9600`, and `9600` if that is `0` | `world_not_ready`, `genos_not_found`, `not_owner`, `out_of_range`, `invalid_state`, `stale_sequence` | **Sleep until 06:30 · free** |
 | `Shower` | 0 | **100** = 15 in-game min | `world_not_ready`, `genos_not_found`, `not_owner`, `out_of_range`, `invalid_state`, `stale_sequence` | **Shower · 15 min · free** |
 | `UseToilet` | 0 | **33** = 5 in-game min | same as `Shower` | **Use the toilet · 5 min · free** |
-| `TalkToGenos` | 0 | **100** = 15 in-game min | `world_not_ready`, `genos_not_found`, `not_owner`, `invalid_state` (target absent), `out_of_range` (target not visible), `declined` (blocked/refused), `stale_sequence` | **Talk to {name} · 15 min · free** |
+| `TalkToGenos` (= 21) | 0 | **100** = 15 in-game min. **Radius: 3 tiles, Chebyshev — provisional** (`TalkRadiusTiles = 3`, #280): the backend had to choose it because this table named `out_of_range` without a radius and the codebase has no social radius to reuse. It is a **value to correct, not a fact** — the next person should read a number with an owner, not a constant with none | `world_not_ready`, `genos_not_found`, `not_owner`, `invalid_state` (target absent), `out_of_range` (beyond 3 tiles), `stale_sequence` | **Talk to {name} · 15 min · free** |
 
 **Status of these three:** the enum members and their evaluators are on `develop` (`GLF-6`, #271); committing a
 walk is still the existing `MoveIntent` path and is `GLF-26`, so on commit the walk's `durationTicks` must reach
 `CurrentAction` in seconds (§3.2). Until then the values are declared and returned by `Evaluate`, not executed.
+
+**`TalkToGenos` (#280) is not on `develop` yet** — that row is written against the open PR, which is why its radius is
+provisional rather than measured.
 
 **`Sit` is not in this table because it is not a kind.** `ActionType` is exactly
 `Idle, Sleeping, Showering, Eating, UsingToilet, Working, Studying` (`Genelife.Domain/Enums/ActionType.cs:2-11`);
@@ -157,7 +160,15 @@ codes**, each mapped to one reason. `not_yours` and `already_done` are **reasons
    vocabulary change. **Ruled 2026-12-04, folded into `GLF-26`:** both become `invalid_state`.
 5. **"You need to be there" is `out_of_range` → *not_here*, and its affordance is "Go there · n min".** Both a
    movement refusal and a "target not visible" refusal land here; the affordance is the same.
-6. **No new code without a mapping test, and no new reason without one either.** Both live in
+6. **`declined` has no producer in this verb, so `TalkToGenos` does not list it.** A resident refusing would need
+   consent or relationship logic, which the human's ruling excludes, and the backend deliberately did not reuse the
+   partnership consent model. A code in a table that nothing can emit is the same defect as an affordance the server
+   cannot evaluate: it promises a line the player will never see. **`declined` is not dead, though** — it is emitted
+   by the consent path (`PlayerActionResult.Reject(PlayerRefusal.Declined, …)`,
+   `Genelife.Application/Services/PlayerActionService.Actions.cs:1101`), i.e. responding to a partnership or family
+   invitation. Do not delete it from the vocabulary; do not put it back on talk without a social-system card that
+   gives it a producer.
+7. **No new code without a mapping test, and no new reason without one either.** Both live in
    `refusal-reasons.json` and are guarded in both directions. An unknown code on the client is a **version-skew
    state** — say so and re-request; never improvise a sentence.
 
@@ -174,7 +185,6 @@ Codes used above, and the reason each renders (nothing new, so `RefusalMappingTe
 | `building_not_found` | *not_here* | "You need to be there" | Go there · n min |
 | `role_not_allowed` | *not_open* | "That isn't open right now" | — |
 | `not_available` | *not_open* | "That isn't open right now" | — |
-| `declined` | *declined* | "They said no" | — |
 | `stale_sequence` | *already_done* | "You have already done that" | — |
 | `no_household` | *not_ready* | "That can't happen right now" | — |
 | `not_employed` | *not_ready* | "That can't happen right now" | — |
