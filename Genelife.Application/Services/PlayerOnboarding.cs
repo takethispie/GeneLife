@@ -336,19 +336,14 @@ public sealed class PlayerOnboarding
     /// </summary>
     private List<PostingCandidate> PostingCandidates(TileCoord? from)
     {
-        var withSeat = new HashSet<Entity>();
-        world.Query(in new QueryDescription().WithAll<OpenPosition>(),
-            (Entity entity, ref OpenPosition seat) => withSeat.Add(seat.Posting));
+        var withSeat = SeatAvailability.PostingsWithASeat(world);
 
         var candidates = new List<PostingCandidate>();
         world.Query(in new QueryDescription().WithAll<JobPosting>(),
             (Entity entity, ref JobPosting posting) =>
             {
-                var hasSeat = !posting.IsClosed && posting.OpenSeats > 0 && withSeat.Contains(entity);
-                var canReserve = posting.Office != Entity.Null &&
-                                 world.IsAlive(posting.Office) &&
-                                 !world.Get<Office>(posting.Office).IsClosed &&
-                                 OfficeSeatAccounting.AvailableSeats(world, posting.Office) > 0;
+                var hasSeat = SeatAvailability.HasOpenSeat(posting, entity, withSeat);
+                var canReserve = SeatAvailability.CanReserve(world, posting);
                 if (!hasSeat && !canReserve)
                     return;
 
