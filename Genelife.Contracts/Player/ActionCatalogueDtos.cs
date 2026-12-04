@@ -12,9 +12,15 @@ namespace Genelife.Api.Commands;
 public static class ActionCatalogueVocabulary
 {
     /// <summary>
-    /// The wire shape of the catalogue envelope. Bump only with a client change.
-    /// <b>2</b>: <see cref="ActionCatalogueEntry.TargetPayload"/> (GLF-74) — a dial that reads the
-    /// envelope version must be updated in the same landing as the server.
+    /// The wire shape of the catalogue envelope.
+    ///
+    /// <para><b>Bump for a BREAKING shape, not for an additive field.</b> <b>2</b> is the version that
+    /// introduced <see cref="ActionCatalogueEntry.TargetPayload"/> (GLF-74). <b>Additive</b> fields —
+    /// <see cref="ActionCatalogueEntry.NeedAffinity"/> on this version — <b>do not move it</b>: a client
+    /// that does not know the field ignores it, and a client that reads the version must accept a
+    /// <b>known set</b> of versions it can render (2 renders without the new fields, 3 would sort by
+    /// them) rather than a single number. A version the client does not know is still refused — that is
+    /// how SKEW becomes an empty dial, which is a regression, not a safety.</para>
     /// </summary>
     public const int ShapeVersion = 2;
 
@@ -27,6 +33,24 @@ public static class ActionCatalogueVocabulary
 /// half is <see cref="RefusalCode"/>: the dial and the dollhouse render from the code and must never
 /// answer an unavailable verb with a bare boolean (GDD chapter 07 §7.6, AC-4a).
 /// </summary>
+/// <summary>
+/// The need a dial row serves, and how urgent it is (GLF-75). Needs run <b>100 = satisfied, 0 = empty</b>
+/// (low is urgent, <c>DecisionSystem.SelectNeed</c>), and <see cref="Urgency"/> makes that invertible
+/// without the client knowing the scale: <b>0</b> = the need is at or above the level a genos acts on,
+/// <b>1</b> = the need is empty. It is the fraction of the <c>DecisionSystem.CriticalThreshold</c> that has
+/// been consumed, so "the lowest need is what the dial offers" becomes a wire fact.
+///
+/// <para><b>Ordering is the client's, and the enum order is not a priority.</b> Entries stay in
+/// <see cref="PlayerActionKind"/> order because that order is the vocabulary's, not a ranking; a dial
+/// orders by <see cref="Urgency"/>. <b>A row with no affinity is not urgent</b> — a fresh life's
+/// <c>QuitJob</c> is first by enum value and was measured as the first pressable row, so pressing the
+/// first entry of an unsorted catalogue fires the life (GLF-75). Destructive or irreversible rows carry no
+/// affinity and must never be sorted above a need.</para>
+/// </summary>
+/// <param name="Need">Stable need token: <c>hunger</c>, <c>energy</c>, <c>hygiene</c>, <c>bladder</c>.</param>
+/// <param name="Urgency">0..1, 1 = most urgent (see the type's remarks).</param>
+public sealed record CatalogueNeedAffinity(string Need, double Urgency);
+
 /// <param name="TargetHint">A stable, human-auditable token (<c>store:12</c>, <c>building:4</c>) —
 /// never a request body.</param>
 /// <param name="TargetPayload">
@@ -46,7 +70,8 @@ public sealed record ActionCatalogueEntry(
     long DurationTicks,
     string? TargetHint,
     long AsOfTick,
-    JsonElement? TargetPayload = null);
+    JsonElement? TargetPayload = null,
+    CatalogueNeedAffinity? NeedAffinity = null);
 
 /// <summary>
 /// The catalogue read model for one player in one context. Entries are produced by the SAME

@@ -50,6 +50,9 @@ public sealed class ActionCatalogueTests
 
     private static JsonElement Payload(object value) => JsonSerializer.SerializeToElement(value);
 
+    private static CatalogueNeedAffinity? Affinity(ActionCatalogue catalogue, PlayerActionKind kind) =>
+        Assert.Single(catalogue.Entries.Where(entry => entry.Kind == kind)).NeedAffinity;
+
     [Fact]
     public void Every_PlayerActionKind_appears_in_the_fixture_matrix()
     {

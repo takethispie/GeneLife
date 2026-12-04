@@ -17,7 +17,12 @@ namespace Genelife.Application.Systems;
 /// </summary>
 public class DecisionSystem : ISimulationSystem
 {
-    private const float CriticalThreshold = 50f;
+    /// <summary>
+    /// The level a genos acts at (GLF-75): a need below this is served. Public because the catalogue
+    /// publishes urgency as the fraction of it that has been consumed, and the dial and the AI must rank
+    /// against the same number.
+    /// </summary>
+    public const float CriticalThreshold = 50f;
 
     // Base decay per second, mirroring NeedsDecaySystem. Dividing a need's shortfall
     // by its own decay rate turns it into "seconds since this need was last full",
