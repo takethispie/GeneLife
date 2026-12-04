@@ -5,6 +5,7 @@ using Genelife.Api.Commands;
 using Genelife.Api.DTOs;
 using Genelife.Enums;
 using Genelife.Map;
+using Genelife.Player;
 
 namespace Genelife.Api.Services;
 
@@ -25,9 +26,10 @@ namespace Genelife.Api.Services;
 /// </para>
 ///
 /// <para>
-/// <b>Empty affordances are a fact.</b> Today only a venue's table and bench carry an evaluable wire action
-/// (<c>PerformVenueActivity</c>); every other object is geometry with an empty list, and the client draws it
-/// and says nothing. Nothing here invents an affordance to fill a list.
+/// <b>Empty affordances are a fact.</b> Three bindings carry an evaluable wire action: a venue's table and
+/// bench (<c>PerformVenueActivity</c>), a home's table (<c>ConsumeItem</c>, GLF-40) and a store's counter
+/// (<c>BuyItem</c>, GLF-40). Every other object is geometry with an empty list, and the client draws it and
+/// says nothing. Nothing here invents an affordance to fill a list.
 /// </para>
 /// </summary>
 public static class InteriorPlanBuilder
@@ -113,7 +115,7 @@ public static class InteriorPlanBuilder
             foreach (var objectType in RoomObjects[roomType])
             {
                 var objectId = string.Create(CultureInfo.InvariantCulture, $"object:{roomId}:{objectType}");
-                objects.Add(new InteriorObjectDto(objectId, objectType, VenueAffordances(source, objectType)));
+                objects.Add(new InteriorObjectDto(objectId, objectType, ObjectAffordances(source, objectType)));
             }
 
             // A venue's furniture binds to the host building's PUBLIC room, not to a "venue" room: the
@@ -145,10 +147,95 @@ public static class InteriorPlanBuilder
     }
 
     /// <summary>
-    /// The only affordances the server can evaluate today: a venue's table and bench, which commit through
-    /// the existing <c>PerformVenueActivity</c>. Everything else is geometry with an empty list — the item
-    /// list (G-3), the object verbs (G-2) and the store shelf (G-5) are cards, not a builder's guess.
+    /// The affordances an ordinary object carries (GLF-40): a home's <c>table</c> carries <c>eat-at</c> when
+    /// the pantry has food to eat, and a store's <c>counter</c> carries <c>buy</c> for each shelf row with
+    /// stock. Everything else is geometry with an empty list.
+    ///
+    /// <para>
+    /// Two of the spec's three reads stay reads: <c>read-stock</c> (larder) and <c>browse</c> (shelf) have no
+    /// <see cref="PlayerActionKind"/> at all — they are client-rendered off <c>Pantry</c>/<c>Shop</c>, so they
+    /// publish no tag, because a tag with no wire action is an invented verb. <c>buy</c> is the counter's
+    /// affordance and not the shelf's (spec §2); a storeroom's <c>shelf</c> carries nothing, it is not the shop.
+    /// </para>
+    ///
+    /// <para>
+    /// A tag is published only when it can be satisfied: <c>eat-at</c> needs a unit of food in the pantry,
+    /// <c>buy</c> needs stock on the row. An empty larder or an empty shelf publishes no tag rather than a
+    /// control that can only refuse. That makes the affordance list a <b>mutable</b> fact riding under a stable
+    /// <see cref="InteriorPlanDto.SpecHash"/> — like the pantry itself and occupancy's names — so a client must
+    /// never read an equal specHash as an identical response.
+    /// </para>
     /// </summary>
+    private static IReadOnlyList<InteriorAffordanceDto> ObjectAffordances(InteriorPlanSource source, string objectType)
+    {
+        var affordances = new List<InteriorAffordanceDto>(1);
+
+        if (string.Equals(objectType, "table", StringComparison.Ordinal))
+            AddEatAt(source, affordances);
+        else if (string.Equals(objectType, "counter", StringComparison.Ordinal))
+            AddBuy(source, affordances);
+
+        return affordances;
+    }
+
+    /// <summary>
+    /// <c>eat-at</c> on a home's table, bound to the pantry item it would consume (GLF-40, spec §2's
+    /// <c>table → eat-at</c> row). Only an item the catalog calls <b>food</b> is edible — household goods are
+    /// not eaten — and only while the pantry holds a unit of it, so an empty larder shows no tag at all. A
+    /// dwelling the caller does not rent carries no <see cref="InteriorPlanSource.Pantry"/>, hence no tag.
+    /// </summary>
+    private static void AddEatAt(InteriorPlanSource source, List<InteriorAffordanceDto> affordances)
+    {
+        if (source.Kind != BuildingKind.Residential || source.Pantry is not { } pantry)
+            return;
+
+        var edible = pantry.ItemIds
+            .Where(id => PlayerCatalog.TryGet(id, out var item) &&
+                         item.FoodUnits > 0 &&
+                         pantry.FoodUnits >= item.FoodUnits)
+            .ToList();
+
+        for (var index = 0; index < edible.Count; index++)
+        {
+            var itemId = edible[index];
+            affordances.Add(new InteriorAffordanceDto(
+                Tag("eat-at", itemId, edible.Count),
+                PlayerActionKind.ConsumeItem.ToString(),
+                new { catalogItemId = itemId, quantity = 1 }));
+        }
+    }
+
+    /// <summary>
+    /// <c>buy</c> on a store's counter, one per shelf row with stock (GLF-40, spec §2's
+    /// <c>counter → buy</c> row). The target is exactly the pair <c>BuyItem</c> takes — the store and the
+    /// row's catalog id — so the tag is the payload the catalogue evaluates; price and stock stay on
+    /// <see cref="InteriorPlanDto.Shop"/> and are never copied into a tag.
+    /// </summary>
+    private static void AddBuy(InteriorPlanSource source, List<InteriorAffordanceDto> affordances)
+    {
+        if (source.Shop is not { } shop)
+            return;
+
+        var stocked = shop.Items.Where(row => row.Stock > 0).ToList();
+
+        for (var index = 0; index < stocked.Count; index++)
+        {
+            var row = stocked[index];
+            affordances.Add(new InteriorAffordanceDto(
+                Tag("buy", row.CatalogItemId, stocked.Count),
+                PlayerActionKind.BuyItem.ToString(),
+                new { storeNetworkId = shop.StoreNetworkId, catalogItemId = row.CatalogItemId, quantity = 1 }));
+        }
+    }
+
+    /// <summary>
+    /// One tag per object stays one id: the bare tag when a single binding exists, <c>tag:name</c> when the
+    /// same object offers several (two edible pantry items, two stocked shelf rows). Two tags sharing an id on
+    /// one object would be indistinguishable to the client.
+    /// </summary>
+    private static string Tag(string tag, string discriminator, int count) =>
+        count == 1 ? tag : string.Create(CultureInfo.InvariantCulture, $"{tag}:{discriminator}");
+
     /// <summary>
     /// The host room a venue's furniture sits in, among the nine the programme already produces (ruled
     /// 2026-12-04): a store's public floor is <c>shopfloor</c>, a civic building's is <c>hall</c>. Anything

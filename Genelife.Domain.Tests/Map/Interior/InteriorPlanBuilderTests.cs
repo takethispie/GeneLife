@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Genelife.Api.Commands;
 using Genelife.Api.DTOs;
 using Genelife.Api.Services;
@@ -269,7 +270,7 @@ public class InteriorPlanBuilderTests
         // GLF-19 / G-5: store stock was admin-only, so the shopfloor's shelf and counter were inert.
         // One row per catalog item, catalog order, the persisted stock and price.
         var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
-            100, BuildingKind.Store, 40, 20, 1, IsVenue: true,
+            100, BuildingKind.Store, 20, 1, 1, IsVenue: true,
             VenueActivities: new[] { "ShareMeal", "Talk" },
             Shop: new InteriorShopDto(100, new[]
             {
@@ -343,5 +344,152 @@ public class InteriorPlanBuilderTests
 
         Assert.Equal(empty.SpecHash, lived.SpecHash);
         Assert.NotEqual(empty.Occupancy!.State, lived.Occupancy!.State);
+    }
+
+    // ---- GLF-40: the three bindings that carry a wire action -------------------------------------------
+
+    private static InteriorPlanSource Home(InteriorPantryDto? pantry) => new(
+        100, BuildingKind.Residential, 20, 20, 1,
+        UnitNetworkId: 900, UnitTier: HousingTier.Basic, UnitCapacity: 2, Pantry: pantry);
+
+    private static string TargetJson(InteriorAffordanceDto affordance) =>
+        JsonSerializer.Serialize(affordance.Target);
+
+    private static int CountTags(InteriorPlanDto plan) =>
+        plan.Rooms.SelectMany(room => room.Objects).Sum(obj => obj.Affordances.Count);
+
+    [Fact]
+    public void A_home_table_carries_eat_at_bound_to_food_the_pantry_can_serve()
+    {
+        // GLF-40: a home's table offers the meal it would actually commit — ConsumeItem of the pantry's food
+        // id — and the target is the payload the catalogue evaluates, not a hint. Both the living and the
+        // kitchen table are home tables (spec §2's table row).
+        var plan = InteriorPlanBuilder.Build(
+            Home(new InteriorPantryDto(3, 1, new[] { "food", "household-goods" })));
+
+        var tables = plan.Rooms.SelectMany(room => room.Objects)
+            .Where(obj => obj.ObjectType == "table")
+            .ToList();
+
+        Assert.Equal(2, tables.Count);
+        Assert.All(tables, table =>
+        {
+            var eatAt = Assert.Single(table.Affordances);
+            Assert.Equal("eat-at", eatAt.AffordanceId);
+            Assert.Equal(PlayerActionKind.ConsumeItem.ToString(), eatAt.ActionKind);
+            Assert.Contains("\"catalogItemId\":\"food\"", TargetJson(eatAt));
+            Assert.Contains("\"quantity\":1", TargetJson(eatAt));
+        });
+    }
+
+    [Fact]
+    public void An_empty_larder_publishes_no_eat_at_and_household_goods_are_not_eaten()
+    {
+        // A tag the pantry cannot satisfy is an invented verb: with no food, the table shows geometry. And
+        // household goods are a pantry line, never a meal.
+        var plan = InteriorPlanBuilder.Build(
+            Home(new InteriorPantryDto(0, 4, new[] { "food", "household-goods" })));
+
+        Assert.All(plan.Rooms.SelectMany(room => room.Objects), obj => Assert.Empty(obj.Affordances));
+    }
+
+    [Fact]
+    public void Read_stock_is_a_read_and_never_a_tag()
+    {
+        // GLF-40 ruling 3: read-stock has no PlayerActionKind, so it is rendered by the client off `Pantry`
+        // and never published as an affordance. The larder stays geometry.
+        var plan = InteriorPlanBuilder.Build(
+            Home(new InteriorPantryDto(3, 1, new[] { "food", "household-goods" })));
+
+        var larder = Assert.Single(
+            Assert.Single(plan.Rooms, room => room.RoomType == "kitchen").Objects,
+            obj => obj.ObjectType == "larder");
+
+        Assert.Empty(larder.Affordances);
+        Assert.DoesNotContain(
+            plan.Rooms.SelectMany(room => room.Objects).SelectMany(obj => obj.Affordances),
+            affordance => affordance.AffordanceId.Contains("read-stock", StringComparison.Ordinal) ||
+                          affordance.ActionKind is null);
+    }
+
+    [Fact]
+    public void A_store_counter_carries_buy_for_stocked_rows_only()
+    {
+        var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
+            100, BuildingKind.Store, 20, 1, 1,
+            Shop: new InteriorShopDto(100, new[]
+            {
+                new InteriorShopItemDto("bread", 6, 6),
+                new InteriorShopItemDto("rice", 0, 4)
+            })));
+
+        var shopfloor = Assert.Single(plan.Rooms, room => room.RoomType == "shopfloor");
+
+        var counter = Assert.Single(shopfloor.Objects, obj => obj.ObjectType == "counter");
+        var buy = Assert.Single(counter.Affordances);
+        Assert.Equal("buy", buy.AffordanceId);
+        Assert.Equal(PlayerActionKind.BuyItem.ToString(), buy.ActionKind);
+        Assert.Contains("\"storeNetworkId\":100", TargetJson(buy));
+        Assert.Contains("\"catalogItemId\":\"bread\"", TargetJson(buy));
+
+        // The shelf's affordance is `browse` — a read with no action — so it carries no tag at all, and the
+        // unsold row offers no `buy` it could only refuse.
+        Assert.Empty(Assert.Single(shopfloor.Objects, obj => obj.ObjectType == "shelf").Affordances);
+        Assert.DoesNotContain(counter.Affordances,
+            affordance => affordance.AffordanceId.Contains("rice", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_empty_shelf_publishes_no_buy()
+    {
+        var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
+            100, BuildingKind.Store, 20, 1, 1,
+            Shop: new InteriorShopDto(100, Array.Empty<InteriorShopItemDto>())));
+
+        Assert.All(plan.Rooms.SelectMany(room => room.Objects), obj => Assert.Empty(obj.Affordances));
+    }
+
+    [Fact]
+    public void A_tag_id_is_unique_on_the_object_that_carries_it()
+    {
+        // Two stocked rows on one counter would otherwise be two tags with the same id: indistinguishable to
+        // the client, and each one a distinct wire payload.
+        var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
+            100, BuildingKind.Store, 20, 1, 1, IsVenue: true,
+            VenueActivities: new[] { "ShareMeal", "Talk" },
+            Shop: new InteriorShopDto(100, new[]
+            {
+                new InteriorShopItemDto("bread", 6, 6),
+                new InteriorShopItemDto("rice", 4, 4)
+            })));
+
+        foreach (var obj in plan.Rooms.SelectMany(room => room.Objects))
+            Assert.Equal(
+                obj.Affordances.Count,
+                obj.Affordances.Select(affordance => affordance.AffordanceId).Distinct().Count());
+
+        var shopfloor = Assert.Single(plan.Rooms, room => room.RoomType == "shopfloor");
+        var counter = Assert.Single(shopfloor.Objects, obj => obj.ObjectType == "counter");
+        Assert.Equal(new[] { "buy:bread", "buy:rice" },
+            counter.Affordances.Select(affordance => affordance.AffordanceId));
+
+        // A café's table is a venue table, not a home one: activities, never eat-at.
+        var table = Assert.Single(shopfloor.Objects, obj => obj.ObjectType == "table");
+        Assert.Equal(new[] { "share-meal", "talk" },
+            table.Affordances.Select(affordance => affordance.AffordanceId));
+    }
+
+    [Fact]
+    public void The_affordances_never_move_the_spec_hash()
+    {
+        // A meal eaten moves what the objects offer, never the plan: the tags ride under a stable hash like
+        // the pantry itself, so a client must refresh on the payload and not only on the hash.
+        var pantry = new InteriorPantryDto(3, 1, new[] { "food", "household-goods" });
+        var stocked = InteriorPlanBuilder.Build(Home(pantry));
+        var bare = InteriorPlanBuilder.Build(Home(null));
+
+        Assert.Equal(bare.SpecHash, stocked.SpecHash);
+        Assert.Equal(0, CountTags(bare));
+        Assert.Equal(2, CountTags(stocked));
     }
 }
