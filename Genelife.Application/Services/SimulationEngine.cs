@@ -5974,10 +5974,12 @@ private readonly NetworkIdRegistry networkIds = new();
             take = Math.Clamp(take, 1, 500);
             skip = Math.Max(0, skip);
 
+            // One snapshot for the whole page: an admin reading 500 lives must not read the job market 500 times.
+            var seats = SeatMarket.Snapshot(world);
             var rows = new List<PlayerLifeStatus>();
             foreach (var profile in playerRegistry.All().OrderBy(p => p.PlayerId, StringComparer.Ordinal))
             {
-                var status = BuildPlayerLifeStatus(profile);
+                var status = BuildPlayerLifeStatus(profile, seats);
                 if (!MatchesPlayerFilter(status, search, state))
                     continue;
                 rows.Add(status);
@@ -6016,7 +6018,7 @@ private readonly NetworkIdRegistry networkIds = new();
                 return null;
             if (!playerRegistry.TryGet(playerId, out var profile))
                 return null;
-            return BuildPlayerLifeStatus(profile);
+            return BuildPlayerLifeStatus(profile, SeatMarket.Snapshot(world));
         }
     }
 
@@ -6034,7 +6036,11 @@ private readonly NetworkIdRegistry networkIds = new();
         }
     }
 
-    private PlayerLifeStatus BuildPlayerLifeStatus(PlayerProfile profile)
+    /// <summary>
+    /// One life's play surface. <paramref name="seats"/> is the town's job-market snapshot, built once by
+    /// the caller so an admin page of lives reads the market once rather than per row.
+    /// </summary>
+    private PlayerLifeStatus BuildPlayerLifeStatus(PlayerProfile profile, SeatMarket seats)
     {
         var worldRef = world!;
         var genos = profile.ControlledGenos;
@@ -6052,7 +6058,20 @@ private readonly NetworkIdRegistry networkIds = new();
             ? worldRef.Get<SavingsAccount>(genos).Balance.Cents
             : 0;
 
-        var employment = new PlayerEmploymentStatus(false, 0, 0, string.Empty, string.Empty, 0, false, 0, 0);
+        // Why an unemployed adult has no seat (GLF-73): the dial's not_employed refusal is a refusal
+        // without a reason, and a player who is simply not granted a job is told nothing at all. The
+        // numbers are published only where they can be measured (a walk needs a tile), only for an
+        // adult (a child cannot hold a seat, so "no seat" would be a false cause), and never for an
+        // employed life (the field is absent, not "hired").
+        var seatSearch = !genosAlive || worldRef.Has<Employee>(genos) || !worldRef.Has<Alive>(genos) ||
+                         worldRef.Get<Alive>(genos).Age < economy!.Life.Policy.WorkStartAge
+            ? null
+            : seats.Describe(
+                worldRef.Has<TilePosition>(genos) ? (TileCoord?)worldRef.Get<TilePosition>(genos).Tile : null,
+                PlayerOnboarding.WalkBudgetTiles);
+
+        var employment = new PlayerEmploymentStatus(
+            false, 0, 0, string.Empty, string.Empty, 0, false, 0, 0, seatSearch);
         if (genosAlive && worldRef.Has<Employee>(genos))
         {
             var employee = worldRef.Get<Employee>(genos);

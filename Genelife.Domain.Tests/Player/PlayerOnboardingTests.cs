@@ -1,4 +1,5 @@
 using Arch.Core;
+using Genelife.Api.DTOs;
 using Genelife.Api.Repositories;
 using Genelife.Api.Services;
 using Genelife.Components.Company;
@@ -298,6 +299,8 @@ public sealed class PlayerOnboardingTests
         Assert.NotEqual(0UL, life.Employment.OfficeId);
         Assert.True(life.Employment.SalaryCents > 0);
         Assert.False(string.IsNullOrWhiteSpace(life.Employment.Position));
+        // The "why no seat" fact is absent on a life that HAS one (null, not "hired").
+        Assert.Null(life.Employment.SeatSearch);
 
         // GLF-73, as the state a session can prove: the life STANDS at its home's door, and the three
         // walks the first session spends — home, seat, shop — are each inside the budget, measured by the
@@ -372,6 +375,47 @@ public sealed class PlayerOnboardingTests
 
         Assert.Equal(PlayerOnboarding.StartingGrant.Cents, observed.balance);
         Assert.Equal(1, observed.grants);
+
+        engine.Shutdown();
+    }
+
+    [Fact]
+    public void An_unemployed_adult_is_told_with_numbers_why_there_is_no_seat()
+    {
+        // GLF-73, god's clause: on the live server a fresh identity came out unemployed and every verb
+        // said not_employed — a grant rollback that left the player uninformed. The surface now carries
+        // the reason as counts and a distance, measured where the life actually stands.
+        var engine = new SimulationEngine();
+        engine.Initialize();
+        engine.GeneratePopulation(60);
+        var genosNetworkId = engine.EnsurePlayerGenos(PlayerId);
+
+        engine.ExecuteWithWorld(world =>
+        {
+            Assert.True(engine.NetworkIds.TryGetEntity(new NetworkId(genosNetworkId), out var genos));
+            world.Remove<Employee>(genos);           // the unemployment a seat rollback produced
+            return 0;
+        });
+
+        var life = engine.BuildPlayerLife(PlayerId);
+        Assert.NotNull(life);
+        Assert.False(life!.Employment.Employed);
+
+        var search = life.Employment.SeatSearch;
+        Assert.NotNull(search);
+        Assert.Equal(PlayerOnboarding.WalkBudgetTiles, search!.WalkBudgetTiles);
+        Assert.True(search.Postings > 0, $"the generated world has employers to count ({search.Postings})");
+        Assert.True(search.Openings >= 0);
+        Assert.True(search.NearOpenings <= search.Openings);          // near is a subset, never a claim
+
+        // The code and the counts agree, so a client can phrase the reason without deriving it again.
+        Assert.Equal(
+            search.Openings == 0
+                ? SeatSearchOutcomes.NoOpenings
+                : search.NearOpenings == 0
+                    ? SeatSearchOutcomes.NoneNear
+                    : SeatSearchOutcomes.Near,
+            search.Outcome);
 
         engine.Shutdown();
     }
