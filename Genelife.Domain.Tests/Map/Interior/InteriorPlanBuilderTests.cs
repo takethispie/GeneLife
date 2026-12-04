@@ -1,3 +1,4 @@
+using Genelife.Api.Commands;
 using Genelife.Api.DTOs;
 using Genelife.Api.Services;
 using Genelife.Enums;
@@ -145,6 +146,59 @@ public class InteriorPlanBuilderTests
             Assert.Null(plan.Occupancy);
             Assert.Null(plan.UnitNetworkId);
         }
+    }
+
+    [Fact]
+    public void A_store_venue_binds_its_table_to_the_shopfloor_not_to_a_venue_room()
+    {
+        // God's ruling 2026-12-04: venue furniture binds to the host building's PUBLIC room among the nine
+        // the programme already produces — Store -> shopfloor. No tenth room type, no "venue" room.
+        var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
+            1, BuildingKind.Store, 20, 1, 1, IsVenue: true));
+
+        var shopfloor = Assert.Single(plan.Rooms, room => room.RoomType == "shopfloor");
+        var table = Assert.Single(shopfloor.Objects, obj => obj.ObjectType == "table");
+        Assert.NotEmpty(table.Affordances);
+        Assert.Contains(table.Affordances, affordance => affordance.AffordanceId == "share-meal");
+        Assert.Contains(table.Affordances, affordance => affordance.AffordanceId == "talk");
+        Assert.All(table.Affordances, affordance =>
+            Assert.Equal(PlayerActionKind.PerformVenueActivity.ToString(), affordance.ActionKind));
+        Assert.DoesNotContain(plan.Rooms, room => room.RoomType == "venue");
+    }
+
+    [Fact]
+    public void A_civic_venue_binds_its_bench_to_the_hall()
+    {
+        var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
+            1, BuildingKind.Civic, 40, 20, 1, IsVenue: true));
+
+        var hall = Assert.Single(plan.Rooms, room => room.RoomType == "hall");
+        var bench = Assert.Single(hall.Objects, obj => obj.ObjectType == "bench");
+        Assert.Contains(bench.Affordances, affordance => affordance.AffordanceId == "sit");
+    }
+
+    [Fact]
+    public void A_venue_on_a_host_with_no_public_floor_publishes_no_venue_furniture()
+    {
+        // An office or school has no public floor: the fact is that there is nowhere to put the furniture,
+        // so the object is absent rather than relocated into a room that is not its host.
+        foreach (var kind in new[] { BuildingKind.Office, BuildingKind.School })
+        {
+            var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
+                1, kind, 40, 20, 1, IsVenue: true));
+
+            Assert.DoesNotContain(plan.Rooms.SelectMany(room => room.Objects),
+                obj => obj.ObjectType is "table" or "bench");
+        }
+    }
+
+    [Fact]
+    public void A_non_venue_gets_no_venue_furniture()
+    {
+        var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(1, BuildingKind.Store, 40, 20, 1));
+
+        Assert.DoesNotContain(plan.Rooms.SelectMany(room => room.Objects),
+            obj => obj.ObjectType == "table" && obj.Affordances.Count > 0);
     }
 
     [Fact]

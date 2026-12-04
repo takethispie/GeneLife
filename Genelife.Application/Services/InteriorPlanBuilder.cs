@@ -116,6 +116,19 @@ public static class InteriorPlanBuilder
                 objects.Add(new InteriorObjectDto(objectId, objectType, VenueAffordances(source, objectType)));
             }
 
+            // A venue's furniture binds to the host building's PUBLIC room, not to a "venue" room: the
+            // programme already names it (Store -> shopfloor, Civic -> hall, ruled 2026-12-04). A host whose
+            // programme has neither room publishes no venue furniture — an absent object is honest where an
+            // invented room is not (spec §2 rule; god's ruling overrides the old "venue" context wording).
+            if (source.IsVenue && string.Equals(roomType, VenueRoomFor(source.Kind), StringComparison.Ordinal))
+            {
+                foreach (var furniture in VenueFurnitureFor(source.Kind))
+                {
+                    var furnitureId = string.Create(CultureInfo.InvariantCulture, $"object:{roomId}:{furniture}");
+                    objects.Add(new InteriorObjectDto(furnitureId, furniture, VenueAffordances(source, furniture)));
+                }
+            }
+
             rooms.Add(new InteriorRoomDto(roomId, roomType, index, objects));
         }
 
@@ -134,6 +147,26 @@ public static class InteriorPlanBuilder
     /// the existing <c>PerformVenueActivity</c>. Everything else is geometry with an empty list — the item
     /// list (G-3), the object verbs (G-2) and the store shelf (G-5) are cards, not a builder's guess.
     /// </summary>
+    /// <summary>
+    /// The host room a venue's furniture sits in, among the nine the programme already produces (ruled
+    /// 2026-12-04): a store's public floor is <c>shopfloor</c>, a civic building's is <c>hall</c>. Anything
+    /// else has no public floor and hosts nothing.
+    /// </summary>
+    public static string? VenueRoomFor(BuildingKind kind) => kind switch
+    {
+        BuildingKind.Store => "shopfloor",
+        BuildingKind.Civic => "hall",
+        _ => null
+    };
+
+    /// <summary>The venue furniture each host kind publishes — the thirteen's <c>table</c>/<c>bench</c>.</summary>
+    private static IReadOnlyList<string> VenueFurnitureFor(BuildingKind kind) => kind switch
+    {
+        BuildingKind.Store => new[] { "table" },
+        BuildingKind.Civic => new[] { "bench", "table" },
+        _ => Array.Empty<string>()
+    };
+
     private static IReadOnlyList<InteriorAffordanceDto> VenueAffordances(InteriorPlanSource source, string objectType)
     {
         if (!source.IsVenue)
