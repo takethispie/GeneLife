@@ -21,6 +21,25 @@ public sealed class WorldDataStatus
     public List<LedgerEntryStatus> RecentLedger { get; set; } = new();
 
     /// <summary>
+    /// The same world read with the OPERATOR-ONLY ledger section emptied: what a player-readable
+    /// route may publish (GLF-65). <c>recentLedger</c> lists every entity's money movements — the same
+    /// buffer <c>GET /api/economy/ledger</c> serves — so it belongs to the operator's audience, not to
+    /// the world. A player's own money history is served by the caller-resolved
+    /// <c>GET /api/causes/me</c>, which takes no id.
+    ///
+    /// <para><b>A distinct instance, never an in-place edit.</b> The engine caches ONE world read and
+    /// hands the same object to every caller (SimulationEngine.GetWorldData), so emptying the list on
+    /// the object we were given would also empty it for the admin who asked next. Every other section
+    /// is shared, read-only state; only this list is replaced.</para>
+    /// </summary>
+    public WorldDataStatus WithoutOperatorLedger()
+    {
+        var copy = (WorldDataStatus)MemberwiseClone();
+        copy.RecentLedger = new List<LedgerEntryStatus>();
+        return copy;
+    }
+
+    /// <summary>
     /// The day-ribbon schedule read model (GDD ch.07 §7.4 item 4; ch.08 §8.5(4)) — the three lanes
     /// committed / scheduled / recorded over the current in-game day. Published on the same read the
     /// ribbon already binds for the clock, so the client keeps exactly one read and one staleness

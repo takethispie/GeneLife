@@ -15,7 +15,19 @@ public static class EconomyEndpoints
     [WolverineGet("/api/economy/overview")]
     public static EconomyStatus Overview(SimulationEngine engine) => engine.BuildEconomyStatus();
 
+    /// <summary>
+    /// The operator's money-movement view: the ledger ring buffer, most recent first, optionally
+    /// narrowed to one entity (<c>entityId</c>) or one kind.
+    ///
+    /// <para><b>Admin only (GLF-65).</b> This is an OPERATOR surface, and without a policy it fell
+    /// through to the API-wide <c>RequireAuthenticatedUser</c> fallback, so any player token could read
+    /// any other genos' movements — and, with no <c>entityId</c>, every entity's. It says so on the
+    /// route whose audience it serves rather than relying on a fallback (GLF-53's rule). A player's own
+    /// money history is not served here: the caller-resolved <c>GET /api/causes/me</c> carries their own
+    /// <c>ledger_entry</c> cause, so a player read needs no client-supplied id.
+    /// </summary>
     [WolverineGet("/api/economy/ledger")]
+    [Authorize(Policy = AuthPolicies.Admin)]
     public static List<LedgerEntryStatus> Ledger(
         SimulationEngine engine,
         int take = 200,

@@ -20,7 +20,10 @@ namespace Genelife.UnitTests.Endpoints.Wolverine;
 [Trait("Category", "Integration")]
 public sealed class RejectUnparseableQueryValuesTests : IClassFixture<TestApplicationFactory>
 {
-    // '/api/economy/ledger' binds 'int take = 200' from the query string.
+    // '/api/economy/ledger' binds 'int take = 200' from the query string. It is an ADMIN route since
+    // GLF-65, so the client presents an admin token: this class pins QUERY BINDING, and a player token
+    // here would now stop at the policy (403) before a query value is ever bound. The policy itself is
+    // pinned by EconomyLedgerAuthorizationTests / EconomyLedgerRoutePolicyTests.
     private const string TypedQueryRoute = "/api/economy/ledger";
 
     private readonly TestApplicationFactory factory;
@@ -37,7 +40,7 @@ public sealed class RejectUnparseableQueryValuesTests : IClassFixture<TestApplic
     private HttpClient CreateClient()
     {
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        var token = tokenService.CreateToken("query-binding-player", isAdmin: false).Token;
+        var token = tokenService.CreateToken("query-binding-admin", isAdmin: true).Token;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client;
     }
