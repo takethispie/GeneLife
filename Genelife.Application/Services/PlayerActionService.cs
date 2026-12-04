@@ -223,6 +223,20 @@ public sealed partial class PlayerActionService
         if (!WalkCommand.TryStart(world, movementIndex, genos, entry, mapVersion(), tick))
             return PlayerActionResult.Reject(PlayerRefusal.WorldNotReady, "Your genos is not available.");
 
+        // The catalogue declares the walk's duration; the action must carry it, or the dial promises a time
+        // the ribbon will not keep. CurrentAction.TimeRemaining is SECONDS (docs/action-catalogue-values.md
+        // §3.2). ActionType has no Walking member, and inventing one is simulation work, not this card, so
+        // the ribbon gets its neutral Idle block for the walk's length while MovementSystem owns the motion.
+        var seconds = evaluation.DurationTicks / (float)SimulationLoop.TicksPerSecond;
+        if (seconds > 0f)
+        {
+            var action = new CurrentAction(ActionType.Idle, seconds);
+            if (world.Has<CurrentAction>(genos))
+                world.Get<CurrentAction>(genos) = action;
+            else
+                world.Add(genos, action);
+        }
+
         return PlayerActionResult.Success("Walking.", new { targetTileX = entry.X, targetTileY = entry.Y });
     }
 
