@@ -1,3 +1,5 @@
+using System.Reflection;
+using Genelife.Api.Auth;
 using Genelife.Api.Commands;
 using Genelife.Api.Services;
 using Genelife.Api.DTOs;
@@ -5,6 +7,7 @@ using Genelife.Api.Models;
 using Genelife.Messages.Commands;
 using Genelife.Messages.Queries;
 using Marten;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Wolverine.Http;
 
@@ -120,6 +123,51 @@ public static class GenosEndpoints
             return Results.NotFound(new { message = "Genos not found" });
 
         return Results.Ok(day);
+    }
+
+    /// <summary>
+    /// An operator places one genos on a tile (GLF-88). <b>Admin-only</b>: the player dialect has no
+    /// teleport — a player walks (<c>WalkToBuilding</c>, GLF-85) — and this exists so a state that a
+    /// player cannot reach on demand (a life far from every open office, hence
+    /// <c>SeatSearch.outcome = none_near</c>) is producible reproducibly instead of by editing a save.
+    ///
+    /// <para>The answer is <b>the tile the genos actually stands on</b>, read back from the world, and a
+    /// tile that cannot be stood on is <b>refused with the existing vocabulary</b> rather than clamped:
+    /// <c>out_of_range</c> outside the world, <c>invalid_state</c> for water/a wall or a dead genos,
+    /// <c>world_not_ready</c> before a world exists, <c>genos_not_found</c> for an unknown id.</para>
+    /// </summary>
+    [WolverinePost("/api/genoses/{networkId}/position")]
+    [Authorize(Policy = AuthPolicies.Admin)]
+    public static IResult PlaceGenos(
+        ulong networkId,
+        AdminPlaceGenosRequest request,
+        SimulationEngine engine)
+    {
+        var result = engine.AdminPlaceGenos(networkId, new Genelife.Map.TileCoord(request.TileX, request.TileY));
+        return result.Outcome switch
+        {
+            AdminPlaceGenosOutcome.Moved => Results.Ok(result.Position),
+            AdminPlaceGenosOutcome.GenosNotFound => Results.NotFound(new
+            {
+                code = "genos_not_found", message = "That genos does not exist in this world."
+            }),
+            AdminPlaceGenosOutcome.WorldNotReady => Results.Conflict(new
+            {
+                code = "world_not_ready", message = "The world is not ready yet."
+            }),
+            AdminPlaceGenosOutcome.Dead => Results.Conflict(new
+            {
+                code = "invalid_state", message = "That genos is dead and cannot be placed."
+            }),
+            AdminPlaceGenosOutcome.OutsideWorld => Results.BadRequest(new
+            {
+                code = "out_of_range", message = "That tile is outside the world."
+            }),
+            _ => Results.BadRequest(new
+            {
+                code = "invalid_state", message = "A genos cannot stand on that tile."
+            })
+        };
     }
 
     [WolverinePost("/api/genoses/{networkId}/action")]
