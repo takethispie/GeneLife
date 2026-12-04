@@ -149,6 +149,26 @@ public sealed class ActionCatalogueTests
         });
     }
 
+    [Fact]
+    public void A_movement_verb_is_catalogued_but_not_executed_through_the_action_path()
+    {
+        // The dial renders GoHome with its travel duration, but the walk itself belongs to the move
+        // intent (the pathfinder runs on the tick's side). The action path says so instead of reporting
+        // a success for a walk nobody requested.
+        using var scenario = new Scenario();
+        scenario.HouseGenosIn(scenario.Unit);
+
+        var payload = Payload(new { });
+        var offered = scenario.Actions.Evaluate(scenario.Genos, PlayerActionKind.GoHome, payload, Tick);
+        Assert.True(offered.Allowed, offered.Message);
+
+        var applied = scenario.Actions.Apply("p1", scenario.Genos, PlayerActionKind.GoHome, payload, Tick);
+
+        Assert.False(applied.Applied);
+        Assert.Equal(PlayerRefusal.InvalidState.WireCode(), applied.Code);
+        Assert.Contains("intent", applied.Message);
+    }
+
     private static IReadOnlyList<Fixture> BuildMatrix()
     {
         static Fixture F(
@@ -363,7 +383,71 @@ public sealed class ActionCatalogueTests
                 null),
             F("ChooseContinuation/unknown-policy", PlayerActionKind.ChooseContinuation,
                 _ => Payload(new { policy = "NotAPolicy" }),
-                "invalid_state")
+                "invalid_state"),
+
+            // ---- GoHome (movement, G1): the dial renders the walk to the genos' own home.
+            F("GoHome/valid", PlayerActionKind.GoHome,
+                _ => Payload(new { }),
+                null,
+                () => { var s = new Scenario(); s.HouseGenosIn(s.Unit); return s; }),
+            F("GoHome/no-household", PlayerActionKind.GoHome,
+                _ => Payload(new { }),
+                "no_household"),
+            F("GoHome/already-home", PlayerActionKind.GoHome,
+                _ => Payload(new { }),
+                "invalid_state",
+                () =>
+                {
+                    var s = new Scenario();
+                    s.HouseGenosIn(s.Unit);
+                    s.StandAtProperty();
+                    return s;
+                }),
+
+            // ---- GoToWork (movement, G1): employment is the destination, not a fresh job search.
+            F("GoToWork/valid", PlayerActionKind.GoToWork,
+                _ => Payload(new { }),
+                null,
+                () => { var s = new Scenario(); s.Employ(); s.MoveFar(); return s; }),
+            F("GoToWork/not-employed", PlayerActionKind.GoToWork,
+                _ => Payload(new { }),
+                "not_employed"),
+            F("GoToWork/already-there", PlayerActionKind.GoToWork,
+                _ => Payload(new { }),
+                "invalid_state",
+                () =>
+                {
+                    var s = new Scenario();
+                    s.Employ();
+                    s.StandAtOffice();
+                    return s;
+                }),
+
+            // ---- EnterBuilding (use-building, G1): the range rule is the tick's own out_of_range rule.
+            F("EnterBuilding/valid", PlayerActionKind.EnterBuilding,
+                s => Payload(new { buildingNetworkId = s.Get(s.Office) }),
+                null,
+                () =>
+                {
+                    var s = new Scenario();
+                    s.Employ();
+                    s.StandAtOffice();
+                    return s;
+                }),
+            F("EnterBuilding/out-of-range", PlayerActionKind.EnterBuilding,
+                s => Payload(new { buildingNetworkId = s.Get(s.Office) }),
+                "out_of_range",
+                () => { var s = new Scenario(); s.Employ(); s.MoveFar(); return s; }),
+            F("EnterBuilding/not-usable", PlayerActionKind.EnterBuilding,
+                s => Payload(new { buildingNetworkId = s.Get(s.Property) }),
+                "not_available",
+                () => { var s = new Scenario(); s.StandAtProperty(); return s; }),
+            F("EnterBuilding/unknown-building", PlayerActionKind.EnterBuilding,
+                _ => Payload(new { buildingNetworkId = 999_999UL }),
+                "target_not_found"),
+            F("EnterBuilding/no-target", PlayerActionKind.EnterBuilding,
+                _ => Payload(new { buildingNetworkId = 0UL }),
+                "target_required")
         };
     }
 
@@ -531,6 +615,8 @@ public sealed class ActionCatalogueTests
         public void MoveFar() => World.Get<TilePosition>(Genos) = new TilePosition(new TileCoord(500, 500));
 
         public void StandAtProperty() => World.Get<TilePosition>(Genos) = new TilePosition(new TileCoord(21, 20));
+
+        public void StandAtOffice() => World.Get<TilePosition>(Genos) = new TilePosition(new TileCoord(11, 10));
 
         public void ZeroWallet() => World.Get<Wallet>(Genos) = new Wallet(Money.Zero);
 

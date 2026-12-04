@@ -185,8 +185,21 @@ public sealed partial class PlayerActionService
             PlayerActionKind.TryForChild => ApplyTryForChild(genos, evaluation, tick),
             PlayerActionKind.NameChild => ApplyNameChild(genos, evaluation, tick),
             PlayerActionKind.ChooseContinuation => ApplyChooseContinuation(playerId, genos, evaluation, tick),
+            PlayerActionKind.GoHome or PlayerActionKind.GoToWork or PlayerActionKind.EnterBuilding =>
+                RejectMovementAsAction(kind),
             _ => evaluation.ToActionResult()
         };
+
+    /// <summary>
+    /// The three movement/entry verbs are catalogued for the dial, but they are executed by the movement
+    /// and use-building intents (the pathfinder and the venue rule live on the tick's side of the fence).
+    /// Saying so is the honest answer: silently reporting success for a walk that was never requested
+    /// would make the dial and the world disagree — the exact failure AC-4a exists to prevent.
+    /// </summary>
+    private static PlayerActionResult RejectMovementAsAction(PlayerActionKind kind) =>
+        PlayerActionResult.Reject(
+            PlayerRefusal.InvalidState,
+            $"{kind} is a movement verb; submit a move or use-building intent instead.");
 
     /// <summary>
     /// Marks monthly attendance when a player works at their own office. The

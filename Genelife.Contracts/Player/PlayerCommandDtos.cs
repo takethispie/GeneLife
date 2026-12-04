@@ -27,7 +27,18 @@ public enum PlayerActionKind : byte
     ChooseContinuation = 14,
     InviteCohabit = 15,
     EndPartnership = 16,
-    PerformVenueActivity = 17
+    PerformVenueActivity = 17,
+
+    /// <summary>Walk to the genos' own home. A movement verb: the catalogue renders it with its travel
+    /// duration, and the walk itself is the existing <c>MoveIntent</c> path.</summary>
+    GoHome = 18,
+
+    /// <summary>Walk to the genos' own workplace. Same movement contract as <see cref="GoHome"/>.</summary>
+    GoToWork = 19,
+
+    /// <summary>Enter the building at the payload's <c>buildingNetworkId</c>. Requires the genos to be at
+    /// the entrance (one tile), exactly the rule the use-building intent applies.</summary>
+    EnterBuilding = 20
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -85,6 +96,15 @@ public static class PlayerActionPayloads
     public sealed record InviteCohabit(string TargetPlayerId);
     public sealed record EndPartnership(string PartnerPlayerId, bool SplitHousehold = true);
     public sealed record PerformVenueActivity(string Activity);
+
+    /// <summary>No fields: the destination is the genos' own home.</summary>
+    public sealed record GoHome;
+
+    /// <summary>No fields: the destination is the genos' own workplace.</summary>
+    public sealed record GoToWork;
+
+    /// <summary>The building to enter, by network id.</summary>
+    public sealed record EnterBuilding(ulong BuildingNetworkId);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {

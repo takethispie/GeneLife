@@ -66,6 +66,9 @@ public sealed partial class PlayerActionService
             PlayerActionKind.TryForChild => EvaluateTryForChild(genos, payload, tick),
             PlayerActionKind.NameChild => EvaluateNameChild(genos, payload),
             PlayerActionKind.ChooseContinuation => EvaluateChooseContinuation(payload),
+            PlayerActionKind.GoHome => EvaluateGoHome(genos),
+            PlayerActionKind.GoToWork => EvaluateGoToWork(genos),
+            PlayerActionKind.EnterBuilding => EvaluateEnterBuilding(genos, payload),
             _ => ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "Unknown player action.")
         };
     }
@@ -1233,6 +1236,12 @@ public sealed partial class PlayerActionService
 
     private readonly record struct MoveOutPlan(Entity Household, Entity Destination, bool Sheltered);
 
+    /// <summary>A movement verb: the building whose entrance the genos should walk to.</summary>
+    private readonly record struct WalkPlan(Entity Building);
+
+    /// <summary>An entry verb: the building the genos is standing at and may use.</summary>
+    private readonly record struct EnterBuildingPlan(Entity Building);
+
     private readonly record struct ArrearsPlan(
         Entity Household,
         Money Amount,
@@ -1292,6 +1301,86 @@ public sealed partial class PlayerActionService
                     found = true;
             });
         return found;
+    }
+
+    private ActionEvaluation EvaluateGoHome(Entity genos)
+    {
+        if (!world.Has<TilePosition>(genos))
+            return ActionEvaluation.Refuse(PlayerRefusal.WorldNotReady, "Your position is not known yet.");
+
+        var household = LifeSystemHelpers.HouseholdOf(world, economy, genos);
+        if (household == Entity.Null)
+            return ActionEvaluation.Refuse(PlayerRefusal.NoHousehold, "You do not have a home to go to.");
+
+        var unit = economy.Housing.UnitOf(household);
+        if (unit == Entity.Null || !world.Has<HousingUnit>(unit))
+            return ActionEvaluation.Refuse(PlayerRefusal.NoHousehold, "You do not have a home to go to.");
+
+        var property = world.Get<HousingUnit>(unit).Property;
+        if (!world.IsAlive(property) || !world.Has<Placement>(property))
+            return ActionEvaluation.Refuse(PlayerRefusal.NotAvailable, "Your home has no entrance to walk to.");
+
+        if (Near(genos, property))
+            return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "You are already home.");
+
+        return ActionEvaluation.Allow(
+            durationTicks: TravelDuration(genos, property),
+            targetHint: Hint("building", NetworkIdOf(property)),
+            plan: new WalkPlan(property));
+    }
+
+    private ActionEvaluation EvaluateGoToWork(Entity genos)
+    {
+        if (!world.Has<TilePosition>(genos))
+            return ActionEvaluation.Refuse(PlayerRefusal.WorldNotReady, "Your position is not known yet.");
+        if (!world.Has<Employee>(genos))
+            return ActionEvaluation.Refuse(PlayerRefusal.NotEmployed, "You do not have a job to go to.");
+
+        var office = world.Get<Employee>(genos).Office;
+        if (office == Entity.Null || !world.IsAlive(office) || !world.Has<Placement>(office))
+            return ActionEvaluation.Refuse(PlayerRefusal.NotAvailable, "Your workplace has no entrance to walk to.");
+
+        if (Near(genos, office))
+            return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "You are already at work.");
+
+        return ActionEvaluation.Allow(
+            durationTicks: TravelDuration(genos, office),
+            targetHint: Hint("building", NetworkIdOf(office)),
+            plan: new WalkPlan(office));
+    }
+
+    private ActionEvaluation EvaluateEnterBuilding(Entity genos, JsonElement payload)
+    {
+        if (!PlayerActionPayloads.TryParse<PlayerActionPayloads.EnterBuilding>(payload, out var request, out var error))
+            return RefuseMalformed(error);
+        if (request!.BuildingNetworkId == 0)
+            return ActionEvaluation.Refuse(PlayerRefusal.TargetRequired, "Choose a building to enter.");
+        if (!TryEntity(request.BuildingNetworkId, out var building) || !world.Has<Placement>(building))
+            return ActionEvaluation.Refuse(PlayerRefusal.TargetNotFound, "That building no longer exists.");
+        if (!CanUseBuilding(genos, building))
+            return ActionEvaluation.Refuse(PlayerRefusal.NotAvailable, "You cannot use this building.");
+        if (!Near(genos, building))
+            return ActionEvaluation.Refuse(PlayerRefusal.OutOfRange, "Walk to the entrance first.");
+
+        return ActionEvaluation.Allow(
+            durationTicks: 0,
+            targetHint: Hint("building", request.BuildingNetworkId),
+            plan: new EnterBuildingPlan(building));
+    }
+
+    /// <summary>
+    /// The buildings whose entry the genos may use — the same role rule the use-building intent applies
+    /// (venue, own home, own office, school), evaluated here so the dial can explain why a building is not
+    /// enterable before the player walks to it.
+    /// </summary>
+    private bool CanUseBuilding(Entity genos, Entity building)
+    {
+        if (world.Has<SocialVenue>(building) || world.Has<Property>(building) || world.Has<School>(building))
+            return true;
+
+        return world.Has<Office>(building)
+            && world.Has<Employee>(genos)
+            && world.Get<Employee>(genos).Office == building;
     }
 
     private static string Hint(string kind, ulong networkId) =>
