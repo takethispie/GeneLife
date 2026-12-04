@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Genelife.Api.DTOs;
 
 public sealed class WorldDataStatus
@@ -18,7 +20,13 @@ public sealed class WorldDataStatus
     public HousingStatus Housing { get; set; } = new();
     public LifecycleStatus Lifecycle { get; set; } = new();
     public MapSummaryStatus? Map { get; set; }
-    public List<LedgerEntryStatus> RecentLedger { get; set; } = new();
+    /// <summary>
+    /// The operator ledger section, populated by the engine. <b>Absent on the wire for a player</b>
+    /// (GLF-72) — and absent, not empty: <c>[]</c> would claim "the ledger is empty", which is a fact we are
+    /// not publishing, exactly like a <c>0</c> balance. Operator reads keep the entries.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<LedgerEntryStatus>? RecentLedger { get; set; } = new();
 
     /// <summary>
     /// The same world read with the OPERATOR-ONLY ledger section emptied: what a player-readable
@@ -35,7 +43,7 @@ public sealed class WorldDataStatus
     public WorldDataStatus WithoutOperatorLedger()
     {
         var copy = (WorldDataStatus)MemberwiseClone();
-        copy.RecentLedger = new List<LedgerEntryStatus>();
+        copy.RecentLedger = null;   // absent on the wire, not [] — an empty array is a claim
         return copy;
     }
 
@@ -53,16 +61,17 @@ public sealed class WorldDataStatus
     /// payload is shared, and this view is caller-independent, so it can be built once and served to
     /// every player (the manager caches it against the source instance).
     ///
-    /// <para>The ledger is emptied rather than shape-changed: a ledger entry is an amount between two
+    /// <para>The ledger section is <b>omitted</b>, not emptied: a ledger entry is an amount between two
     /// entities, i.e. somebody's money, and <c>/api/economy/ledger</c> is already operator-only (#306) —
-    /// <c>/api/data</c> was the same door left ajar. Needs, names, positions and housing stay: the town
-    /// is the game.</para>
+    /// <c>/api/data</c> was the same door left ajar. An <b>empty array would be a claim</b> ("the ledger is
+    /// empty"), so the key is absent, the same rule as a hidden balance. Needs, names, positions and
+    /// housing stay: the town is the game.</para>
     /// </summary>
     public WorldDataStatus WithoutPerGenosMoney()
     {
         var copy = (WorldDataStatus)MemberwiseClone();
         copy.Genoses = Genoses.ConvertAll(genos => genos.WithoutMoney());
-        copy.RecentLedger = new List<LedgerEntryStatus>();
+        copy.RecentLedger = null;   // absent on the wire, not [] — an empty array is a claim
         return copy;
     }
 }

@@ -77,12 +77,13 @@ public sealed class WorldDataRedactionTests
     }
 
     [Fact]
-    public void The_ledger_section_is_empty_for_a_player_because_an_entry_is_somebody_s_money()
+    public void The_ledger_section_is_absent_for_a_player_because_an_entry_is_somebody_s_money()
     {
         var player = Town().WithoutPerGenosMoney();
 
-        // /api/economy/ledger is operator-only (#306); /api/data was the same door left ajar.
-        Assert.Empty(player.RecentLedger);
+        // /api/economy/ledger is operator-only (#306); /api/data was the same door left ajar. Absent, not
+        // empty: an [] would claim "the ledger is empty", which is a fact we are not publishing.
+        Assert.Null(player.RecentLedger);
     }
 
     private static WorldDataStatus Town() => new()
