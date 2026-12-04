@@ -179,7 +179,7 @@ public sealed partial class PlayerActionService
             return ActionEvaluation.Refuse(PlayerRefusal.NotAvailable, hiringError);
 
         return ActionEvaluation.Allow(
-            durationTicks: offerLifetime,
+            durationTicks: NoActionLengthTicks,
             targetHint: Hint("office", NetworkIdOf(office)),
             plan: new JobApplicationPlan(office, postingEntity, posting, tick + offerLifetime));
     }
@@ -206,7 +206,7 @@ public sealed partial class PlayerActionService
             return ActionEvaluation.Refuse(PlayerRefusal.NotAvailable, hiringError);
 
         return ActionEvaluation.Allow(
-            durationTicks: Math.Max(0, offer.ExpiresTick - tick),
+            durationTicks: NoActionLengthTicks,
             targetHint: Hint("posting", NetworkIdOf(offer.Posting)),
             plan: new JobOfferPlan(offer));
     }
@@ -248,7 +248,7 @@ public sealed partial class PlayerActionService
 
         return ActionEvaluation.Allow(
             costCents: rent.Cents,
-            durationTicks: offerLifetime,
+            durationTicks: NoActionLengthTicks,
             targetHint: Hint("unit", NetworkIdOf(unit)),
             plan: new HousingOfferPlan(unit, property, rent, tick + offerLifetime));
     }
@@ -278,7 +278,7 @@ public sealed partial class PlayerActionService
 
         return ActionEvaluation.Allow(
             costCents: offer.MonthlyRent.Cents,
-            durationTicks: Math.Max(0, offer.ExpiresTick - tick),
+            durationTicks: NoActionLengthTicks,
             targetHint: Hint("unit", NetworkIdOf(offer.Unit)),
             plan: new LeaseOfferPlan(offer));
     }
@@ -473,7 +473,7 @@ public sealed partial class PlayerActionService
                 return ActionEvaluation.RefuseRuntime(playerInvite.Code, playerInvite.Message ?? "Not eligible.");
 
             return ActionEvaluation.Allow(
-                durationTicks: invitationLifetime,
+                durationTicks: NoActionLengthTicks,
                 targetHint: Hint("player", 0),
                 plan: new InvitePartnerPlan(target, targetProfile.PlayerId, OtherPlayer: true));
         }
@@ -492,7 +492,7 @@ public sealed partial class PlayerActionService
             return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "An invitation is already pending.");
 
         return ActionEvaluation.Allow(
-            durationTicks: invitationLifetime,
+            durationTicks: NoActionLengthTicks,
             targetHint: Hint("genos", NetworkIdOf(target)),
             plan: new InvitePartnerPlan(target, null, OtherPlayer: false));
     }
@@ -515,7 +515,7 @@ public sealed partial class PlayerActionService
             return ActionEvaluation.RefuseRuntime(evaluation.Code, evaluation.Message ?? "Not available.");
 
         return ActionEvaluation.Allow(
-            durationTicks: invitationLifetime,
+            durationTicks: NoActionLengthTicks,
             targetHint: Hint("player", 0),
             plan: new InviteCohabitPlan(targetPlayerId));
     }
@@ -593,7 +593,7 @@ public sealed partial class PlayerActionService
             }
 
             return ActionEvaluation.Allow(
-                durationTicks: Math.Max(0, invitation.ExpiresTick - tick),
+                durationTicks: NoActionLengthTicks,
                 targetHint: Hint("invitation", 0),
                 plan: new RespondToInvitationPlan(entity, null, request.Accept, carrying, other));
         }
@@ -611,7 +611,7 @@ public sealed partial class PlayerActionService
             return ActionEvaluation.Refuse(PlayerRefusal.OfferExpired, "That invitation has expired.");
 
         return ActionEvaluation.Allow(
-            durationTicks: Math.Max(0, playerInvitation.ExpiresTick - tick),
+            durationTicks: NoActionLengthTicks,
             targetHint: Hint("invitation", 0),
             plan: new RespondToInvitationPlan(Entity.Null, playerInvitation, request.Accept, Entity.Null, Entity.Null));
     }
@@ -634,7 +634,7 @@ public sealed partial class PlayerActionService
                 return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "A conception invitation is already pending.");
 
             return ActionEvaluation.Allow(
-                durationTicks: invitationLifetime,
+                durationTicks: NoActionLengthTicks,
                 targetHint: Hint("genos", NetworkIdOf(partner)),
                 plan: new TryForChildPlan(partner, Entity.Null, Entity.Null, OtherPlayer: true));
         }
@@ -1549,6 +1549,20 @@ public sealed partial class PlayerActionService
             && world.Has<Employee>(genos)
             && world.Get<Employee>(genos).Office == building;
     }
+
+    /// <summary>
+    /// The action length of the offer and invitation kinds: none (GLF-27).
+    ///
+    /// <para>
+    /// <c>durationTicks</c> is the action's length, and the dial renders it as "how long this takes". An
+    /// offer's expiry is a different fact — the window in which it stands — and it already travels on the
+    /// surface that carries the offer id (<c>PlayerJobOfferStatus.ExpiresTick</c>,
+    /// <c>PlayerLeaseOfferStatus.ExpiresTick</c>, <c>SocialRelationshipStatus.ExpiresTick</c>), so nothing a
+    /// player can see is lost by saying "no action length" here. <c>0</c> is the catalogue's word for it and
+    /// the ribbon already reads it as "no end declared".
+    /// </para>
+    /// </summary>
+    private const long NoActionLengthTicks = 0;
 
     private static string Hint(string kind, ulong networkId) =>
         networkId == 0
