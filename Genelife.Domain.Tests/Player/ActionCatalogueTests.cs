@@ -239,6 +239,25 @@ public sealed class ActionCatalogueTests
     }
 
     [Fact]
+    public void Walking_to_a_named_building_commits_the_same_walk_GoToWork_does()
+    {
+        // GLF-85: one movement mechanism. The verb resolves a target and the apply half is ApplyWalk —
+        // the same WalkCommand call a MoveIntent makes — so the walk it starts is the walk the movement
+        // system already knows how to run.
+        using var scenario = new Scenario();
+        scenario.MoveFar();
+        var entry = scenario.World.Get<Placement>(scenario.Office).Entry;
+
+        var applied = scenario.Actions.Apply(
+            "p1", scenario.Genos, PlayerActionKind.WalkToBuilding,
+            Payload(new { buildingNetworkId = scenario.Get(scenario.Office) }), Tick);
+
+        Assert.True(applied.Applied, applied.Message);
+        Assert.True(scenario.World.Has<MoveTarget>(scenario.Genos));
+        Assert.Equal(entry, scenario.World.Get<MoveTarget>(scenario.Genos).Tile);
+    }
+
+    [Fact]
     public void Sleep_ends_at_0630_and_a_full_day_is_9600_ticks_not_zero()
     {
         // The day is 9,600 ticks and 06:30 is tick 2,600. At tick 100 there are 2,500 ticks left; standing
@@ -512,6 +531,18 @@ public sealed class ActionCatalogueTests
             F("ConsumeItem/empty-pantry", PlayerActionKind.ConsumeItem,
                 _ => Payload(new { catalogItemId = "food", quantity = 1 }),
                 "pantry_empty"),
+
+            // ---- WalkToBuilding (GLF-85: the dial needs a way to a chosen building)
+            F("WalkToBuilding/valid", PlayerActionKind.WalkToBuilding,
+                s => Payload(new { buildingNetworkId = s.Get(s.Office) }),
+                null,
+                () => { var s = new Scenario(); s.MoveFar(); return s; }),
+            F("WalkToBuilding/already-there", PlayerActionKind.WalkToBuilding,
+                s => Payload(new { buildingNetworkId = s.Get(s.Office) }),
+                "invalid_state"),
+            F("WalkToBuilding/no-such-building", PlayerActionKind.WalkToBuilding,
+                _ => Payload(new { buildingNetworkId = 999_999UL }),
+                "invalid_state"),
 
             // ---- InvitePartner
             F("InvitePartner/valid", PlayerActionKind.InvitePartner,

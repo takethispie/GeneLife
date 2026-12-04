@@ -114,6 +114,7 @@ public static class ActionCataloguePayloads
             PlayerActionKind.GoHome => new PlayerActionPayloads.GoHome(),
             PlayerActionKind.GoToWork => new PlayerActionPayloads.GoToWork(),
             PlayerActionKind.EnterBuilding => new PlayerActionPayloads.EnterBuilding(0),
+            PlayerActionKind.WalkToBuilding => new PlayerActionPayloads.WalkToBuilding(0),
             PlayerActionKind.TalkToGenos => new PlayerActionPayloads.TalkToGenos(0),
             PlayerActionKind.Sleep => new PlayerActionPayloads.Sleep(),
             PlayerActionKind.Shower => new PlayerActionPayloads.Shower(),

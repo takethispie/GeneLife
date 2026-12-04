@@ -68,6 +68,7 @@ public sealed partial class PlayerActionService
             PlayerActionKind.ChooseContinuation => EvaluateChooseContinuation(payload),
             PlayerActionKind.GoHome => EvaluateGoHome(genos),
             PlayerActionKind.GoToWork => EvaluateGoToWork(genos),
+            PlayerActionKind.WalkToBuilding => EvaluateWalkToBuilding(genos, payload),
             PlayerActionKind.EnterBuilding => EvaluateEnterBuilding(genos, payload),
             PlayerActionKind.TalkToGenos => EvaluateTalkToGenos(genos, payload),
             PlayerActionKind.Sleep => EvaluateSleep(genos, payload, tick),
@@ -1366,6 +1367,36 @@ public sealed partial class PlayerActionService
             plan: new WalkPlan(office));
     }
 
+    /// <summary>
+    /// Walk to a building the player names (GLF-85). The same route machinery as <see cref="EvaluateGoToWork"/>
+    /// and the same refusal vocabulary — this is a movement verb, not a second movement mechanism: the apply
+    /// half is the shared <c>ApplyWalk</c> (the walk a <c>MoveIntent</c> would start), which is why
+    /// <see cref="PlayerActionKind.WalkToBuilding"/> is grouped with GoHome/GoToWork in the apply switch.
+    /// </summary>
+    private ActionEvaluation EvaluateWalkToBuilding(Entity genos, JsonElement payload)
+    {
+        if (!world.Has<TilePosition>(genos))
+            return ActionEvaluation.Refuse(PlayerRefusal.WorldNotReady, "Your position is not known yet.");
+        if (!PlayerActionPayloads.TryParse<PlayerActionPayloads.WalkToBuilding>(payload, out var request, out var error))
+            return RefuseMalformed(error);
+        if (request!.BuildingNetworkId == 0)
+            return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "Choose a building to walk to.");
+        // A gone building is invalid_state, not target_not_found: that code means a lapsed offer
+        // (docs/action-catalogue-values.md §4), and reusing it here would make the dial read "expired".
+        if (!TryEntity(request.BuildingNetworkId, out var building) || !world.Has<Placement>(building))
+            return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "That building no longer exists.");
+
+        if (Near(genos, building))
+            return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "You are already there.");
+        if (!CanWalkTo(genos, world.Get<Placement>(building).Entry))
+            return ActionEvaluation.Refuse(PlayerRefusal.OutOfRange, "There is no way to walk there.");
+
+        return ActionEvaluation.Allow(
+            durationTicks: TravelDuration(genos, building),
+            targetHint: Hint("building", NetworkIdOf(building)),
+            plan: new WalkPlan(building));
+    }
+
     private ActionEvaluation EvaluateEnterBuilding(Entity genos, JsonElement payload)
     {
         if (!PlayerActionPayloads.TryParse<PlayerActionPayloads.EnterBuilding>(payload, out var request, out var error))
@@ -1658,6 +1689,12 @@ public sealed partial class PlayerActionService
             var office = NearestOffice(genos);
             if (office != Entity.Null)
                 Add(PlayerActionKind.ApplyForJob, new PlayerActionPayloads.ApplyForJob(0, NetworkIdOf(office)));
+
+            // GLF-85: the dial can walk to the shop it is told about. The nearest office is the same store
+            // BuyItem resolves (any non-closed office can sell), so the walk and the buy name one building.
+            var walkTo = NearestOffice(genos);
+            if (walkTo != Entity.Null && NetworkIdOf(walkTo) != 0)
+                Add(PlayerActionKind.WalkToBuilding, new PlayerActionPayloads.WalkToBuilding(NetworkIdOf(walkTo)));
 
             // GLF-74: a body with store id 0 would read as "any store" — a real argument the dial did not
             // choose. Only an office we can actually name is published; otherwise the row stays unavailable.
