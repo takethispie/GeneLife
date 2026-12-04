@@ -139,7 +139,9 @@ public static class InteriorPlanBuilder
             ComputeSpecHash(source),
             source.Revision,
             rooms,
-            Occupancy(source));
+            Occupancy(source),
+            source.Pantry,
+            source.Shop);
     }
 
     /// <summary>
@@ -255,4 +257,6 @@ public sealed record InteriorPlanSource(
     int? UnitCapacity = null,
     IReadOnlyList<InteriorOccupantDto>? Occupants = null,
     bool IsVenue = false,
-    IReadOnlyList<string>? VenueActivities = null);
+    IReadOnlyList<string>? VenueActivities = null,
+    InteriorPantryDto? Pantry = null,
+    InteriorShopDto? Shop = null);

@@ -5567,6 +5567,7 @@ private readonly NetworkIdRegistry networkIds = new();
 
             var isDwelling = world.Has<Property>(entity);
             var callerRentsThisProperty = false;
+            InteriorPantryDto? pantry = null;
 
             // The venue's own mask, so the plan publishes only tags the server could satisfy (spec §2.1,
             // GLF-36): a shelter with no PlayGame publishes no play-game tag on its bench.
@@ -5598,7 +5599,43 @@ private readonly NetworkIdRegistry networkIds = new();
                     unitCapacity = housingUnit.Capacity;
                     occupants = HouseholdOccupants(householdEntity);
                     callerRentsThisProperty = true;
+
+                    // The larder: facts already persisted on the household, plus the ids ConsumeItem accepts.
+                    // No catalog table is copied to the client — ids only, the client phrases the rest.
+                    if (world.Has<HouseholdPantry>(householdEntity))
+                    {
+                        var persisted = world.Get<HouseholdPantry>(householdEntity);
+                        pantry = new InteriorPantryDto(
+                            persisted.FoodUnits,
+                            persisted.HouseholdGoods,
+                            new[] { PlayerCatalog.FoodId, PlayerCatalog.HouseholdGoodsId });
+                    }
                 }
+            }
+
+            // GLF-19: what is already persisted, published as a read. The dwelling's larder and the store's
+            // shelf are mutable facts that move without changing the plan, so they ride beside the plan and
+            // never inside specHash. A home's pantry is only read after InteriorPlanAccessPolicy allows it.
+            InteriorShopDto? shop = null;
+            if (placement.Kind is BuildingKind.Store)
+            {
+                var shelf = new List<(int ItemIndex, InteriorShopItemDto Row)>();
+                world.Query(in new QueryDescription().WithAll<StoreInventory, StoreStockLink>(),
+                    (ref StoreInventory inventory, ref StoreStockLink link) =>
+                    {
+                        if (link.Store != entity)
+                            return;
+                        if (inventory.ItemIndex < 0 || inventory.ItemIndex >= GroceryCatalog.Items.Count)
+                            return;
+                        shelf.Add((
+                            inventory.ItemIndex,
+                            new InteriorShopItemDto(
+                                GroceryCatalog.Items[inventory.ItemIndex].Id,
+                                inventory.Stock,
+                                (int)inventory.CurrentPrice.Cents)));
+                    });
+                shelf.Sort((a, b) => a.ItemIndex.CompareTo(b.ItemIndex));
+                shop = new InteriorShopDto(buildingNetworkId, shelf.Select(row => row.Row).ToList());
             }
 
             // The decision is InteriorPlanAccessPolicy's, not this method's: a dwelling is served only to
@@ -5625,7 +5662,9 @@ private readonly NetworkIdRegistry networkIds = new();
                 unitCapacity,
                 occupants,
                 isVenue,
-                venueActivities));
+                venueActivities,
+                pantry,
+                shop));
         }
     }
 

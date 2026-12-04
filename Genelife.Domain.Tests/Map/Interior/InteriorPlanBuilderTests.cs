@@ -238,6 +238,83 @@ public class InteriorPlanBuilderTests
     }
 
     [Fact]
+    public void A_dwelling_publishes_the_pantry_that_is_already_persisted()
+    {
+        // GLF-19: HouseholdPantry is persisted but was published nowhere, so a home's larder had no
+        // affordance. The plan now carries the facts, and the item ids ConsumeItem accepts — never a copy
+        // of the catalog's price table.
+        var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
+            100, BuildingKind.Residential, 20, 20, 1,
+            UnitNetworkId: 900, UnitTier: HousingTier.Basic, UnitCapacity: 2,
+            Pantry: new InteriorPantryDto(3, 1, new[] { "food", "household-goods" })));
+
+        Assert.NotNull(plan.Pantry);
+        Assert.Equal(3, plan.Pantry!.FoodUnits);
+        Assert.Equal(1, plan.Pantry.HouseholdGoods);
+        Assert.Equal(new[] { "food", "household-goods" }, plan.Pantry.ItemIds);
+    }
+
+    [Fact]
+    public void A_non_dwelling_publishes_no_pantry()
+    {
+        // A shop has no household and no larder: no field at all, like occupancy.
+        var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(100, BuildingKind.Office, 20, 20, 1));
+
+        Assert.Null(plan.Pantry);
+    }
+
+    [Fact]
+    public void A_store_publishes_its_shelf_in_catalog_order()
+    {
+        // GLF-19 / G-5: store stock was admin-only, so the shopfloor's shelf and counter were inert.
+        // One row per catalog item, catalog order, the persisted stock and price.
+        var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
+            100, BuildingKind.Store, 40, 20, 1, IsVenue: true,
+            VenueActivities: new[] { "ShareMeal", "Talk" },
+            Shop: new InteriorShopDto(100, new[]
+            {
+                new InteriorShopItemDto("bread", 6, 6),
+                new InteriorShopItemDto("rice", 4, 4)
+            })));
+
+        Assert.NotNull(plan.Shop);
+        Assert.Equal(100UL, plan.Shop!.StoreNetworkId);
+        Assert.Equal(new[] { "bread", "rice" }, plan.Shop.Items.Select(item => item.CatalogItemId));
+        Assert.Equal(6, plan.Shop.Items[0].Stock);
+        Assert.Equal(6, plan.Shop.Items[0].PriceCents);
+    }
+
+    [Fact]
+    public void A_building_that_is_not_a_store_publishes_no_shelf()
+    {
+        var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(100, BuildingKind.Civic, 20, 20, 1));
+
+        Assert.Null(plan.Shop);
+    }
+
+    [Fact]
+    public void Pantry_and_stock_never_move_the_spec_hash()
+    {
+        // The read rides beside the plan: a shop sale or a meal must not look like a new world, or every
+        // save after a purchase would thrash the cache (§6).
+        var shop = new InteriorShopDto(100, new[] { new InteriorShopItemDto("bread", 6, 6) });
+        var pantry = new InteriorPantryDto(3, 1, new[] { "food", "household-goods" });
+
+        var bare = InteriorPlanBuilder.Build(Residential(20, 20, capacity: 2, revision: 7));
+        var stocked = InteriorPlanBuilder.Build(new InteriorPlanSource(
+            100, BuildingKind.Residential, 20, 20, 7,
+            UnitNetworkId: 900, UnitTier: HousingTier.Basic, UnitCapacity: 2,
+            Pantry: pantry));
+        var store = InteriorPlanBuilder.Build(new InteriorPlanSource(
+            100, BuildingKind.Store, 40, 20, 7, Shop: shop));
+        var emptyStore = InteriorPlanBuilder.Build(new InteriorPlanSource(
+            100, BuildingKind.Store, 40, 20, 7));
+
+        Assert.Equal(bare.SpecHash, stocked.SpecHash);
+        Assert.Equal(emptyStore.SpecHash, store.SpecHash);
+    }
+
+    [Fact]
     public void SpecHash_covers_structure_and_never_household_state()
     {
         var a = InteriorPlanBuilder.Build(Residential(20, 20, capacity: 2, revision: 7));
