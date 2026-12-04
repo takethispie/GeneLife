@@ -80,6 +80,16 @@ public sealed partial class PlayerActionService
     private readonly VenueActivityService venueActivities;
     private readonly WorldMap? map;
 
+    /// <summary>
+    /// The tile game's route table, when this service runs inside a live world. The movement verbs commit
+    /// through <see cref="WalkCommand"/> — the same call <c>MoveIntent</c> makes — so the dial has one
+    /// commit path for a walk (GLF-26). Null in fixtures that have no map.
+    /// </summary>
+    private readonly MovementIndex? movementIndex;
+
+    /// <summary>The map version the pathfinder stamps a request with; null when there is no live map.</summary>
+    private readonly Func<int>? mapVersion;
+
     public PlayerActionService(
         World world,
         EconomyContext economy,
@@ -94,7 +104,9 @@ public sealed partial class PlayerActionService
         PlayerRelationshipService? playerRelationships = null,
         VenueService? venues = null,
         VenueActivityService? venueActivities = null,
-        WorldMap? map = null)
+        WorldMap? map = null,
+        MovementIndex? movementIndex = null,
+        Func<int>? mapVersion = null)
     {
         this.world = world;
         this.economy = economy;
@@ -131,6 +143,8 @@ public sealed partial class PlayerActionService
             this.venues,
             fallbackGraph);
         this.map = map;
+        this.movementIndex = movementIndex;
+        this.mapVersion = mapVersion;
     }
 
     public PlayerActionResult Apply(
@@ -185,21 +199,43 @@ public sealed partial class PlayerActionService
             PlayerActionKind.TryForChild => ApplyTryForChild(genos, evaluation, tick),
             PlayerActionKind.NameChild => ApplyNameChild(genos, evaluation, tick),
             PlayerActionKind.ChooseContinuation => ApplyChooseContinuation(playerId, genos, evaluation, tick),
-            PlayerActionKind.GoHome or PlayerActionKind.GoToWork or PlayerActionKind.EnterBuilding =>
-                RejectMovementAsAction(kind),
+            PlayerActionKind.GoHome or PlayerActionKind.GoToWork => ApplyWalk(genos, evaluation, tick),
+            PlayerActionKind.EnterBuilding => RejectMovementAsAction(kind),
             _ => evaluation.ToActionResult()
         };
 
     /// <summary>
-    /// The three movement/entry verbs are catalogued for the dial, but they are executed by the movement
-    /// and use-building intents (the pathfinder and the venue rule live on the tick's side of the fence).
-    /// Saying so is the honest answer: silently reporting success for a walk that was never requested
-    /// would make the dial and the world disagree — the exact failure AC-4a exists to prevent.
+    /// Starts the walk a movement verb resolved to, through the SAME <see cref="WalkCommand"/> call the hub's
+    /// <c>MoveIntent</c> uses. Nothing here invents a movement mechanism: the pathfinder fills the route and
+    /// the movement system walks it. A service without a live map refuses rather than reporting a walk that
+    /// was never requested — the failure AC-4a exists to prevent.
+    /// </summary>
+    private PlayerActionResult ApplyWalk(Entity genos, ActionEvaluation evaluation, long tick)
+    {
+        if (movementIndex is null || mapVersion is null)
+            return PlayerActionResult.Reject(PlayerRefusal.WorldNotReady, "The world is not ready yet.");
+
+        var plan = (WalkPlan)evaluation.Plan!;
+        if (!world.Has<Placement>(plan.Building))
+            return PlayerActionResult.Reject(PlayerRefusal.NotAvailable, "That building has no entrance to walk to.");
+
+        var entry = world.Get<Placement>(plan.Building).Entry;
+        if (!WalkCommand.TryStart(world, movementIndex, genos, entry, mapVersion(), tick))
+            return PlayerActionResult.Reject(PlayerRefusal.WorldNotReady, "Your genos is not available.");
+
+        return PlayerActionResult.Success("Walking.", new { targetTileX = entry.X, targetTileY = entry.Y });
+    }
+
+    /// <summary>
+    /// Entering is a use-building verb, not a movement verb: its commit path is the use-building intent (the
+    /// venue rule and the sleeping/working/studying outcome live on the tick's side). Catalogued so the dial
+    /// can explain it; committed through that intent, and saying so beats a success for an entry that never
+    /// happened.
     /// </summary>
     private static PlayerActionResult RejectMovementAsAction(PlayerActionKind kind) =>
         PlayerActionResult.Reject(
             PlayerRefusal.InvalidState,
-            $"{kind} is a movement verb; submit a move or use-building intent instead.");
+            $"{kind} is a use-building verb; submit a use-building intent instead.");
 
     /// <summary>
     /// Marks monthly attendance when a player works at their own office. The

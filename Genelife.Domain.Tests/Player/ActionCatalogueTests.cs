@@ -150,11 +150,11 @@ public sealed class ActionCatalogueTests
     }
 
     [Fact]
-    public void A_movement_verb_is_catalogued_but_not_executed_through_the_action_path()
+    public void A_movement_verb_starts_the_walk_through_the_action_path()
     {
-        // The dial renders GoHome with its travel duration, but the walk itself belongs to the move
-        // intent (the pathfinder runs on the tick's side). The action path says so instead of reporting
-        // a success for a walk nobody requested.
+        // GLF-26: the dial has ONE commit path. The action path starts the walk through the same
+        // WalkCommand the hub's move intent uses, so MoveTarget and the path request are exactly what
+        // MoveIntent would have produced.
         using var scenario = new Scenario();
         scenario.HouseGenosIn(scenario.Unit);
 
@@ -164,9 +164,28 @@ public sealed class ActionCatalogueTests
 
         var applied = scenario.Actions.Apply("p1", scenario.Genos, PlayerActionKind.GoHome, payload, Tick);
 
+        Assert.True(applied.Applied, applied.Message);
+        var target = scenario.World.Get<MoveTarget>(scenario.Genos);
+        var entry = scenario.World.Get<Placement>(scenario.Property).Entry;
+        Assert.True(target.HasTarget);
+        Assert.Equal(entry, target.Tile);
+        Assert.True(scenario.MovementIndex.HasPending(scenario.Genos),
+            "the action path set a move target but never asked the pathfinder for a route");
+    }
+
+    [Fact]
+    public void A_movement_verb_without_a_live_map_never_reports_success()
+    {
+        // No pathfinder, no walk. Saying "world not ready" is the honest answer; reporting success for a
+        // walk nobody requested is the failure AC-4a exists to prevent.
+        using var scenario = new Scenario();
+        scenario.HouseGenosIn(scenario.Unit);
+
+        var payload = Payload(new { });
+        var applied = scenario.ActionsWithoutMovement.Apply("p1", scenario.Genos, PlayerActionKind.GoHome, payload, Tick);
+
         Assert.False(applied.Applied);
-        Assert.Equal(PlayerRefusal.InvalidState.WireCode(), applied.Code);
-        Assert.Contains("intent", applied.Message);
+        Assert.Equal(PlayerRefusal.WorldNotReady.WireCode(), applied.Code);
     }
 
     private static IReadOnlyList<Fixture> BuildMatrix()
@@ -457,6 +476,7 @@ public sealed class ActionCatalogueTests
         public readonly World World = Arch.Core.World.Create();
         public readonly EconomyContext Economy;
         public readonly NetworkIdRegistry NetworkIds = new();
+        public readonly MovementIndex MovementIndex = new();
         public readonly PlayerRegistry Players = new();
         public readonly RelationshipIndex Relationships = new();
         public readonly SocialGraphService SocialGraph = new();
@@ -597,8 +617,29 @@ public sealed class ActionCatalogueTests
                 ReproductionOptions.Default,
                 PlayerRelationships,
                 Venues,
+                VenueActivities,
+                map: null,
+                MovementIndex,
+                () => 1);
+
+            ActionsWithoutMovement = new PlayerActionService(
+                World,
+                Economy,
+                NetworkIds,
+                Players,
+                Relationships,
+                RelationshipService,
+                Pregnancies,
+                PregnancyService,
+                RelationshipOptions.Default,
+                ReproductionOptions.Default,
+                PlayerRelationships,
+                Venues,
                 VenueActivities);
         }
+
+        /// <summary>The same service without a live map: no pathfinder, so no walk can start.</summary>
+        public PlayerActionService ActionsWithoutMovement { get; }
 
         public void Dispose() => World.Dispose();
 
