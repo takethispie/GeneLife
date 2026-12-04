@@ -52,9 +52,6 @@ export default class AdminSummaryReporter implements Reporter {
         this.passed += 1;
         return;
       case "skipped": {
-        const annotations = test.annotations.filter((annotation) => annotation.type === "skip");
-        const reason =
-          annotations.map((annotation) => annotation.description ?? "").find(Boolean) ?? "";
         const parts = test.titlePath();
         this.skipped.push({
           // [project, file, describe…, title]; the file is printed separately.
