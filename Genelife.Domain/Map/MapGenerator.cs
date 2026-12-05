@@ -17,14 +17,17 @@ namespace Genelife.Map;
 /// Deterministic map structure generator. Produces terrain, roads, lots and
 /// spawn points; never creates buildings.
 ///
-/// Generation is a pure function of the coordinate (Rule 1 of
-/// <c>docs/archive/world-scale-migration-32000.md</c> §4.1): the generator no
-/// longer materialises a dense <c>TileFlags[width * height]</c> grid, so a world
-/// can be classified for a coordinate without the world existing as an array.
-/// Water is no longer the exception that rule left behind — it is a per-coordinate
-/// predicate (<see cref="WaterField"/>), not a sequential rejection sample, so
-/// there is now <b>no</b> per-world structure in the generator at all and a chunk
-/// costs <c>O(chunkSize^2)</c> at any coordinate.
+/// <para>
+/// <b>One generation run per world.</b> The five-pass pipeline
+/// (<see cref="TerrainSamplePass"/> → <see cref="SettlementSitingPass"/> →
+/// <see cref="LandUsePass"/> → <see cref="RoadPass"/> → <see cref="RasteriserPass"/>) executes
+/// <b>once at creation</b>, in row bands, and its result is materialised into one dense
+/// <c>TileFlags[width * height]</c> plane (<see cref="BulkTileGenerator"/>) that the world
+/// keeps and every reader indexes. This is the deliberate reversal of Rule 1 of
+/// <c>docs/archive/world-scale-migration-32000.md</c> §4.1 ("the world is never held as a
+/// dense array"): the per-chunk render on read is gone, the plane is the read path, and the
+/// decision is recorded in <c>docs/decisions/2026-12-05-dense-tile-plane.md</c>.
+/// </para>
 /// </summary>
 public sealed class MapGenerator
 {
@@ -138,19 +141,23 @@ public sealed class MapGenerator
 
         // The production cut-over: the world's immutable inputs are built once
         // (terrain, settlements, argmax land use, roads, raster plan) and the five
-        // world-generation passes run over them. Tiles are rendered a chunk at a
-        // time, so a chunk-on-demand read executes the pipeline once per chunk.
+        // world-generation passes run ONCE over them, in bands, into the world's dense tile
+        // plane. Nothing is re-executed per chunk on read any more: the plane is the read path
+        // (see the class summary and docs/tickets/0006-bulk-map-generation-at-creation.md).
         var terrainOptions = ResolveTerrainOptions(options);
         var context = PassContext.ForProductWorld(options, generationOptions, terrainOptions);
         var pipeline = CreatePipeline();
 
-        // P1 (docs/plans/worldgen-rewrite/README.md §4): the chunk store sits between the pass pipeline
-        // and every reader, so the world's tiles have exactly ONE read path — base ⊕ journal deltas, or a
-        // baked record. The base is RenderChunk, unchanged; with an empty journal and no baked record the
-        // store hands back precisely what the pipeline produced, which is why this rewrite ships without
-        // moving a single served byte.
-        var store = new ChunkStore(bounds, chunk => RenderChunk(pipeline, context, chunk));
-        var tiles = TileGrid.FromChunkRenderer(bounds, ChunkStore.ChunkSize, chunk => store.Materialise(chunk));
+        var plane = BulkTileGenerator.Generate(pipeline, context);
+
+        // P1 (docs/plans/worldgen-rewrite/README.md §4): the chunk store sits between the pass
+        // pipeline and every reader, so the world's tiles have exactly ONE read path. It is now an
+        // edit overlay over the plane the bulk run produced — a write patches that array in place,
+        // and the journal/baked records stay the record of what changed (compaction, the save, the
+        // per-chunk revisions). `tiles` wraps the SAME instance, so an edit is visible to every
+        // reader without an invalidation step.
+        var store = new ChunkStore(bounds, plane);
+        var tiles = TileGrid.FromArray(plane, bounds);
 
         // P6 (lots and zoning): the lot lattice is still the historical BuildLots, but a lot's
         // zone is now the projection of the pipeline's argmax land use (LotZoningPass) rather
@@ -178,7 +185,10 @@ public sealed class MapGenerator
             // combined through the generator's own palette. Published per coarse cell by
             // GET /api/map/landuse so the whole-world look is the generator's ~50-fill ground.
             LandUse = new LandUseField(context.LandUse!, context.Terrain!, context.Seed),
-            ChunkStore = store
+            ChunkStore = store,
+            // How many pipeline executions this world cost: the band count of the ONE creation run.
+            // A reader must never add to it — that is the regression guard (ticket 0006).
+            PipelineExecutions = pipeline.Executions
         };
     }
 
@@ -200,12 +210,14 @@ public sealed class MapGenerator
         var context = PassContext.ForMap(options, generationOptions);
         var classifier = new TerrainClassifyPass();
 
-        // The same store seam as the product world: the legacy classifier becomes a per-chunk base
-        // render, and readers keep one read path. Values are identical to the per-tile lazy grid this
-        // replaced (the classifier is a pure function of the coordinate) — only the caching granularity
-        // changed, from one tile at a time to one chunk at a time.
-        var store = new ChunkStore(bounds, chunk => RenderLegacyChunk(classifier, context, chunk));
-        var tiles = TileGrid.FromChunkRenderer(bounds, ChunkStore.ChunkSize, chunk => store.Materialise(chunk));
+        // The legacy world gets the SAME dense treatment as the product world, so the two paths cannot
+        // diverge in their read shape: one bulk pass over the canvas writes the plane, then the store is
+        // the edit overlay over it. The classifier is a per-tile pure function, so this is a single
+        // O(area) loop with no pipeline and no halo — and a legacy canvas is below the product extent by
+        // definition (<see cref="UsesLotContract"/>), so the plane is at most a few hundred MB.
+        var plane = RenderLegacyPlane(classifier, context);
+        var store = new ChunkStore(bounds, plane);
+        var tiles = TileGrid.FromArray(plane, bounds);
 
         // P6 (lots and zoning) is the same rule at every extent: a lot's zone is the projection of
         // the world-generation pipeline's argmax land use plus a class floor (LotZoningPass). The
@@ -230,7 +242,9 @@ public sealed class MapGenerator
             // Same land-use rule at every extent: the tiles are the legacy classifier's but the
             // ground colouring is the pipeline's zoning model for this canvas (see GenerateLegacy).
             LandUse = new LandUseField(zoning.LandUse!, zoning.Terrain!, zoning.Seed),
-            ChunkStore = store
+            ChunkStore = store,
+            // The legacy tier runs no pass pipeline: its plane is one classifier sweep.
+            PipelineExecutions = 0
         };
     }
 
@@ -290,61 +304,21 @@ public sealed class MapGenerator
     }
 
     /// <summary>
-    /// Renders one chunk's tiles: the rasteriser's ground with the pass-8 road layer ORed in.
-    ///
-    /// <para>
-    /// <b>This is the ONE place the pipeline's roads enter the tile contract.</b> The rasteriser
-    /// pass deliberately stamps no roads (it writes ground only), so without this composition
-    /// <see cref="GeneratedMap.FlagsAt"/> — and therefore <c>GET /api/map/chunks</c>, the whole-map
-    /// snapshot and the golden digests — would report open country everywhere while
-    /// <see cref="GeneratedMap.PipelineRoads"/> still holds the network. Nothing throws: the
-    /// overview keeps showing a town and the chunk API answers <c>Road 0</c>. Measured on world
-    /// <c>4F7ED00A…</c> (8x8-chunk town window, 262,144 tiles): 23,693 road tiles = 9.04%, exactly
-    /// the generator's road count; break this line and both numbers become 0.
-    /// <c>MapChunkTileContractTests</c> fails if it is ever removed.
-    /// </para>
+    /// Renders a LEGACY world's dense tile plane: the pinned <see cref="TerrainClassifyPass"/> applied to
+    /// every tile of the canvas, in world row-major order. The values are identical to the per-tile lazy
+    /// grid and the per-chunk render it replaces (the classifier is a pure function of the coordinate);
+    /// only the storage changed, so a legacy world has the same dense read path a product world has.
     /// </summary>
-    private static TileFlags[] RenderChunk(PassPipeline pipeline, PassContext context, MapBounds chunk)
+    private static TileFlags[] RenderLegacyPlane(TerrainClassifyPass classifier, PassContext context)
     {
-        var layers = pipeline.Execute(context, chunk);
-        var raster = layers.Read(LayerIds.RasterTiles);
-        var roads = layers.Read(LayerIds.Road);
-        var flags = new TileFlags[chunk.Area];
-
+        var bounds = context.Bounds;
+        var plane = new TileFlags[bounds.Area];
         var index = 0;
-        for (var y = chunk.MinY; y <= chunk.MaxY; y++)
-        {
-            for (var x = chunk.MinX; x <= chunk.MaxX; x++)
-            {
-                var value = (TileFlags)raster[x, y];
-                // The tile contract's roads (see this method's summary): a road tile must stay a
-                // road ON its ground — Land|Road, or Water|Road on a bridge.
-                if (roads[x, y] != 0)
-                    value |= TileFlags.Road;
-                flags[index++] = value;
-            }
-        }
+        for (var y = bounds.MinY; y <= bounds.MaxY; y++)
+        for (var x = bounds.MinX; x <= bounds.MaxX; x++)
+            plane[index++] = classifier.Classify(context, new TileCoord(x, y));
 
-        return flags;
-    }
-
-    /// <summary>
-    /// Renders one chunk of a LEGACY world: the pinned <see cref="TerrainClassifyPass"/> applied to each
-    /// tile of the chunk, in chunk-local row-major order. This is the per-chunk form of the per-tile lazy
-    /// classifier it replaces, so the tile values are identical; it exists so a legacy world has the same
-    /// <c>ChunkStore</c> read path a product world has (P1 of the world-gen rewrite), not a second one.
-    /// </summary>
-    private static TileFlags[] RenderLegacyChunk(TerrainClassifyPass classifier, PassContext context, MapBounds chunk)
-    {
-        var tiles = new TileFlags[chunk.Area];
-        var index = 0;
-        for (var y = chunk.MinY; y <= chunk.MaxY; y++)
-        {
-            for (var x = chunk.MinX; x <= chunk.MaxX; x++)
-                tiles[index++] = classifier.Classify(context, new TileCoord(x, y));
-        }
-
-        return tiles;
+        return plane;
     }
 
     private static List<MapLot> BuildLots(MapBounds bounds, MapGenerationOptions options)

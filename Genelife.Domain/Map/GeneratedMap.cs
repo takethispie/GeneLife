@@ -9,12 +9,16 @@ public sealed class GeneratedMap
     public required MapOptions Options { get; init; }
     /// <summary>
     /// The world's per-tile <b>surface</b>: the rasterised terrain with the road model composed in.
-    /// On a pipeline world <see cref="MapGenerator.RenderChunk"/> ORs <see cref="TileFlags.Road"/>
-    /// into the raster flags from the pass-8 road layer, so a road tile reads <c>Land|Road</c> (or
-    /// <c>Water|Road</c> on a bridge) — the network IS in this grid, not only in
-    /// <see cref="PipelineRoads"/>. Every tile-serialising read (<c>GET /api/map/chunks</c>, the
-    /// whole-map snapshot, the golden digests) therefore ships the roads, and
-    /// <see cref="ChunkTerrain"/>'s rectangle overview agrees with it.
+    /// <see cref="Generation.BulkTileGenerator"/> composes the pass-8 road layer into the raster flags
+    /// once, at creation, so a road tile reads <c>Land|Road</c> (or <c>Water|Road</c> on a bridge) — the
+    /// network IS in this grid, not only in <see cref="PipelineRoads"/>. Every tile-serialising read
+    /// (<c>GET /api/map/chunks</c>, the whole-map snapshot, the golden digests) therefore ships the roads,
+    /// and <see cref="ChunkTerrain"/>'s rectangle overview agrees with it.
+    ///
+    /// <para>
+    /// The grid wraps the world's dense plane (ticket 0006): generation ran once at creation and a read is
+    /// an array index. The plane is live — the world's <see cref="Store.ChunkStore"/> patches it on an edit.
+    /// </para>
     /// </summary>
     public required TileGrid Tiles { get; init; }
     public required List<MapLot> Lots { get; init; }
@@ -33,12 +37,21 @@ public sealed class GeneratedMap
     /// <summary>
     /// The pipeline's road network (world-generation pass 8): the graph and its band projection.
     /// This is the production road output; <see cref="RoadNetwork"/> is the legacy lattice and is
-    /// null for a pipeline-generated world. <see cref="MapGenerator.RenderChunk"/> projects it into
-    /// <see cref="Tiles"/> (so <see cref="FlagsAt"/> already carries the roads), and
+    /// null for a pipeline-generated world. <see cref="Generation.BulkTileGenerator"/> projects it into
+    /// <see cref="Tiles"/> once at creation (so <see cref="FlagsAt"/> already carries the roads), and
     /// <see cref="ChunkTerrain"/> reads it to keep the first overview O(chunks) instead of scanning
     /// every tile.
     /// </summary>
     public RoadNetworkModel? PipelineRoads { get; init; }
+
+    /// <summary>
+    /// How many pass-pipeline executions this world cost — the number of row bands of the ONE creation run
+    /// (<see cref="Generation.BulkTileGenerator"/>), or 0 for a legacy canvas, which runs the classifier
+    /// rather than the pipeline. It is <b>not</b> a live counter: a reader must never add to it, which is
+    /// what makes it the regression guard against the pipeline being re-invoked per chunk on read
+    /// (<see cref="Generation.PassPipeline.Executions"/>).
+    /// </summary>
+    public int PipelineExecutions { get; init; }
 
     /// <summary>
     /// The road pitch the classifier used: a tile on a road line is one where
@@ -51,8 +64,9 @@ public sealed class GeneratedMap
 
     /// <summary>
     /// The tile at a coordinate, WITH every flag the surface carries — including
-    /// <see cref="TileFlags.Road"/> on a pipeline world, because <see cref="MapGenerator.RenderChunk"/>
-    /// composes the pass-8 road layer into <see cref="Tiles"/>.
+    /// <see cref="TileFlags.Road"/> on a pipeline world, because
+    /// <see cref="Generation.BulkTileGenerator"/> composes the pass-8 road layer into <see cref="Tiles"/>
+    /// at creation.
     ///
     /// <para>
     /// A reader that needs "terrain but not roads" has to mask the bit off explicitly. A reader
@@ -73,25 +87,22 @@ public sealed class GeneratedMap
     /// (<c>GET /api/map/landuse</c>) so the server never re-derives the palette on the wire.
     ///
     /// <para>
-    /// It is a view over models the world already owns — for a product world those are
-    /// retained by the chunk renderer anyway — so it holds no per-tile array and adds no
-    /// generation cost. <c>null</c> only for a world built without a land-use model, which the
-    /// current generator never produces.
+    /// It is a view over models the world already owns — the terrain and land-use models the bulk
+    /// creation run built — so it holds no per-tile array and adds no generation cost. <c>null</c> only for
+    /// a world built without a land-use model, which the current generator never produces.
     /// </para>
     /// </summary>
     public LandUseField? LandUse { get; init; }
 
     /// <summary>
-    /// The world's <b>chunk store</b> (P1 of <c>docs/plans/worldgen-rewrite/README.md</c> §4): the base
-    /// chunk render ⨁ the append-only journal of tile deltas, with baked records once a chunk is
-    /// compacted. <see cref="Tiles"/> is a view over it, so this is the same tiles — and the one place a
-    /// future mutation command, the per-chunk revisions (<see cref="Store.ChunkStore.RevisionOf"/>) and
-    /// the save format reach.
+    /// The world's <b>chunk store</b>: the edit overlay over the dense tile plane (ticket 0006) — a write
+    /// patches the plane in place, and the append-only journal plus the baked records are the record of what
+    /// changed (compaction, the save, the per-chunk revisions). <see cref="Tiles"/> wraps the same array, so
+    /// this is the same tiles — and the one place a mutation command, the per-chunk revisions
+    /// (<see cref="Store.ChunkStore.RevisionOf"/>) and the save format reach.
     ///
     /// <para>
-    /// Non-null for every world this generator produces (both the legacy classifier and the pipeline run
-    /// through it). It is <c>null</c> only for a world restored from bytes, whose terrain arrives as an
-    /// already-materialised array and whose persistence policy is P4's business, not P1's.
+    /// Non-null for every world this generator produces (both the legacy classifier and the pipeline).
     /// </para>
     /// </summary>
     public ChunkStore? ChunkStore { get; init; }

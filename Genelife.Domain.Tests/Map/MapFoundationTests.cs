@@ -167,6 +167,7 @@ public class MapFoundationTests
     }
 
     [Fact]
+    [Trait("Category", "Scenario")]
     public void A_persisted_world_keeps_its_own_extent_not_the_config_default()
     {
         // Save-compat (the behaviour the 16000 flip depends on): a world that
@@ -174,6 +175,10 @@ public class MapFoundationTests
         // MapOptions.Default is now 16000. Restore rebuilds the map from the
         // persisted SPEC (state.Map.Width/Height), never from the config default,
         // so an old save is never silently reinterpreted at the new size.
+        //
+        // Scenario-tagged since ticket 0006: the world's tiles are now one dense plane generated at
+        // creation, so this test allocates ~1 GB of plane and runs the pipeline over 32000² twice
+        // (create + restore). The behaviour under test did not change; its cost did.
         var legacyExtent = MapOptions.Default.Width * 2; // 32000 — the pre-flip extent
 
         using var engine = new SimulationEngine

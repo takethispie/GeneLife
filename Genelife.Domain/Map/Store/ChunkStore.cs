@@ -3,16 +3,18 @@ using System.Text;
 namespace Genelife.Map.Store;
 
 /// <summary>
-/// The chunk store: the single read and write path for a world's tiles, sitting <b>behind the generator
-/// that exists today</b> (<c>docs/plans/worldgen-rewrite/README.md</c> §4 P1).
+/// The chunk store: what it should have been from the start — an <b>edit overlay over the world's dense
+/// tile plane</b>, not a renderer. The world is generated once at creation
+/// (<see cref="Generation.BulkTileGenerator"/>), the plane it produces is the world's tiles, and this store
+/// owns the mutations on top of it (ticket <c>docs/tickets/0006-bulk-map-generation-at-creation.md</c>).
 ///
 /// <para>
 /// <b>Three layers, one of them disposable</b> (<c>docs/research/grid-map-mutation.md</c> §2):
 /// </para>
 /// <list type="number">
-/// <item><description><b>Base</b> — the existing per-chunk pass render, supplied as
-/// <c>baseRenderer</c> and never stored or rewritten. With an empty journal and no baked record it is the
-/// world, so a store that has never been written to reproduces today's chunk byte for byte.</description></item>
+/// <item><description><b>Base</b> — the dense <c>TileFlags[width * height]</c> plane from creation, supplied
+/// as <c>baseTiles</c>. It is the read path: <c>TileGrid</c> wraps the same instance, so a read is an
+/// array index.</description></item>
 /// <item><description><b>Journal</b> — <see cref="TileJournal"/>: append-only deltas for the chunks that
 /// changed. Memory is proportional to what changed.</description></item>
 /// <item><description><b>Baked records</b> — <see cref="ChunkRecord"/>: a palette + bit-packed chunk,
@@ -21,10 +23,19 @@ namespace Genelife.Map.Store;
 /// </list>
 ///
 /// <para>
-/// <b>Two operations and only two</b> reads/writes the ground: <see cref="Materialise(ChunkKey)"/>
-/// (base ⊕ deltas, or the baked record if one exists) and <see cref="Compact"/>. There is deliberately no
-/// second way to obtain tiles — a caller that bypassed the journal would be a correctness bug the fuzz
-/// test could not see.
+/// <b>Dense mode — a product world.</b> The base plane is a mutable array and a write
+/// <b>patches it in place</b>, so the edit is visible to every reader the moment
+/// <see cref="Write"/>
+/// returns and no cache has to be invalidated. The journal is kept as the <i>record</i> of what changed
+/// since the base: it is what <see cref="Compact"/> bakes, what <see cref="Capture"/> persists and what
+/// <see cref="Rehydrate"/> replays. Deltas are therefore never applied twice on a read — the plane already
+/// holds them — and <see cref="Materialise(ChunkKey)"/> is a copy of the chunk's slice of the plane.
+/// </para>
+///
+/// <para>
+/// <b>Renderer mode — synthetic bases only (tests, fixtures).</b> A store created from a
+/// <c>baseRenderer</c> has no plane to patch, so a write is journal-only and a read is
+/// <c>base ⊕ deltas</c>, exactly as P1 shipped it. No generated world uses this mode.
 /// </para>
 ///
 /// <para>
@@ -56,24 +67,46 @@ public sealed class ChunkStore
     public const int CompactionThreshold = 512;
 
     private readonly MapBounds worldBounds;
-    private readonly Func<MapBounds, TileFlags[]> baseRenderer;
+    private readonly Func<MapBounds, TileFlags[]>? baseRenderer;
+    private readonly TileFlags[]? baseTiles;
     private readonly Dictionary<ChunkKey, ChunkRecord> baked = new();
     private readonly TileJournal journal = new();
     private readonly int[] chunkRevision;
     private int globalRevision;
 
     /// <summary>
-    /// Creates a store over one world. <paramref name="baseRenderer"/> is the <b>existing</b> generation
-    /// path — for a pipeline world that is <c>MapGenerator.RenderChunk</c>, for a legacy world a render
-    /// over its classifier — and is expected to return exactly <c>chunk.Area</c> flags in chunk-local
-    /// row-major order, which is the shape <c>TileGrid.FromChunkRenderer</c> already requires.
+    /// Creates the store over a world's <b>dense tile plane</b> — the array
+    /// <see cref="Generation.BulkTileGenerator"/> produced at creation, which
+    /// <c>TileGrid.FromArray</c> wraps as the read path. The array is not copied: a write patches it in
+    /// place (see the class summary), so this must be the very instance the grid reads.
+    /// </summary>
+    public ChunkStore(MapBounds worldBounds, TileFlags[] baseTiles, int chunkSize = ChunkSize)
+    {
+        ArgumentNullException.ThrowIfNull(baseTiles);
+        ArgumentOutOfRangeIfNotFixed(chunkSize);
+        if (baseTiles.Length != worldBounds.Area)
+            throw new ArgumentException(
+                $"the base plane holds {baseTiles.Length} tiles, but the world is {worldBounds.Width}x{worldBounds.Height} " +
+                $"({worldBounds.Area} tiles).",
+                nameof(baseTiles));
+
+        this.worldBounds = worldBounds;
+        this.baseTiles = baseTiles;
+        ChunksPerSideX = ChunksPerSide(worldBounds.Width);
+        ChunksPerSideY = ChunksPerSide(worldBounds.Height);
+        chunkRevision = new int[ChunksPerSideX * ChunksPerSideY];
+    }
+
+    /// <summary>
+    /// Creates a store over a <b>synthetic</b> base: <paramref name="baseRenderer"/> renders a chunk on
+    /// demand and returns exactly <c>chunk.Area</c> flags in chunk-local row-major order. This is the
+    /// renderer mode the tests and fixtures use (a store with no plane cannot patch one); no generated
+    /// world goes through it — <c>MapGenerator</c> hands the dense constructor the world's plane.
     /// </summary>
     public ChunkStore(MapBounds worldBounds, Func<MapBounds, TileFlags[]> baseRenderer, int chunkSize = ChunkSize)
     {
         ArgumentNullException.ThrowIfNull(baseRenderer);
-        if (chunkSize != ChunkSize)
-            throw new ArgumentOutOfRangeException(nameof(chunkSize), chunkSize,
-                $"the store's addressing is fixed at {ChunkSize}-tile chunks (chunk-local (& {ChunkSize - 1}) indexing).");
+        ArgumentOutOfRangeIfNotFixed(chunkSize);
 
         this.worldBounds = worldBounds;
         this.baseRenderer = baseRenderer;
@@ -81,6 +114,12 @@ public sealed class ChunkStore
         ChunksPerSideY = ChunksPerSide(worldBounds.Height);
         chunkRevision = new int[ChunksPerSideX * ChunksPerSideY];
     }
+
+    /// <summary>
+    /// True when this store owns a dense base plane (a generated world) rather than a synthetic
+    /// renderer; only then is a write patched into the plane readers index.
+    /// </summary>
+    public bool IsDense => baseTiles is not null;
 
     /// <summary>The world this store addresses.</summary>
     public MapBounds Bounds => worldBounds;
@@ -220,10 +259,21 @@ public sealed class ChunkStore
     }
 
     /// <summary>
-    /// Rehydrates a store from a save: baked records as-is, journal deltas re-appended in their captured
-    /// order with their original revisions, the global counter and every per-chunk revision restored.
-    /// Nothing is materialised and the base renderer is <b>not called</b> — a restore is O(what changed),
-    /// not O(world area).
+    /// Rehydrates a store from a save: baked records, journal deltas re-appended in their captured order
+    /// with their original revisions, the global counter and every per-chunk revision restored.
+    ///
+    /// <para>
+    /// <b>Dense mode</b> also replays the edit into the base plane — baked chunks first, then the journal
+    /// deltas since, which is exactly the order the save captured them in — because the plane is what
+    /// readers index. Restore regenerates the world from its spec through the same bulk path (the cost
+    /// moves to boot, which is ticket 0006's accepted trade), so this is O(what changed) on top of a
+    /// regeneration, never a second render.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Renderer mode</b> applies nothing to a base: the baked record and the delta journal are the
+    /// overlay a read assembles.
+    /// </para>
     ///
     /// <para>
     /// Only an empty store may be rehydrated into; the caller builds the world from the persisted spec
@@ -313,6 +363,9 @@ public sealed class ChunkStore
                 throw new InvalidDataException($"saved baked chunk {chunk} has no revision.");
         }
 
+        if (baseTiles is not null)
+            ReplayIntoBase(snapshot);
+
         globalRevision = snapshot.EditRevision;
         journal.Restore(deltas, snapshot.EditRevision);
 
@@ -329,13 +382,35 @@ public sealed class ChunkStore
     // ---------------------------------------------------------------- reads
 
     /// <summary>
-    /// The chunk's tiles: fork from its baked record if it has one, otherwise from its base — then apply
-    /// the deltas appended <b>since</b> that fork (a chunk baked once and edited again has both). This is
-    /// the <b>only</b> read path.
+    /// The chunk's tiles as a fresh chunk-local, row-major array.
+    ///
+    /// <para>
+    /// <b>Dense mode:</b> a copy of the chunk's slice of the world plane — which already holds every edit,
+    /// because <see cref="Write"/> patches it — so this is the only application of a delta and this chunk
+    /// is never assembled from base ⊕ journal twice.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Renderer mode:</b> fork from the baked record if the chunk has one, otherwise from the renderer,
+    /// then apply the deltas appended <b>since</b> that fork (a chunk baked once and edited again has
+    /// both).
+    /// </para>
     /// </summary>
     public TileFlags[] Materialise(ChunkKey chunk)
     {
         var bounds = BoundsOf(chunk);
+
+        if (baseTiles is not null)
+        {
+            var slice = new TileFlags[bounds.Area];
+            for (var y = 0; y < bounds.Height; y++)
+            {
+                var source = ((bounds.MinY + y - worldBounds.MinY) * worldBounds.Width) + (bounds.MinX - worldBounds.MinX);
+                Array.Copy(baseTiles, source, slice, y * bounds.Width, bounds.Width);
+            }
+
+            return slice;
+        }
 
         TileFlags[] tiles;
         if (baked.TryGetValue(chunk, out var record))
@@ -344,7 +419,7 @@ public sealed class ChunkStore
         }
         else
         {
-            tiles = baseRenderer(bounds);
+            tiles = baseRenderer!(bounds);
             if (tiles.Length != bounds.Area)
                 throw new InvalidOperationException(
                     $"the base renderer returned {tiles.Length} tiles for chunk {chunk} of {bounds.Width}x{bounds.Height}.");
@@ -370,8 +445,9 @@ public sealed class ChunkStore
     }
 
     /// <summary>
-    /// The chunk containing <paramref name="chunk"/>'s rectangle — the overload <c>TileGrid</c>'s chunk
-    /// renderer needs, which hands a clipped <see cref="MapBounds"/> rather than an address.
+    /// The chunk containing <paramref name="chunk"/>'s rectangle — the overload for a caller holding a
+    /// clipped <see cref="MapBounds"/> rather than a chunk address (the edit command layer's per-chunk
+    /// walk).
     /// </summary>
     public TileFlags[] Materialise(MapBounds chunk) =>
         Materialise(new ChunkKey(
@@ -383,13 +459,16 @@ public sealed class ChunkStore
     /// returns <see cref="TileFlags.None"/> and never throws, so neighbour sampling at every edge and
     /// corner is well-defined (<c>docs/research/grid-map-mutation.md</c> §3).
     ///
-    /// <para>Cost is one chunk materialisation (O(4096)); callers reading many tiles go through
-    /// <c>TileGrid</c>, which caches the chunk.</para>
+    /// <para>Dense mode is one array index. Renderer mode costs one chunk materialisation (O(4096));
+    /// callers reading many tiles go through <c>TileGrid</c>.</para>
     /// </summary>
     public TileFlags TileAt(int x, int y)
     {
         if (x < worldBounds.MinX || x > worldBounds.MaxX || y < worldBounds.MinY || y > worldBounds.MaxY)
             return TileFlags.None;
+
+        if (baseTiles is not null)
+            return baseTiles[((y - worldBounds.MinY) * worldBounds.Width) + (x - worldBounds.MinX)];
 
         var tile = new TileCoord(x, y);
         var chunk = ChunkOf(tile);
@@ -443,6 +522,12 @@ public sealed class ChunkStore
 
         journal.Append(chunk, tileIndex, value, intent);
 
+        // Dense mode: the plane IS the read path (TileGrid indexes the same instance), so a write has to
+        // land there or the edit would be invisible until a rebuild. The journal entry above stays the
+        // record of what changed — it is what compaction bakes and what a save captures.
+        baseTiles?[((bounds.MinY + localY - worldBounds.MinY) * worldBounds.Width)
+                   + (bounds.MinX + localX - worldBounds.MinX)] = value;
+
         // Every write bumps THAT chunk's entry to the new global revision — one int per chunk, no clock.
         chunkRevision[ChunkIndex(chunk)] = ++globalRevision;
 
@@ -453,14 +538,15 @@ public sealed class ChunkStore
     // ---------------------------------------------------------------- compaction
 
     /// <summary>
-    /// Bakes a chunk: materialise it (base ⊕ deltas), encode it as a <see cref="ChunkRecord"/>, store the
-    /// record, then drop the chunk's journal segment. Returns the number of deltas dropped.
+    /// Bakes a chunk: materialise it, encode it as a <see cref="ChunkRecord"/>, store the record, then drop
+    /// the chunk's journal segment. Returns the number of deltas dropped.
     ///
     /// <para>
     /// <b>Idempotent:</b> compacting an already baked, delta-free chunk changes nothing and returns 0, so
     /// its bytes are identical before and after. <b>Lossless:</b> the record is encoded from exactly the
-    /// tiles <see cref="Materialise(ChunkKey)"/> produced, so <c>base ⊕ deltas</c> before equals the baked
-    /// record after, bit for bit.
+    /// tiles <see cref="Materialise(ChunkKey)"/> produced, so what a reader saw before equals the baked
+    /// record after, bit for bit. (Dense mode does not read from the record — the plane already holds the
+    /// tiles — so the record is the save's compact form and the next <see cref="Capture"/>'s payload.)
     /// </para>
     /// </summary>
     public int Compact(ChunkKey chunk)
@@ -494,6 +580,45 @@ public sealed class ChunkStore
     }
 
     private int ChunkIndex(ChunkKey chunk) => (chunk.Cy * ChunksPerSideX) + chunk.Cx;
+
+    /// <summary>
+    /// Dense mode's rehydrate: writes the save's edits into the world plane — baked chunks first, then
+    /// the journal deltas since, which is the order the save captured them in. <see cref="Rehydrate"/>
+    /// has already validated every address, so each one is inside the grid and its chunk.
+    /// </summary>
+    private void ReplayIntoBase(ChunkStoreSnapshot snapshot)
+    {
+        foreach (var bakedChunk in snapshot.BakedChunks)
+        {
+            var tiles = ChunkRecord.FromBytes(bakedChunk.Bytes).Decode();
+            var bounds = BoundsOf(bakedChunk.Chunk);
+            for (var y = 0; y < bounds.Height; y++)
+            {
+                var target = ((bounds.MinY + y - worldBounds.MinY) * worldBounds.Width)
+                             + (bounds.MinX - worldBounds.MinX);
+                Array.Copy(tiles, y * bounds.Width, baseTiles!, target, bounds.Width);
+            }
+        }
+
+        foreach (var segment in snapshot.Journal)
+        {
+            var bounds = BoundsOf(segment.Chunk);
+            foreach (var delta in segment.Deltas)
+            {
+                var localY = delta.TileIndex >> 6;
+                var localX = delta.TileIndex & (ChunkSize - 1);
+                baseTiles![((bounds.MinY + localY - worldBounds.MinY) * worldBounds.Width)
+                           + (bounds.MinX + localX - worldBounds.MinX)] = delta.Value;
+            }
+        }
+    }
+
+    private static void ArgumentOutOfRangeIfNotFixed(int chunkSize)
+    {
+        if (chunkSize != ChunkSize)
+            throw new ArgumentOutOfRangeException(nameof(chunkSize), chunkSize,
+                $"the store's addressing is fixed at {ChunkSize}-tile chunks (chunk-local (& {ChunkSize - 1}) indexing).");
+    }
 
     private static int FloorDiv(int value, int divisor)
     {

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Genelife.Map;
+using Genelife.Map.Generation;
 
 namespace Genelife.UnitTests.Map;
 
@@ -69,7 +70,7 @@ namespace Genelife.UnitTests.Map;
 /// historical classifier is therefore the world, byte-for-byte the world before the
 /// cut-over, and every digest below is the one this file pinned before #209. At the product
 /// extent the pipeline world is unchanged, which is why
-/// <see cref="Product_world_is_generated_lazily"/> keeps its #209 value.
+/// <see cref="Product_world_is_generated_as_one_dense_plane"/> keeps its #209 value.
 /// </para>
 /// </summary>
 public class MapGenerationGoldenTests
@@ -233,14 +234,20 @@ public class MapGenerationGoldenTests
     }
 
     /// <summary>
-    /// The correctness gate for the product world extent: generation must be a
-    /// pure function of the coordinate, so a world far larger than any dense
-    /// array could hold is classified on demand. <c>RoadSpacing</c> is set to the
-    /// world's own width so the lot list stays tiny on purpose — the point under
-    /// test is that terrain no longer scales with area, not the lot pitch.
+    /// The product extent, end to end: the world is generated as <b>one dense plane</b> at creation
+    /// (ticket 0006) rather than classified on demand per chunk, so the grid's count is the whole area and
+    /// the store is a dense edit overlay over that same plane. <c>RoadSpacing</c> is set to the world's own
+    /// width so the lot list stays tiny on purpose — the point under test is the tile shape, not the lot
+    /// pitch.
+    ///
+    /// <para>
+    /// This test <b>does</b> pay the new creation cost at the product extent (one full bulk run, ~256 MB of
+    /// plane plus the band working set). That is the accepted trade of the ticket: the cost moved from
+    /// every chunk read to boot, and the owner measures it by hand instead of gating on it here.
+    /// </para>
     /// </summary>
     [Fact]
-    public void Generation_is_a_pure_function_at_the_product_extent()
+    public void Product_world_is_generated_as_one_dense_plane()
     {
         var map = new MapGenerator().Generate(
             new MapOptions { Width = MapOptions.Default.Width, Height = MapOptions.Default.Height },
@@ -248,6 +255,12 @@ public class MapGenerationGoldenTests
 
         Assert.Equal((long)MapOptions.Default.Width * MapOptions.Default.Height, map.Tiles.Count);
         Assert.NotNull(map.PipelineRoads);
+        Assert.NotNull(map.ChunkStore);
+        Assert.True(map.ChunkStore!.IsDense, "a generated world's store must sit on its dense plane");
+        // The pipeline ran once per row band at creation, not once per tile and not once per read.
+        Assert.Equal(
+            BulkTileGenerator.BandCount(MapOptions.Default.Height, BulkTileGenerator.DefaultBandTiles),
+            map.PipelineExecutions);
         Assert.True((map.FlagsAt(new TileCoord(0, 0)) & (TileFlags.Land | TileFlags.Water)) != 0);
         Assert.True((map.FlagsAt(new TileCoord(1000, 500)) & (TileFlags.Land | TileFlags.Water)) != 0);
         Assert.Equal(TileFlags.None, map.FlagsAt(new TileCoord(MapOptions.Default.Width, 0)));

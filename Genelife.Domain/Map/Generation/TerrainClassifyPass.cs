@@ -46,9 +46,8 @@ public sealed class TerrainClassifyPass : IChunkPass
 
     /// <summary>
     /// Classifies one tile. <see cref="Apply"/> is this method over a chunk, and
-    /// <see cref="MapGenerator"/>'s lazy grid is this method per tile — one
-    /// implementation, so the chunked pipeline and the on-demand world cannot
-    /// drift apart.
+    /// <see cref="MapGenerator"/>'s legacy dense plane is this method per tile — one
+    /// implementation, so the classifier's chunked form and its world form cannot drift apart.
     /// </summary>
     public TileFlags Classify(PassContext context, TileCoord tile)
     {

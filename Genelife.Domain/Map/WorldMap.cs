@@ -224,10 +224,11 @@ public sealed class WorldMap : IOccupancyLayer
         IsInBounds(tile) && (FlagsAt(tile) & TileFlags.Road) != 0;
 
     /// <summary>
-    /// The flags of a tile: base terrain comes from the lazy <see cref="GeneratedMap.Tiles"/>
-    /// grid (Rule 1 — classified on demand), while <see cref="TileFlags.Occupied"/> and
-    /// <see cref="TileFlags.Reserved"/> are sparse overlays tracked by this map. Nothing is
-    /// stored per tile, so the world never materialises an <c>O(area)</c> array.
+    /// The flags of a tile: base terrain comes from the world's dense <see cref="GeneratedMap.Tiles"/>
+    /// plane (ticket 0006 — generated once at creation, read by index), while
+    /// <see cref="TileFlags.Occupied"/> and <see cref="TileFlags.Reserved"/> are sparse overlays tracked by
+    /// this map. The occupancy/reservation layers store nothing per tile; the terrain plane is the one
+    /// world-sized array, and it is the generator's, not this map's.
     /// </summary>
     public TileFlags FlagsAt(TileCoord tile)
     {
