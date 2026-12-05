@@ -28,7 +28,10 @@ public class UnemploymentBenefitSystem : ISimulationSystem
     {
         this.world = world;
         this.economy = economy;
-        this.interval = interval ?? economy.Clock.TicksPerPayCycle;
+        // GLF-67: benefits post DAILY at 1/DaysPerMonth of the benefit quote, and the exhaustion window —
+        // which a player experiences as "how long can I be out of work" — is expressed in the new posting
+        // unit so that it still lasts the same NUMBER OF MONTHS (see CreateRecord).
+        this.interval = interval ?? economy.Clock.TicksPerDay;
         unemployedQuery = new QueryDescription()
             .WithAll<Lifecycle, JobSeeker>()
             .WithNone<Employee, Dead>();
@@ -222,6 +225,14 @@ public class UnemploymentBenefitSystem : ISimulationSystem
         }
 
         var benefit = lastSalary.Multiply(0.4m);
+        if (interval == economy.Clock.TicksPerDay)
+        {
+            // A day's benefit, and an exhaustion window measured in days: the promise ("up to N months of
+            // benefit") is a duration, and a day is now the posting period.
+            var daysPerMonth = Math.Max(1, economy.Clock.DaysPerMonth);
+            return new UnemploymentRecord(tick, benefit.Multiply(1m / daysPerMonth), maxCycles * daysPerMonth, eligible);
+        }
+
         return new UnemploymentRecord(tick, benefit, maxCycles, eligible);
     }
 }
