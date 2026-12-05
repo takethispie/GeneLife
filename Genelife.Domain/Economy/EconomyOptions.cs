@@ -40,6 +40,22 @@ public sealed class EconomyOptions
     public decimal SeedUnemploymentRate { get; set; } = 0.05m;
 
     /// <summary>
+    /// Seats held for player arrivals at seed time (GLF-86, PO ruling): <c>N</c> seats the town's own
+    /// population is never hired into, so <i>the Kth player arrival on one world is granted a seat, for
+    /// K = 1..N</i>. The seat-side twin of <c>HousingOptions.PlayerArrivalReserveUnits</c>.
+    ///
+    /// <para><b>Why it is a subtraction, not extra capacity.</b> The generator sizes seats at
+    /// <c>workers × (1 − <see cref="SeedUnemploymentRate"/>)</c> and the seed hire filled every one, so a
+    /// life enrolling into the mature default world was honestly unemployed with
+    /// <c>{"postings":130,"openings":0}</c> (GLF-92's witness). The seats are still created — they stay real
+    /// <c>OpenPosition</c> entities, so <c>openings</c> counts them and never becomes a lie — but the seed
+    /// hire stops this many short and marks them, so only a player life can take one.</para>
+    ///
+    /// <para>0 disables the reserve.</para>
+    /// </summary>
+    public int PlayerArrivalReserveSeats { get; set; } = 8;
+
+    /// <summary>
     /// Labour-market stabiliser. Job growth triggers when unemployment rises
     /// above <see cref="TargetUnemploymentRate"/> plus
     /// <see cref="JobGrowthTrigger"/>, and creates government-funded companies
