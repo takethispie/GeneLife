@@ -565,7 +565,13 @@ public sealed class PopulationGenerator
                 companyId = companyRepository.Add(
                     companyName,
                     capital: economy.Options.SeededCompanyCapital,
-                    headquartersNear: homeAnchors.Count == 0 ? null : homeAnchors[i % homeAnchors.Count]);
+                    headquartersNear: homeAnchors.Count == 0
+                        ? null
+                        // GLF-83: a STRIDE, not a modulo. `i % count` walks the first `companyCount`
+                        // anchors — and homeAnchors is in creation order, so every office would land in
+                        // whichever districts were built first while the last ones stayed unreachable.
+                        // Uniform sampling end to end is deterministic (no randomness) and id-ordered.
+                        : homeAnchors[(int)((long)i * homeAnchors.Count / companyCount)]);
             }
             catch (InvalidOperationException)
             {
