@@ -105,7 +105,17 @@ public sealed class HousingAllocator
             var byNeighbourhood = b.Neighbourhood.CompareTo(a.Neighbourhood);
             if (byNeighbourhood != 0)
                 return byNeighbourhood;
-            return a.Condition.CompareTo(b.Condition);
+            var byCondition = a.Condition.CompareTo(b.Condition);
+            if (byCondition != 0)
+                return byCondition;
+
+            // GLF-96: a FINAL tie-break, so the order is total. Without it, `List.Sort` (unstable) leaves
+            // equal-rent, equal-tier, equal-neighbourhood, equal-condition units in the order the vacant set
+            // handed them over — and that set is a HashSet<Entity>, whose enumeration order follows entity
+            // hashes. Entity ids are process-global, so the same world built after a different amount of
+            // prior work (a full suite vs a single test) could allocate different homes to the same
+            // households, i.e. "same world, different answer". Creation order is the deterministic tie-break.
+            return a.Unit.Id.CompareTo(b.Unit.Id);
         });
 
         return candidates;
@@ -352,14 +362,22 @@ public sealed class HousingAllocator
         var byNeighbourhood = b.Neighbourhood.CompareTo(a.Neighbourhood);
         if (byNeighbourhood != 0)
             return byNeighbourhood < 0;
-        return a.Condition.CompareTo(b.Condition) < 0;
+        var byCondition = a.Condition.CompareTo(b.Condition);
+        if (byCondition != 0)
+            return byCondition < 0;
+        // GLF-96: total ordering, so the winner does not depend on HashSet enumeration order / entity ids.
+        return a.Unit.Id < b.Unit.Id;
     }
 
-    /// <summary>Voluntary-move ordering: neighbourhood desc, then rent asc.</summary>
+    /// <summary>
+    /// Voluntary-move ordering: neighbourhood desc, then rent asc, then creation order (GLF-96 — a total
+    /// order, so the choice cannot depend on the vacant set's HashSet enumeration order).
+    /// </summary>
     private static bool IsBetterForMove(in UnitCandidate candidate, in UnitCandidate current) =>
         candidate.Neighbourhood > current.Neighbourhood ||
         (Math.Abs(candidate.Neighbourhood - current.Neighbourhood) < 0.001f &&
-         candidate.Rent < current.Rent);
+         (candidate.Rent < current.Rent ||
+          (candidate.Rent == current.Rent && candidate.Unit.Id < current.Unit.Id)));
 
     public bool TryFindBest(
         Entity household,
