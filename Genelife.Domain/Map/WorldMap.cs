@@ -40,6 +40,15 @@ public sealed class WorldMap : IOccupancyLayer
     /// <summary>The lot each placed building occupies, so freeing its tiles can rewind the cursor in O(1).</summary>
     private readonly Dictionary<NetworkId, LotId> placementLots = new();
 
+    /// <summary>Distinct lot column <c>MinX</c> values, ascending — the first half of the lot lookup.</summary>
+    private int[] lotColumns = Array.Empty<int>();
+
+    /// <summary>Lot indices per column <c>MinX</c>, ascending by <c>MinY</c> — the second half.</summary>
+    private readonly Dictionary<int, int[]> lotsByColumn = new();
+
+    /// <summary>Whether the lots are one uniform lattice, so <see cref="FindLotContaining"/> answers exactly.</summary>
+    private bool lotLatticeUniform;
+
     /// <summary>
     /// Lots that have a road tile anywhere on their own perimeter. A lot with none can never
     /// satisfy <c>HasRoadAccess</c>, so <see cref="TryChooseAnchor"/> and
@@ -107,6 +116,8 @@ public sealed class WorldMap : IOccupancyLayer
             lots[lot.Id] = lot;
             lotIndexById[lot.Id] = index;
         }
+
+        BuildLotColumns();
     }
 
     /// <summary>
@@ -787,14 +798,170 @@ public sealed class WorldMap : IOccupancyLayer
         return anchor;
     }
 
+    /// <summary>
+    /// The lot containing <paramref name="bounds"/> whose zone the building may use, or null.
+    ///
+    /// <para><b>Why this is not a scan any more.</b> Lots do not overlap, so "the lot containing
+    /// this rectangle" is one answer, not a search — but the implementation was
+    /// <c>lots.Values.Where(...).OrderBy(...).FirstOrDefault()</c>, an O(lots) walk plus a sort on
+    /// every call. <see cref="CanPlace"/> calls it whenever the caller has no lot in hand, and
+    /// <c>BuildingPlacementService.TryPlaceNear</c> calls <see cref="CanPlace"/> once per tile in
+    /// a 64-tile ring search (GLF-83 sites offices near a home anchor): at the product extent
+    /// (16 000², ~4.4e5 lots) that is a lot-scan per candidate tile, and it was the dominant cost
+    /// of a cold population generation.</para>
+    ///
+    /// <para>Lots are the generator's lattice, so the containing lot is found by two binary
+    /// searches: the column whose <c>MinX</c> is the greatest one at or below the rectangle's, then
+    /// the row in it by <c>MinY</c>. The answer is identical — the same unique lot — and the scan is
+    /// kept only for a layout whose lots are not one uniform lattice (a legacy or synthetic map),
+    /// where the column assumption does not hold.</para>
+    /// </summary>
     private MapLot? FindLot(MapBounds bounds, MapZone preferred)
     {
-        return lots.Values
-            .Where(lot => lot.Bounds.Contains(bounds) && (lot.Zone == preferred || lot.Zone == MapZone.Mixed))
-            .OrderBy(lot => lot.Id.Value)
-            .FirstOrDefault();
+        var lot = FindLotContaining(bounds);
+        if (lot is null)
+            return null;
+
+        return lot.Zone == preferred || lot.Zone == MapZone.Mixed ? lot : null;
     }
 
+    private MapLot? FindLotContaining(MapBounds bounds)
+    {
+        if (!lotLatticeUniform)
+            return FindLotByScan(bounds);
+
+        var column = GreatestAtOrBelow(lotColumns, bounds.MinX);
+        if (column < 0)
+            return null;
+
+        var rows = lotsByColumn[lotColumns[column]];
+        var row = GreatestLotAtOrBelow(rows, bounds.MinY);
+        if (row < 0)
+            return null;
+
+        var lot = lotsById[rows[row]];
+        return lot.Bounds.Contains(bounds) ? lot : null;
+    }
+
+    private MapLot? FindLotByScan(MapBounds bounds) =>
+        lots.Values
+            .Where(lot => lot.Bounds.Contains(bounds))
+            .OrderBy(lot => lot.Id.Value)
+            .FirstOrDefault();
+
+    /// <summary>The index of the greatest entry of a sorted array at or below <paramref name="value"/>, or -1.</summary>
+    private static int GreatestAtOrBelow(int[] sorted, int value)
+    {
+        var low = 0;
+        var high = sorted.Length - 1;
+        var found = -1;
+        while (low <= high)
+        {
+            var mid = low + (high - low) / 2;
+            if (sorted[mid] <= value)
+            {
+                found = mid;
+                low = mid + 1;
+            }
+            else
+            {
+                high = mid - 1;
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>The position in a column of the greatest lot whose <c>MinY</c> is at or below the value, or -1.</summary>
+    private int GreatestLotAtOrBelow(int[] lotIndices, int value)
+    {
+        var low = 0;
+        var high = lotIndices.Length - 1;
+        var found = -1;
+        while (low <= high)
+        {
+            var mid = low + (high - low) / 2;
+            if (lotsById[lotIndices[mid]].Bounds.MinY <= value)
+            {
+                found = mid;
+                low = mid + 1;
+            }
+            else
+            {
+                high = mid - 1;
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// Builds the column index <see cref="FindLotContaining"/> searches, and decides whether the
+    /// lots are one uniform lattice (the generator's) or something the column search cannot answer
+    /// for.
+    /// </summary>
+    private void BuildLotColumns()
+    {
+        lotColumns = Array.Empty<int>();
+        lotsByColumn.Clear();
+        lotLatticeUniform = false;
+        if (lotsById.Count == 0)
+            return;
+
+        var width = lotsById[0].Bounds.Width;
+        var height = lotsById[0].Bounds.Height;
+        var byColumn = new Dictionary<int, List<int>>();
+        foreach (var lot in lotsById)
+        {
+            if (lot.Bounds.Width != width || lot.Bounds.Height != height)
+                return; // not one uniform lattice: FindLot keeps the scan
+
+            if (!byColumn.TryGetValue(lot.Bounds.MinX, out var column))
+            {
+                column = new List<int>();
+                byColumn[lot.Bounds.MinX] = column;
+            }
+
+            column.Add(lotIndexById[lot.Id]);
+        }
+
+        var columns = new int[byColumn.Count];
+        var c = 0;
+        foreach (var (minX, indices) in byColumn)
+        {
+            // The generator emits lots row by row within a column, so the indices are already in
+            // MinY order; sorting keeps this correct for any other producer.
+            if (!IsAscendingByMinY(indices))
+                indices.Sort((a, b) => lotsById[a].Bounds.MinY.CompareTo(lotsById[b].Bounds.MinY));
+            lotsByColumn[minX] = indices.ToArray();
+            columns[c++] = minX;
+        }
+
+        Array.Sort(columns);
+
+        // The lookup answers "which column can contain this x" from "the greatest column at or
+        // below x", which is only exact when no two columns share an x — otherwise a staggered
+        // layout could hide the containing lot in the column before the one found.
+        for (var i = 1; i < columns.Length; i++)
+        {
+            if (columns[i - 1] + width > columns[i])
+                return;
+        }
+
+        lotColumns = columns;
+        lotLatticeUniform = true;
+    }
+
+    private bool IsAscendingByMinY(List<int> indices)
+    {
+        for (var i = 1; i < indices.Count; i++)
+        {
+            if (lotsById[indices[i]].Bounds.MinY < lotsById[indices[i - 1]].Bounds.MinY)
+                return false;
+        }
+
+        return true;
+    }
 
     public static MapZone ZoneFor(BuildingKind kind) => kind switch
     {
