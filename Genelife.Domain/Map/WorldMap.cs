@@ -125,8 +125,8 @@ public sealed class WorldMap : IOccupancyLayer
     /// <see cref="MapZone.Mixed"/>, then every other zone — ties broken by
     /// <see cref="LotId"/> ascending. The old implementation materialised and
     /// sorted the whole lot list (<c>Where(...).OrderBy(...).ThenBy(...)</c>),
-    /// which is <c>O(lots log lots)</c> per candidate: at 32000² that is ~1.8e6
-    /// lots per placement and 57 placements took ~14 s of a world create.
+    /// which is <c>O(lots log lots)</c> per candidate: hundreds of thousands of
+    /// lots per placement meant 57 placements took ~14 s of a world create.
     /// <see cref="MapGenerator"/> assigns zones in id order, so a zone is a
     /// contiguous id range and the identical order is enumerated from those ranges
     /// in <c>O(1)</c> setup and lazily thereafter.

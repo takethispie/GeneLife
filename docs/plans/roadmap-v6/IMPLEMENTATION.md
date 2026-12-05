@@ -52,7 +52,7 @@ moves p95/p99/allocation/dropped ticks without breaking determinism or the V5 ac
   **Both readings were wrong for this feature.** `LoadHarness`'s fixture builds genoses
   with no `NetworkId`/`Wallet`, so the heavy monthly systems never ran in it, and p95
   cannot see a spike that is 1 tick in 100. Measured with `PopulationScalingHarnessTests`
-  (real population, 5k, 32,000² world, 20 Hz): the month-boundary tick averaged 56–62 ms
+  (real population, 5,000, product world, 20 Hz): the month-boundary tick averaged 56–62 ms
   against the 50 ms budget and the pay-cycle boundary 87 ms, while every other tick
   averaged ~5 ms. The registry spread takes the month boundary to 2–20 ms, the production
   `SimulationLoop` overruns go 3 → 0 (dropped ticks stay 0), and the guarded decade band

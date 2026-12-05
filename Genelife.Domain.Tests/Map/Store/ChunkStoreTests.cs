@@ -459,7 +459,7 @@ public class ChunkStoreTests
         Assert.Equal(LocalIndex(bounds, tile.X, tile.Y), delta.TileIndex);
 
         // The banned world index for the same tile is a different (and far larger) number.
-        var worldIndex = (tile.Y - bounds.MinY) * 32000 + (tile.X - bounds.MinX);
+        var worldIndex = (tile.Y - bounds.MinY) * 16000 + (tile.X - bounds.MinX);
         Assert.NotEqual(worldIndex, (int)delta.TileIndex);
 
         // ...and the same tile in a chunk that starts elsewhere maps the same way.

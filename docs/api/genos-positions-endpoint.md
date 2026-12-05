@@ -4,8 +4,8 @@
 genos markers. Its own resource, deliberately separate from the map protocol.
 
 > **Extent note (amended 2026-11-30).** The payload and timing figures below were ruled and measured at
-> the **32000×32000** product extent as it stood then; the PO has since halved the product extent to
-> **16000×16000**, so today's authority is **`MapOptions.Default`** (`Genelife.Domain/Map/MapOptions.cs`).
+> the product extent then in force; the product extent is now **16000×16000**, so today's authority is
+> **`MapOptions.Default`** (`Genelife.Domain/Map/MapOptions.cs`).
 > The measurements are kept exactly as taken (a smaller extent only shrinks them) — only the present-tense
 > framing of the world size has been corrected.
 
@@ -69,7 +69,7 @@ is introduced: the hub's tick signal is the clock.
 
 **Recommended poll: 2 Hz (every 500 ms).**
 
-At the then-ruled 32000² extent an agent covers roughly one tile per second, so a 500 ms sample is
+An agent covers roughly one tile per second, so a 500 ms sample is
 at most **half a tile** of travel — smaller than a marker's own footprint, so the eye reads
 continuous motion (and the renderer may interpolate between samples). The simulation ticks at
 ~20 Hz; 2 Hz is a genuinely **low** rate, ten times below the tick rate, which is what a moving
@@ -78,7 +78,7 @@ read wants.
 ## Payload budget
 
 Measured end-to-end (integration test `Payload_budget_at_a_representative_viewport`, ruled
-extent 32000² and population 5000):
+extent and population 5000):
 
 | Rect | Agents | Bytes |
 |---|---:|---:|
@@ -105,7 +105,7 @@ self-test, independent of the map's Godot `MapProtocolSelfTest`:
 - agents come back with real positions and a non-zero `asOfTick`; the count matches a direct
   simulation query over the live world, and the positions are **distinct** (a collapsed array of
   `(0,0)` fails — the `t_9ee2f1ba` regression);
-- at the ruled 32000² extent / population 5000 the read returns ≥4,900 distinct positions with a
+- at the ruled extent / population 5000 the read returns ≥4,900 distinct positions with a
   median distance from the capital well above zero (never 5,000 zeros);
 - a rect read's count and ids match a direct query for the same rect, and every returned agent's
   tile lies inside the rect;

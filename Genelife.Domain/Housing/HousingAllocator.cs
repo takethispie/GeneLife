@@ -130,9 +130,9 @@ public sealed class HousingAllocator
     /// <summary>
     /// Single-pass selection of the best vacant unit under the same ordering
     /// <see cref="RankVacant"/> sorts by, WITHOUT materialising and sorting the
-    /// whole candidate list. Callers only ever need the best candidate, and at the
-    /// 32000 extent a vacant-unit list per household is the dominant allocation in
-    /// the monthly housing pass, so this keeps the allocation O(1) per call.
+    /// whole candidate list. Callers only ever need the best candidate, and a
+    /// vacant-unit list per household is the dominant allocation in the monthly
+    /// housing pass, so this keeps the allocation O(1) per call.
     /// </summary>
     public bool TrySelectBest(
         Money monthlyIncome,

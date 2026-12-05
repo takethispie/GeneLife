@@ -13,7 +13,7 @@ public sealed record MovementOptions
     /// <summary>
     /// A <b>performance guard</b>, not a design number (GLF-77/79, measured 2026-12-05): it bounds a
     /// route's length AND the nodes expanded, because a search bounded only by length sprayed ~20 GB in
-    /// one tick at the 32,000 extent. Cost ≈3.3 µs/expansion, so a failed request costs ≈12 ms at this
+    /// one tick. Cost ≈3.3 µs/expansion, so a failed request costs ≈12 ms at this
     /// cap — a quarter of the tick's pathfinding budget. The design number is how far a session can walk
     /// (<c>PlayerOnboarding.WalkBudgetTiles</c> = 512); when a walk is refused here, the answer is the
     /// geometry, not this constant.

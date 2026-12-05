@@ -323,12 +323,12 @@ public class SpatialIndexTests
     [Fact]
     public void CreateForMap_DerivesBoundsFromMapOptions_SoTheAoiCapIsGone()
     {
-        var options = new MapOptions { Width = 32000, Height = 32000 };
+        var options = MapOptions.Default;
         var index = SpatialIndex.CreateForMap(options);
 
-        // Bounds scale with the world (+/-16000), not the old hardcoded +/-1000.
-        Assert.Equal(-16000f, index.Bounds.MinX, 3);
-        Assert.Equal(15999f, index.Bounds.MaxX, 3);
+        // Bounds scale with the world (+/-8000), not the old hardcoded +/-1000.
+        Assert.Equal(-8000f, index.Bounds.MinX, 3);
+        Assert.Equal(7999f, index.Bounds.MaxX, 3);
         Assert.True(index.Bounds.Contains(new Vector2(5000f, 0f)));
 
         var world = World.Create();

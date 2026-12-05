@@ -37,7 +37,7 @@ Feature roadmaps (`roadmap-vN`) record delivered implementation only. Production
 **Target:** every building has a validated footprint on a deterministic tile map; every human-controlled genos has a server-authoritative position and replication contract.
 
 - **Features:** world map (coordinates, generation, placement, occupancy), player movement (spawn, intent drain, movement, pathfinding), map replication (static map, deltas, AOI, admin console).
-- **Key decisions:** integer tile coordinates centred on origin (256×256 default; raised to **32000×32000** by the world-scale migration, `docs/archive/world-scale-migration-32000.md`); `TilePosition` authoritative, `Location` derived; `WorldMap`/`MovementIndex` derived indices; static layout vs dynamic state split; schema 4 → 5.
+- **Key decisions:** integer tile coordinates centred on origin (256×256 default; raised to **16,000×16,000** by the world-scale migration); `TilePosition` authoritative, `Location` derived; `WorldMap`/`MovementIndex` derived indices; static layout vs dynamic state split; schema 4 → 5.
 - **Delivered:** deterministic generation, occupancy/placement service, building bootstrap, admin placement, persistence/restore + V4 migration, map read API, admin map console, player spawn/intent drain, movement/pathfinding, NPC commute presence, building interactions, map events/projections, AOI/viewport.
 - **Verification:** 341 passed / 2 skipped; V1 suite green.
 - **Deferred:** `CommuteMode.Animate` default-on with a 2,000-genos budget test; small map history retention. *(Occupied-building relocation — `RelocateBuildingCommand` — was listed here in error; it is delivered, see [roadmap-v2/STATUS.md](roadmap-v2/STATUS.md).)*
@@ -104,7 +104,7 @@ then the interaction models the UI spec already commits to.
   entries with `+N more`. `GeneLife.Desktop` is private, so the auto-lander and `develop-guard` are
   the enforcement rather than GitHub branch protection.
 - **Already delivered before this roadmap opened:** chunk protocol + RLE + cache (40/40 against a
-  live 32000 server, `degraded=0`), world extent from the manifest, HUD skeleton with AC-1/2/3/6
+  live server, `degraded=0`), world extent from the manifest, HUD skeleton with AC-1/2/3/6
   MET, CI (build + runtime required checks), and the server-side occupancy fields the client needs.
 - **Open defect carried in:** the client is two half-built scenes — `scenes/Main.tscn` has the HUD
   but no camera input, `scenes/CityMap.tscn` has the input but no HUD — and nothing renders genoses.
@@ -136,7 +136,7 @@ then the interaction models the UI spec already commits to.
   balance track, so its remaining items are not started unless the PO re-opens them; this is a
   priority ruling, not a defect in the plan. The V5 balance regression is fixed.
 - **Performance is NOT deprioritised — the earlier freeze was REVERSED by the PO (2026-11-28).** Do
-  not cite the old freeze. V6 is implemented, and the 32000 world-scale performance work has landed:
+  not cite the old freeze. V6 is implemented, and the world-scale performance work has landed:
   the loop holds 20 Hz with a ~1.3 ms mean tick and zero dropped ticks under interactive use.
 - **V8: draft for PO review** — the desktop client roadmap. Nothing is dispatched from it beyond the
   P1 assembly defect the PO hit directly. See [`roadmap-v8/`](roadmap-v8/README.md).

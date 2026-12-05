@@ -1,10 +1,10 @@
 # 01 — The problem and the current state
 
-> **SUPERSEDED 2026-11-30 — the world extent has been halved.** This dossier was written when the
-> product world extent was ruled at **32000×32000**; the PO has since halved it to **16000×16000**
-> (sim #188 / client #53), so the authority for the extent is now **`MapOptions.Default`**
-> (`Genelife.Domain/Map/MapOptions.cs`). Read every "32000×32000" below as the extent in force at the
-> time of writing, not as today's; the sentences themselves are kept intact.
+> **SUPERSEDED 2026-11-30 — the world extent has changed.** This dossier was written at the extent
+> then in force; the product extent is now **16000×16000** (sim #188 / client #53), so the authority
+> for the extent is **`MapOptions.Default`** (`Genelife.Domain/Map/MapOptions.cs`). Statements below
+> that depend on the extent have been restated at that extent; the sentences themselves are otherwise
+> kept intact.
 
 **Verified against:** `master` @ `dc5f2ce`.
 
@@ -31,8 +31,8 @@ lives on the server side of the wire.
 
 ### 2.1 The world is a single deterministic tile map; a building is a footprint on it
 
-- A world is a **32000×32000 tile map centred on the origin** (256×256 before the world-scale
-  migration, `docs/archive/world-scale-migration-32000.md`), integer tile coordinates, 1.0 world unit per tile
+- A world is a **16,000×16,000 tile map centred on the origin** (256×256 before the world-scale
+  migration), integer tile coordinates, 1.0 world unit per tile
   (`Genelife.Domain/Map/MapOptions.cs:14-15,20-23,34-35`).
 - A building is **one `Placement`**: an anchor tile, a rectangular `Footprint`, an `Entry` tile, and a
   `BuildingKind` (`Genelife.Domain/Map/Placement.cs:7-29`). `Placement.Covers(tile)` is the entire notion of "is

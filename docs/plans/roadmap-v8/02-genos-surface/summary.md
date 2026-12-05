@@ -34,7 +34,7 @@ a screensaver.
 
 ## Acceptance
 
-- Genoses render at 32000x32000 with `degraded=0` and without a per-frame allocation spike.
+- Genoses render at the product extent with `degraded=0` and without a per-frame allocation spike.
 - Selecting a genos shows a sheet whose values match a direct API read for that entity.
 - A grep-style assertion enumerates the visible genos-sheet strings and proves none comes from
   a DTO prose field (this is AC-5; it exists in the spec's test mapping — wire it).

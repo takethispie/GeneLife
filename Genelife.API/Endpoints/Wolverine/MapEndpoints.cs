@@ -120,7 +120,7 @@ public static class MapEndpoints
         if (!rateLimiter.TryAcquire($"map-snapshot:{key}", maxPerWindow: 10, window: TimeSpan.FromSeconds(1)))
             return Results.StatusCode(StatusCodes.Status429TooManyRequests);
 
-        // The whole-map snapshot is O(area) (~11 GB of runs at 32000²) and is not
+        // The whole-map snapshot is O(area) (gigabytes of runs) and is not
         // served above the tile budget; a client must use the chunk protocol. A
         // defined 409 is honest where a tiles-less 200 would be a silent lie.
         var manifest = simulationManager.GetMapManifest();

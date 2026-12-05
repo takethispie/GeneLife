@@ -252,8 +252,7 @@ private readonly NetworkIdRegistry networkIds = new();
     /// The map this engine runs. Defaults to <see cref="Genelife.Map.MapOptions.Scaffold"/>
     /// — a small pre-creation placeholder — not the product default
     /// (<see cref="Genelife.Map.MapOptions.Default"/>), which a real world gets
-    /// when it is created. See the Phase-4 note in
-    /// <c>docs/archive/world-scale-migration-32000.md</c> §5.2.
+    /// when it is created. See the Phase-4 note on generation cost at the product extent.
     /// </summary>
     public Genelife.Map.MapOptions MapOptions { get; set; } = Genelife.Map.MapOptions.Scaffold;
     public Genelife.Map.MapGenerationOptions MapGenerationOptions { get; set; } = Genelife.Map.MapGenerationOptions.Default;
@@ -3388,8 +3387,7 @@ private readonly NetworkIdRegistry networkIds = new();
     /// True when the loaded world's whole-map snapshot path may be materialised.
     /// Above <see cref="MapChunkProtocol.WholeMapSnapshotTileBudget"/> the world is
     /// served by the chunk protocol only, so the whole-map build/broadcast is
-    /// skipped rather than materialising an <c>O(area)</c> payload
-    /// (docs/archive/world-scale-migration-32000.md §4.2).
+    /// skipped rather than materialising an <c>O(area)</c> payload.
     /// </summary>
     public bool IsWholeMapSnapshotSupported()
     {
@@ -3407,7 +3405,7 @@ private readonly NetworkIdRegistry networkIds = new();
     /// corner as the origin (so runs are chunk-local). The
     /// algorithm is the historical per-row RLE unchanged — only its input domain
     /// shrinks, which is what makes a viewport servable without materialising the
-    /// world (docs/archive/world-scale-migration-32000.md §4.2).
+    /// world.
     /// </summary>
     private static List<MapTileRun> BuildMapTileRuns(GeneratedMap layout, MapBounds rect, int originX, int originY)
     {
@@ -3724,7 +3722,7 @@ private readonly NetworkIdRegistry networkIds = new();
     /// of by scanning its 4096 tiles, and the raster is built OUTSIDE the world
     /// write lock: it reads only the immutable generated terrain, so a map-open
     /// request never holds the tick loop behind it. The whole-world scan it
-    /// replaced took the lock for over a minute at 32000 squared and stalled the
+    /// replaced took the lock for over a minute and stalled the
     /// loop with it, dropping every catch-up tick past the backlog cap.
     /// </para>
     /// </summary>

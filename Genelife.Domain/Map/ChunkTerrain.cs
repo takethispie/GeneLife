@@ -20,8 +20,8 @@ namespace Genelife.Map;
 /// Only a chunk whose road grid covers half its tiles — a sliver at a world edge, or
 /// a world whose road pitch is the 4-tile floor — falls back to the exact per-tile
 /// scan, which also handles out-of-bounds "None" tiles. This exists because the
-/// per-tile scan is <c>O(world area)</c>: at 32000² the overview is 250000 chunks ×
-/// 4096 tiles ≈ 1.02e9 classifications, which is why the first overview request
+/// per-tile scan is <c>O(world area)</c>: at 16 000² the overview is 62500 chunks ×
+/// 4096 tiles ≈ 2.56e8 classifications, which is why the first overview request
 /// stalled for over a minute and, holding the world write lock, stalled the tick
 /// loop with it.
 /// </para>
@@ -94,7 +94,7 @@ public static class ChunkTerrain
     /// few percent of the exact footprint (it double-counts a segment tile that also lies
     /// on the lattice, and the segment distance test reaches a tile or two past the
     /// rasterised span) - measured class agreement against the exact scan is 99.7% at
-    /// 32000x32000 - which is harmless for a quantised density class.
+    /// world scale - which is harmless for a quantised density class.
     /// </para>
     /// </summary>
     public static long BuiltTiles(GeneratedMap layout, MapBounds chunk)

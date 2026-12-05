@@ -103,8 +103,8 @@ public class MapFoundationTests
         // The reported iteration count is the caller's per-tick work budget, so a
         // search that cannot reach its target must actually stop at it. Bounding
         // only the g-score let an unreachable target expand every tile within a
-        // Manhattan cost of maxLength (O(maxLength^2) nodes) — at the 32000
-        // extent that was ~1e8 nodes and ~20 GB allocated in one tick.
+        // Manhattan cost of maxLength (O(maxLength^2) nodes) — at world scale
+        // that was ~1e8 nodes and ~20 GB allocated in one tick.
         using var world = World.Create();
         var map = MapContext.Generate(
             world,
@@ -167,19 +167,14 @@ public class MapFoundationTests
     }
 
     [Fact]
-    [Trait("Category", "Scenario")]
     public void A_persisted_world_keeps_its_own_extent_not_the_config_default()
     {
-        // Save-compat (the behaviour the 16000 flip depends on): a world that
-        // persisted a 32000×32000 extent must keep running at 32000 even though
-        // MapOptions.Default is now 16000. Restore rebuilds the map from the
-        // persisted SPEC (state.Map.Width/Height), never from the config default,
-        // so an old save is never silently reinterpreted at the new size.
-        //
-        // Scenario-tagged since ticket 0006: the world's tiles are now one dense plane generated at
-        // creation, so this test allocates ~1 GB of plane and runs the pipeline over 32000² twice
-        // (create + restore). The behaviour under test did not change; its cost did.
-        var legacyExtent = MapOptions.Default.Width * 2; // 32000 — the pre-flip extent
+        // Save-compat: a world that persisted its own extent must keep running at that
+        // extent even though MapOptions.Default is 16000 and a fresh engine's placeholder
+        // is the 256-tile scaffold. Restore rebuilds the map from the persisted SPEC
+        // (state.Map.Width/Height), never from the config default, so a save is never
+        // silently reinterpreted at another size.
+        const int legacyExtent = 512; // differs from both the scaffold and the product default
 
         using var engine = new SimulationEngine
         {

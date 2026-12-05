@@ -63,8 +63,7 @@ public sealed class SpatialIndex
     /// An index whose extent is derived from the map it partitions, so the AOI is
     /// correct at any world size. The historical <c>halfExtent: 1000f</c> constant
     /// silently capped the world at 2000 tiles and clamped everything beyond
-    /// <c>±1000</c> into the edge cells (see
-    /// <c>docs/archive/world-scale-migration-32000.md</c> §3.3). Bounds now scale
+    /// <c>±1000</c> into the edge cells. Bounds now scale
     /// with <see cref="MapOptions.Width"/>/<see cref="MapOptions.Height"/> instead.
     /// </summary>
     public static SpatialIndex CreateForMap(MapOptions options, float cellSize = 10f) =>

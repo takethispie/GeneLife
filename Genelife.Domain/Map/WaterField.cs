@@ -8,9 +8,9 @@ namespace Genelife.Map;
 /// The historical water fill was a global sequential rejection sample: it drew
 /// random tiles over the whole world until it had placed
 /// <c>Area × WaterFraction</c> of them. That is inherently <c>O(world area)</c>
-/// — it cannot be chunked, holds an <c>O(area)</c> <c>HashSet</c> (~20.5e6
-/// entries at 32000², hundreds of MB, rehashed ~20 times) and made a 32000²
-/// world take tens of minutes. A predicate is <c>O(1)</c> per tile instead.
+/// — it cannot be chunked, holds an <c>O(area)</c> <c>HashSet</c> (millions of
+/// entries, hundreds of MB, rehashed ~20 times) and made a world-scale map take
+/// tens of minutes. A predicate is <c>O(1)</c> per tile instead.
 /// </para>
 ///
 /// <para>

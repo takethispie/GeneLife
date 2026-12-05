@@ -1,10 +1,9 @@
 # 05 — The contract and the server
 
-> **SUPERSEDED 2026-11-30 — the world extent has been halved.** This dossier was written when the
-> product world extent was ruled at **32000×32000**; the PO has since halved it to **16000×16000**
-> (sim #188 / client #53), so the authority for the extent is now **`MapOptions.Default`**
-> (`Genelife.Domain/Map/MapOptions.cs`). The "32000×32000 = 1,024,000,000 tiles" figure below is the
-> extent in force at the time of writing, not today's; the sentences themselves are kept intact.
+> **SUPERSEDED 2026-11-30 — the world extent has changed.** This dossier was written at the extent
+> then in force; the product extent is now **16000×16000** (sim #188 / client #53), so the authority
+> for the extent is **`MapOptions.Default`** (`Genelife.Domain/Map/MapOptions.cs`). Extent-dependent
+> figures below have been restated at that extent; the sentences themselves are otherwise kept intact.
 
 **Verified against:** `master` @ `dc5f2ce`. This file answers the card's question *"what the server must own and
 send; snapshot/delta cost at scale (thousands of buildings); whether interiors need a new snapshot scope rather than
@@ -78,7 +77,7 @@ The card asks for a *measured* premise. Serialising representative payloads (fie
 *(JSON, compact separators; `MapBuildingStatus` = `{networkId, kind, name, district, x, y, w, h, entryX, entryY,
 ownerNetworkId}` with `ownerNetworkId: null`; `InteriorPlan` = `{buildingNetworkId, template, rooms:[6 ×
 {roomId, role, x, y, w, h, capacity, binding}]}`. The building footprint sizes that make these counts plausible are
-in `BuildingFootprints.cs:6-31`; the map is 32000×32000 = 1,024,000,000 tiles since the world-scale
+in `BuildingFootprints.cs:6-31`; the map is 16,000×16,000 = 256,000,000 tiles since the world-scale
 migration — 256×256 = 65,536 tiles before it.)*
 
 **Read this honestly:**

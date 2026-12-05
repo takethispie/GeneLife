@@ -15,8 +15,8 @@ namespace Genelife.UnitTests.Housing;
 /// The monthly housing pass makes one selection attempt per household, and each
 /// attempt used to re-read ~10 components for every vacant unit it scanned
 /// (<c>HousingMove</c> spent ~49 ms of its ~52 ms inside
-/// <c>HousingAllocator.TrySelectBest</c> on the month-boundary tick at the 32000
-/// extent). The pass now hoists each unit's invariants - tier, capacity,
+/// <c>HousingAllocator.TrySelectBest</c> on the month-boundary tick). The pass now hoists
+/// each unit's invariants - tier, capacity,
 /// condition, neighbourhood score and market rent - into a per-pass index and
 /// scans that instead.
 ///

@@ -5,8 +5,7 @@ using Genelife.Map;
 namespace Genelife.UnitTests.Map;
 
 /// <summary>
-/// Phase 2 of the world-scale migration
-/// (<c>docs/archive/world-scale-migration-32000.md</c> §5.2): WorldMap's
+/// Phase 2 of the world-scale migration: WorldMap's
 /// occupancy and lot reservations are sparse, so <c>Load</c> never copies or scans
 /// an <c>O(area)</c> tile array — it holds a reference to the grid it is given.
 ///
@@ -40,8 +39,8 @@ public class WorldMapSparseTests
     [Fact]
     public void Large_world_loads_without_materialising_the_dense_tile_array()
     {
-        // A dense TileFlags[area] array was ~1 GB at the old 32000² extent. The
-        // pre-Phase-2 Load cloned layout.Tiles into one and scanned it for
+        // A dense TileFlags[area] array would be 256 MB at the product extent
+        // (16 000²). The pre-Phase-2 Load cloned layout.Tiles into one and scanned it for
         // reservations; the sparse map keeps only a reference to the lazy grid.
         var options = new MapOptions { Width = MapOptions.Default.Width, Height = MapOptions.Default.Height };
         var map = new WorldMap();

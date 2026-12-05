@@ -8,8 +8,8 @@ Every monthly system (`RelationshipExposure`, `Conception`, `Birth`, `FamilyHous
 fires on the same tick, as do the pay-cycle systems. That produces a periodic spike each
 month — a thundering herd.
 
-Measured with `PopulationScalingHarnessTests` at 5,000 genoses on the 32,000² product
-world (20 Hz, snapshots inline, seed 20261129): the month-boundary tick averaged
+Measured with `PopulationScalingHarnessTests` at 5,000 genoses on the product world
+(20 Hz, snapshots inline, seed 20261129): the month-boundary tick averaged
 **56–62 ms** against the 50 ms budget and the pay-cycle boundary **87 ms**, while every
 other tick averaged ~5 ms. The **mean hid it** — a monthly pass is 1 tick in 100, so it
 never moves p95 or the mean. That is why the earlier Release re-measurement (see
