@@ -16,9 +16,9 @@
 
 ## Checklist
 
-- [ ] Branched off latest `master` — did **not** commit directly to `master`
+- [ ] Branched off latest `develop` — did **not** commit directly to `develop`
 - [ ] Branch name follows `<type>/<handle>/<slug>`
-- [ ] Rebased on current `master` before opening this PR
+- [ ] Rebased on current `develop` before opening this PR
 - [ ] Second reader approved the diff at a head SHA (CI is **not** a merge gate here —
       `.github/workflows/ci.yml` is `disabled_manually`)
 - [ ] Ticket / task referenced in "Why"

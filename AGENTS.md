@@ -41,16 +41,19 @@ Just use the tools or commands; there's no need to mention memory checks in your
 - Branch off the latest `develop`: `<type>/<handle>/<slug>` (e.g. `fix/ricardo/admin-a11y-form-labels`); `type` ∈ feat | fix | test | docs | chore | perf | refactor. **The branch you PUSH must carry this name — MANDATORY.** Worktree and dispatcher defaults (`wt/t_<cardid>`, `worktree-*`, a bare `fix/...` with no handle) are not acceptable on a pushed branch: the name is how a PR is attributed and how the next reader finds its owner. If your worktree was created under a default name, rename before the first push — `git branch -m <type>/<handle>/<slug>` then `git push -u origin <same>` — and never push a second branch alongside it.
 - **Commit as you go — checkpoints are MANDATORY.** Commit on your branch after each meaningful step, and at least every ~10 minutes, including work that does not build yet, and push it. A run that is killed, times out or is blocked loses every uncommitted file, and the next attempt redoes the whole investigation from zero — three consecutive runs of one card did exactly that. `wip:` messages are fine; the point is that the state survives. An empty branch after a long run reads as the task not being worked.
 - Push the branch and open a PR **against `develop`**: `gh pr create --fill` (fill the PR template).
-- **Put the card id in the PR title.** On a kanban-driven team the card's work is associated with the board through the PR title; a card id that appears only in the PR body has been mis-attributed (a PR quoting the origin card was credited to it instead of its own card).
-- Keep CI green (`.github/workflows/ci.yml`). `develop` and `master` are both PR-protected with **two**
-  required checks — `unit` and `admin-e2e` — so a direct push is rejected.
+- **Name the ticket in the PR body.** A PR that implements a ticket names it — `docs/tickets/NNNN-<slug>.md` — in the body's "Why"; the PR is how the work is found, so a ticket referenced only in a commit message is lost. A PR without a ticket states what it is in one line: trivial work is recorded by its PR alone.
+- **CI is not a merge gate here.** `develop` and `master` are both PR-protected, so a direct push is
+  rejected — but the `develop` ruleset requires no status checks and `.github/workflows/ci.yml` is
+  `disabled_manually` on purpose, so a missing, red or never-started check blocks nothing. A build must
+  still be clean — `dotnet build GeneLife.sln`, 0 errors — and that is what a reviewer checks.
 - **Integration suites are a local tool, not a gate** (PO ruling 2026-12-03: runnable locally, not
   mandatory — move fast until a first usable version). The `integration` job is gone (#253): CI only
   *compiles* the project (a build step in the `unit` job, so the suite cannot rot silently), never runs
   it — nothing will run it for you, so run it yourself (`dotnet run --project
   Genelife.Api.IntegrationTests/Genelife.Api.IntegrationTests.csproj`) when your change touches
   persistence, the API wire or a cross-layer contract.
-- Merging is not your job: the auto-lander merges a green PR once the card behind it is `done`. Agents never merge their own PRs, and **only the product owner merges `master`**, by hand.
+- Merging is not your job: **@tech-leader merges into `develop`**, after reading the diff. Agents never
+  merge their own PRs, and **only the product owner merges `master`**, by hand.
 - **Work in your OWN worktree, never in the shared clone — MANDATORY.** `G:/dev/GeneLife` and `G:/dev/GeneLife.Desktop` are the primary checkouts that the team builds, measures and screenshots from. Editing them directly means: any agent that resets them to `develop` deletes your uncommitted work, and any build taken from them silently contains someone else's half-finished change. Create `../.worktrees/<card>` (or `../GeneLife-<handle>`) on your branch, work there, and leave the shared clone on `develop` and clean when you finish. A worker found editing the shared clone has its work moved to a worktree before it continues.
 - After the merge, refresh your worktree: `git fetch origin && git rebase origin/develop`.
 
