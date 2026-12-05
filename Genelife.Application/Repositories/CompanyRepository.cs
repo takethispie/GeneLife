@@ -38,6 +38,12 @@ public class CompanyRepository
         this.map = map;
     }
 
+    /// <summary>
+    /// How far an office may be sited from a home anchor: a small fraction of the walk budget, because the
+    /// intent is "same district", not "anywhere on the map" (GLF-83).
+    /// </summary>
+    private const int HeadquartersSearchRadius = PlayerOnboarding.WalkBudgetTiles / 8;
+
     public NetworkId Add(string name, bool createHeadquarters = true, Money? capital = null,
         TileCoord? headquartersNear = null)
     {
@@ -70,13 +76,15 @@ public class CompanyRepository
 
             if (map is not null)
             {
-                var placement = map.Placement.TryPlace(
-                    officeEntity,
-                    officeId,
-                    BuildingKind.Office,
-                    BuildingFootprints.ForOffice(10),
-                    "Central",
-                    desiredAnchor: headquartersNear);
+                // GLF-83: siting means "near this", not "exactly here" — desiredAnchor is a demand that
+                // fails on a lot a house already occupies, which is what a home anchor is.
+                var placement = headquartersNear is { } near
+                    ? map.Placement.TryPlaceNear(
+                        officeEntity, officeId, BuildingKind.Office,
+                        BuildingFootprints.ForOffice(10), "Central", near, HeadquartersSearchRadius)
+                    : map.Placement.TryPlace(
+                        officeEntity, officeId, BuildingKind.Office,
+                        BuildingFootprints.ForOffice(10), "Central");
                 if (!placement.Success)
                 {
                     networkIds.Remove(officeEntity);

@@ -47,6 +47,7 @@ public sealed class PopulationGenerator
     private readonly RelationshipIndex relationshipIndex;
     private readonly RelationshipService relationshipService;
     private readonly RelationshipOptions relationshipOptions;
+    private int companiesSkipped;
     private int worldSeed = 1;
 
     public PopulationGenerator(
@@ -217,7 +218,9 @@ public sealed class PopulationGenerator
         economy.Emit(new PopulationHealthCheck(
             "generator",
             "Pass",
-            $"{result.Total} genoses, {companyCount} companies, {result.Housed}/{result.Employed + result.Retirement + result.Elderly} adults housed"));
+            $"{result.Total} genoses, {companyCount} companies" +
+            (companiesSkipped > 0 ? $" ({companiesSkipped} could not be sited and were skipped)" : string.Empty) +
+            $", {result.Housed}/{result.Employed + result.Retirement + result.Elderly} adults housed"));
         return result;
     }
 
@@ -537,6 +540,7 @@ public sealed class PopulationGenerator
         if (seats / companyCount < minSeatsPerCompany)
             companyCount = Math.Max(1, seats / minSeatsPerCompany);
 
+        companiesSkipped = 0;
         var companyRepository = new CompanyRepository(world, employmentIndex, networkIds, economy, map: map);
         // GLF-83 colocation: an office is placed against a home anchor, cycling through them so the seats are
         // spread across the districts people actually live in rather than drawn into one corner.
@@ -565,7 +569,11 @@ public sealed class PopulationGenerator
             }
             catch (InvalidOperationException)
             {
-                break;
+                // GLF-83: a company that cannot be sited must not end the loop. `break` here turned one bad
+                // lot into a town with a single company — no postings, no seats, and an invariant that reads
+                // worse while the diff looks like a colocation fix. Skip it, count it, keep the rest.
+                companiesSkipped++;
+                continue;
             }
             economy.Emit(new CompanyCreated(companyId.Value, companyName));
             if (!networkIds.TryGetEntity(companyId, out var company))
