@@ -1,6 +1,6 @@
 # Generate the whole map once at creation
 
-- **Status:** in-progress
+- **Status:** done
 - **PR:** #339
 
 ## Context
