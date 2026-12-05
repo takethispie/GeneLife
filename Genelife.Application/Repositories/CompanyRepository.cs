@@ -45,10 +45,23 @@ public class CompanyRepository
     private const int HeadquartersSearchRadius = PlayerOnboarding.WalkBudgetTiles / 8;
 
     public NetworkId Add(string name, bool createHeadquarters = true, Money? capital = null,
+        TileCoord? headquartersNear = null) =>
+        Add(name, out _, createHeadquarters, capital, headquartersNear);
+
+    /// <summary>
+    /// Creates a company and, when it is asked for one, its headquarters — handing the office
+    /// entity back to the caller. <see cref="PopulationGenerator"/> needs that office to open the
+    /// company's posting, and used to find it by querying every <c>Office</c> in the world once per
+    /// company: O(companies x offices) to recover an entity this method had just created.
+    /// </summary>
+    /// <param name="office">The headquarters entity, or <see cref="Entity.Null"/> when none was created.</param>
+    public NetworkId Add(string name, out Entity office, bool createHeadquarters = true, Money? capital = null,
         TileCoord? headquartersNear = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new ArgumentException("Company name is required.", nameof(name));
+
+        office = Entity.Null;
 
         var entity = world.Create(new CompanyName(name));
         var networkId = networkIds.Allocate(entity);
@@ -74,6 +87,8 @@ public class CompanyRepository
             var officeId = networkIds.Allocate(officeEntity);
             world.Add(officeEntity, officeId);
 
+            office = officeEntity;
+
             if (map is not null)
             {
                 // GLF-83: siting means "near this", not "exactly here" — desiredAnchor is a demand that
@@ -87,6 +102,7 @@ public class CompanyRepository
                         BuildingFootprints.ForOffice(10), "Central");
                 if (!placement.Success)
                 {
+                    office = Entity.Null;
                     networkIds.Remove(officeEntity);
                     world.Destroy(officeEntity);
                     networkIds.Remove(entity);
