@@ -94,7 +94,7 @@ function alone. So the class is correct and unexercised, and *that* is the state
 worth saying out loud: **"regenerate, no edits" is still the policy**, and nothing here tests it either way.
 
 **A radius change is a manifest change, and two artifacts disagree about what that costs.** The milestone's
-decision **D-V8-3** (`docs/plans/roadmap-v8/MILESTONE-v8-playable-town.md:54`) rules the manifest **versioned, not
+decision **D-V8-3** (`docs/plans/ROADMAP.md` §2) rules the manifest **versioned, not
 refused**; `Genelife.Application/Persistence/PersistedMapCodec.cs:176-181` still **throws** on any mismatch. This
 note records both and settles neither: which one is current is a code question (`GLF-17`), and the milestone doc
 carries the same disagreement from its own side. Either way a radius change stays a separate card from P5 — a

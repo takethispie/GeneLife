@@ -232,7 +232,7 @@ nerf volume; average/skilled bands tightened by 0.5%).[30][31] Riot also says ou
 hard set of rules that we must follow, as there are a ton of edge cases"* — the band is a decision rule with a named
 owner, not a law of nature.[31]
 
-**Read for V7.** The band table in `roadmap-v7/STATUS.md` has Band / Population / Target / Value / Source columns. It
+**Read for V7.** The band table in `docs/plans/ROADMAP.md` §3 has Band / Population / Target / Value / Source columns. It
 has **no owner and no review cadence**, and nothing records *why* a target has its value or when it last changed. The
 prior art says those three additions — owner, cadence, recorded change — are the difference between an acceptance
 criterion and a report row.
@@ -297,7 +297,7 @@ suggested from the existing board record; the routing decision is @tech-leader's
 |---|---|---|---|---|
 | **D1** | Company failure rate: target it or delete the band? | A metric that is identically 0 is a dead mechanism; POM/Oreskes order is *verify the mechanism, then confirm the rate*[18][25]; the external range already exists in the sibling doc | Verify whether bankruptcy is **reachable** first. If yes → the mechanism is the work item and the target is the external range. If no → **delete the band**, do not target it[25] | pedro / main-dev |
 | **D2** | Health warnings and reproduction warnings have no target | No external analogue exists for counts of an application's own checks; the standard response is a structural criterion plus a stated evidence level[23][25] | Convert to structural criteria — **Fail count = 0**, each underlying threshold cited or explicitly marked sim-specific — and name the **harness** in the report so the 61-vs-3 confusion cannot recur[1] | pedro |
-| **D3** | Who owns a band? | An objective needs an owner empowered to trade off, plus a review cadence; band changes should be recorded decisions, not silent constant edits[28][30][31] | Add **Owner** and **Review cadence** columns to the `roadmap-v7/STATUS.md` band table, and record every band change as *who / why / from → to* | tech-leader |
+| **D3** | Who owns a band? | An objective needs an owner empowered to trade off, plus a review cadence; band changes should be recorded decisions, not silent constant edits[28][30][31] | Add **Owner** and **Review cadence** columns to the band table in `docs/plans/ROADMAP.md` §3, and record every band change as *who / why / from → to* | tech-leader |
 | **D4** | The band narrative rots | Living documentation: make the record executable so drift fails a build[34][35]; GeneLife's own `DocsConsistencyTests` is the local precedent[1] | Assert the numbers the gate can also produce; **name the harness** for any number it cannot. No narrative figure that the gate can check should live only in prose[1] | gabrielo (docs guard) |
 | **D5** | A band failure costs a bisect | A failure needs both a **naming message** and a **self-contained artifact**[15][16] | Failure message names band, population, seed, observed value, target, report file and aggregate — and the report file is treated as the failure's artifact, as Factorio's desync report is[15][16] | pedro |
 | **D6** | Is the gate calibrated into passing? | POM's gold standard is an **independent** prediction; a fact you calibrated to is not evidence of structural realism[18][19][22] | Hold out **one scale or seed** from the rebalance set and assert the bands there. One assertion; it is the cheapest structural-realism check available[18][19] | pedro |
@@ -361,7 +361,7 @@ Stated explicitly, so the analogies are not over-read:
 
 ## Sources
 
-[1] https://github.com/takethispie/GeneLife — GeneLife repository (docs/plans/roadmap-v7, docs/research)
+[1] https://github.com/takethispie/GeneLife — GeneLife repository (docs/plans/ROADMAP.md, docs/research)
 [2] https://arxiv.org/abs/2411.00114 — Project Sid: Many-agent simulations toward AI civilization (Altera, 2024)
 [3] https://arxiv.org/pdf/2411.10109v1 — Generative Agent Simulations of 1,000 People (Park et al., 2024)
 [4] https://arxiv.org/html/2502.08691 — AgentSociety: Large-Scale Simulation of LLM-Driven Generative Agents (Piao et al., 2025)

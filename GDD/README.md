@@ -45,7 +45,7 @@ game's identity must cite the product owner's ruling.
 | 06 | [Social & Shared World](06-social-and-shared-world.md) | Draft v0.5 | roberto |
 | 07 | [UI/UX Design Language & Screens](07-ui-ux.md) | Draft v0.6 + [mockups](mockups/index.html) | adriano |
 | 08 | [Technical Architecture & Constraints](08-technical-architecture.md) | Draft v0.4 | tech-leader (co-author) |
-| 09 | [Roadmaps Ahead](09-roadmaps.md) | Draft v0.4 | tech-leader (co-author) |
+| 09 | [Roadmaps Ahead](09-roadmaps.md) | Draft v0.5 | tech-leader (co-author) |
 | 10 | [Risks & Open Questions](10-risks-and-open-questions.md) | Draft v0.5 | roberto |
 | 11 | [Design Vignettes](11-design-vignettes.md) | Draft | roberto |
 
@@ -85,12 +85,13 @@ server-authoritative town can host for many players at once.
 | 0.12 | 2026-12-04 | jim (Game Designer; recording the orchestrator's ruling) | Chapter 07 v0.5: **§7.2.2(b) amended** — the soma ring's fourth quarter is **bladder**, not *resolve*. `resolve` is not a simulated need: the server publishes exactly `Hunger`, `Energy`, `Hygiene` and `Bladder` (`Genelife.Contracts/Dtos/GenosStatus.cs:9-12`; component `Genelife.Domain/Components/Gen/Needs.cs:8-11`), so a ring keyed to it could not be asserted against a value that does not exist. The ruling, and the client acceptance line it unblocks, are recorded in `GeneLife.Desktop` `docs/track04-design-acceptance.md` §2b and §7. No other chapter changed. |
 | 0.13 | 2026-12-04 | jim (Game Designer) | **Mockup copy sweep (GLF-11, PR #266).** The four pages that still sold a *resolve* stat now name the fourth published need — `Resolve` → **Bladder** on the genos sheet (55 · falling), and `05-market-budget`, `07-interior-cutaway`, `08-life-legacy` drop the stat for mood or money phrasing — so the mockups agree with chapter 07 v0.5’s bladder quarter; copy only, no pixel, colour, layout or contrast change, and no chapter moved. |
 | 0.14 | 2026-12-04 | jim (Game Designer) | Chapter 07 v0.6: **§7.2.2(e) amended** — the dollhouse paragraph no longer implies a richer interior than V1 ships. It cites the closed room/object vocabulary in `GeneLife.Desktop/docs/track05-interiors-spec.md` (track 05: nine room types, thirteen object types, one affordance per object), records the three dwelling-occupancy states (`occupied` / `no household — vacant` / `not-a-dwelling`), scopes V1 to a one-level roof cutaway, and states its two limits: **no in-room marker** pending the `InteriorLocation` schema decision (GLF-21), and **one home tag** (`eat-at`) until the pantry and item list are published as a read (G-3/GLF-19). The “Kitchen — cook” example is dropped: cooking has no action type and is deferred. No other chapter moved. |
+| 0.15 | 2026-12-05 | roberto | Chapter 09 v0.5: the chapter now describes **one roadmap, no versions** — `docs/plans/ROADMAP.md` is the authoritative delivery record, the versioned and release roadmaps were deleted (their text stays in git history at `5984fb3`), and the phase/dependency view is restated against what is actually delivered (V8 reached; worldgen P6 deferred; V7's operator-plane and persistence tracks open). No other chapter moved. |
 
 ---
 
 ## 5. Grounding and provenance
 
 This GDD is **grounded in the shipped project**, not invented. Where it states what exists,
-it reflects the V1–V6 roadmaps and the shared GeneLife memory; where it states what the game
+it reflects the one roadmap (`docs/plans/ROADMAP.md`) and the shared GeneLife memory; where it states what the game
 *is meant to be*, it cites the product owner's ruling. External references (Sims, GTA, Dwarf
 Fortress) are cited as **design lineage**, not as assets or mechanics to copy.

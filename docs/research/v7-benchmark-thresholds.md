@@ -221,7 +221,7 @@ report shape); `Genelife.Performance.Tests/Release/FamilyReleaseScenarioTests.cs
 `Genelife.Domain/Housing/HousingSnapshot.cs` (`HousingHealth`, 7 checks + thresholds);
 `Genelife.Domain/Family/ReproductionInvariants.cs` (9 Fail / 5 Warn kinds);
 `Genelife.Application/Systems/PopulationMetricsSystem.cs:152` (`ReplacementRate = births/deaths`, dead-branch constants);
-`docs/plans/roadmap-v7/{README.md,STATUS.md}`; `docs/plans/roadmap-v4/STATUS.md` (61 / 4);
+`docs/plans/ROADMAP.md` (the band table and the V4/V7 rows; the 61 / 4 figures were V4's);
 commits `ede655b`, `558142d`, `837c856`, `5ddc300`.
 
 **External** — [Fed FEDS 2020-089, *Business Exit During the COVID-19 Pandemic*](https://www.federalreserve.gov/econres/feds/files/2020089pap.pdf)

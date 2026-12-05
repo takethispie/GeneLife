@@ -12,7 +12,8 @@ per-building payloads"*. The answer is: **a new scoped payload, not a per-buildi
 ## 1. What the server must own
 
 Everything that decides *state*, which is the same rule the client already follows (*"server authority everywhere …
-the browser never mutates the world"*, `docs/plans/ROADMAPS.md:90`).
+the browser never mutates the world"* — the standing rule in
+[`docs/plans/ROADMAP.md`](../../plans/ROADMAP.md) §4).
 
 | The server owns | Today | With interiors |
 |---|---|---|

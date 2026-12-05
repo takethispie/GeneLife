@@ -12,8 +12,8 @@ an open research question.** Both V6 opt-ins are already resolved in the tree:
 
 | Opt-in | State | Evidence |
 |---|---|---|
-| `SimulationEngine.StaggerCadence` (cadence phase spread) | Implemented, **default ON** | Release re-measurement merged in `cf36bda` (LoadHarness — blind to the heavy monthly systems and to a 1-in-100 spike); superseded by the real-population measurement in `docs/plans/roadmap-v6/02-lock-and-cadence-structure/tech/03-cadence-phase-staggering.md` and `IMPLEMENTATION.md` (5k month boundary 56–62 ms → 2–20 ms, production overruns 3 → 0) |
-| `SimulationEngine.ParallelSystems` (Arch `InlineParallelEntityQuery` passes) | **Removed entirely** — passes are serial-only | `65df943` *"fix(sim): remove parallel passes that leaked foreground threads"*; `docs/plans/roadmap-v6/IMPLEMENTATION.md` step 3.2 |
+| `SimulationEngine.StaggerCadence` (cadence phase spread) | Implemented, **default ON** | Release re-measurement merged in `cf36bda` (LoadHarness — blind to the heavy monthly systems and to a 1-in-100 spike); superseded by the real-population measurement recorded in `docs/plans/ROADMAP.md` §1 (V6: 5k month boundary 56–62 ms → 2–20 ms, production overruns 3 → 0) |
+| `SimulationEngine.ParallelSystems` (Arch `InlineParallelEntityQuery` passes) | **Removed entirely** — passes are serial-only | `65df943` *"fix(sim): remove parallel passes that leaked foreground threads"*; V6 step 3.2, recorded in `docs/plans/ROADMAP.md` §1 |
 
 **Do not conflate two different band misses.** They are distinct causes and the distinction is easy to
 get wrong in a report:
@@ -180,9 +180,7 @@ separate measurement*.
 ## Sources
 
 **In-repo (verified at `4bba63a`)**
-- `docs/plans/roadmap-v6/IMPLEMENTATION.md` — opt-in decisions, measurements, deviations, known follow-ups
-- `docs/plans/roadmap-v6/03-architecture-and-parallelism/{summary.md,tech/02-parallel-independent-systems.md}`
-- `docs/plans/roadmap-v6/02-lock-and-cadence-structure/tech/03-cadence-phase-staggering.md`
+- `docs/plans/ROADMAP.md` §1 (V6) — opt-in decisions, measurements, deviations and known follow-ups as delivered
 - `Genelife.Application/Systems/ISimulationSystem.cs` (`Cadence.ShouldRun`, `Offset`), `SystemRegistry.cs:70-72`
 - `Genelife.Application/Services/SimulationEngine.cs` (`StaggerCadence` :223, `EnsureSnapshotConsumer` :705-719)
 - `Genelife.Domain.Tests/Systems/EveryTickSystemsTests.cs`

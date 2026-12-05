@@ -59,12 +59,13 @@ What must be true when this is done, as observable statements.
 - `docs/plans/company-revenue-visibility-plan.md`
 ```
 
-## References: research and plans only — NEVER roadmaps
+## References: research and plans only — NEVER the roadmap
 
 A ticket may cite files under `docs/research/` and `docs/plans/` (individual plan documents).
-It must **not** reference roadmaps — not `docs/plans/ROADMAPS.md`, not `docs/plans/roadmap-v*/`,
-not `docs/plans/release-roadmap-*/`. Roadmaps are direction, not work; a ticket points at the
-evidence and the plan that justify it.
+It must **not** reference the roadmap — not `docs/plans/ROADMAP.md`, and not any versioned or
+release roadmap path (those were deleted; see the history note in `ROADMAP.md`). There is now
+exactly one roadmap, and it is still not citable: roadmaps are direction, not work; a ticket
+points at the evidence and the plan that justify it.
 
 ## Rules
 

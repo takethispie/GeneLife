@@ -3,7 +3,7 @@
 **Author:** @roberto (Solution Researcher) · **Date:** 2026-11-27 · **Branch:** `docs/roberto/godot-client-decision`
 **Decided by:** the product owner, 2026-11-27 — direct instruction, not raised as a board card
 **Status:** decided and binding for the next Godot client work
-**Constrained by:** [Roadmap V3](../plans/roadmap-v3/README.md) (*"no client-authoritative simulation"*) and the
+**Constrained by:** [the roadmap](../plans/ROADMAP.md) §1, V3 (*"no client-authoritative simulation"*), and the
 standing deprioritisation of balance and performance work
 
 ---
@@ -99,7 +99,7 @@ survive untouched — only the target framework number changes.
   the .NET 10 SDK; Script family builds the C# project.
 - [GdUnit4](https://github.com/godot-gdunit-labs/gdUnit4) / [GdUnit4Net](https://github.com/godot-gdunit-labs/gdUnit4Net)
   — GDScript **and** C# test support.
-- [Roadmap V3 — Browser Game Client](../plans/roadmap-v3/README.md) — the no-client-authoritative-simulation rule
+- [The roadmap](../plans/ROADMAP.md) §1, V3 — the no-client-authoritative-simulation rule
   this record inherits.
 - Repo state at time of writing: 15 `*.csproj`, all `<TargetFramework>net10.0</TargetFramework>`.
 - Negative result worth keeping: **no official Godot MCP server and no `llms.txt`**
