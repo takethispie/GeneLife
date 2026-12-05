@@ -38,7 +38,8 @@ public class CompanyRepository
         this.map = map;
     }
 
-    public NetworkId Add(string name, bool createHeadquarters = true, Money? capital = null)
+    public NetworkId Add(string name, bool createHeadquarters = true, Money? capital = null,
+        TileCoord? headquartersNear = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new ArgumentException("Company name is required.", nameof(name));
@@ -74,7 +75,8 @@ public class CompanyRepository
                     officeId,
                     BuildingKind.Office,
                     BuildingFootprints.ForOffice(10),
-                    "Central");
+                    "Central",
+                    desiredAnchor: headquartersNear);
                 if (!placement.Success)
                 {
                     networkIds.Remove(officeEntity);
