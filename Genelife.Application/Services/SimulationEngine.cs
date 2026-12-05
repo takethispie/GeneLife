@@ -643,6 +643,7 @@ private readonly NetworkIdRegistry networkIds = new();
             systems.Register(new JobGrowthSystem(world, networkIds, economy, employmentIndex, mapContext));
             systems.Register(new JobSeekerSystem(world, 100, economy));
             systems.Register(new HousingDevelopmentSystem(world, economy, mapContext));
+            systems.Register(new WealthWindowSystem(world, economy));
             systems.Register(new EconomyMetricsSystem(world, economy));
             systems.Register(new HousingMetricsSystem(world, economy));
             systems.Register(new UtilityConsumptionSystem(

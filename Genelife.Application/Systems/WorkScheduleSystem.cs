@@ -65,6 +65,10 @@ public class WorkScheduleSystem : ISimulationSystem
     {
         var missingSchedules = new List<Entity>();
         var events = new List<object>();
+        // GLF-67: payments are DEFERRED until the query has finished. Paying inside the iteration would
+        // add a WageDay component to an entity the query is walking — a structural change mid-iteration,
+        // which is the classic source of a native fault in a long run.
+        var dueShiftPays = new List<(Entity Entity, decimal Fraction)>();
 
         world.Query(in query, (Entity entity, ref Employee employee, ref Lifecycle lifecycle,
             ref Needs needs, ref CurrentAction action) =>
@@ -126,7 +130,7 @@ public class WorkScheduleSystem : ISimulationSystem
                         LifeSystemHelpers.NetworkIdOf(world, employee.Office), tick));
                     // GLF-67: wages post at SHIFT END, once per in-game day per employee — a day is the
                     // posting period, the shift is when the money moves inside it.
-                    PayAttendedShift(entity, tick, 1m);
+                    dueShiftPays.Add((entity, 1m));
                 }
                 else
                 {
@@ -163,6 +167,10 @@ public class WorkScheduleSystem : ISimulationSystem
             events.Add(new ShiftStarted(LifeSystemHelpers.NetworkIdOf(world, entity),
                 LifeSystemHelpers.NetworkIdOf(world, employee.Office), tick));
         });
+
+        // Outside the query: adding a component here cannot invalidate the iteration above.
+        foreach (var (entity, fraction) in dueShiftPays)
+            PayAttendedShift(entity, tick, fraction);
 
         foreach (var entity in missingSchedules)
         {

@@ -12,6 +12,12 @@ namespace Genelife.Application.Systems;
 /// <summary>
 /// Yearly economy snapshot. Reads only; persists through the outbound event
 /// channel and keeps the last 50 years in memory for the admin.
+///
+/// <para><b>Gini definition (GLF-67): measured as the Gini of each life's MEAN (wallet + savings) sampled
+/// across the snapshot window</b> — one sample per in-game day via <see cref="WealthWindowSystem"/>, up to
+/// <c>DaysPerMonth × 12</c> points per living life — <b>because rent and wages post on different periods: an
+/// instantaneous snapshot measures the payment calendar, not the distribution.</b> The window is reset when
+/// a snapshot is taken, so consecutive snapshots describe consecutive periods.</para>
 /// </summary>
 public class EconomyMetricsSystem : ISimulationSystem
 {
@@ -140,11 +146,12 @@ public class EconomyMetricsSystem : ISimulationSystem
             vacancy,
             wageShare,
             profitShare,
-            Gini(wealth),
+            Gini(economy.WealthWindow.Samples > 0 ? economy.WealthWindow.MeansInCents() : wealth),
             0,
             bankrupt,
             companyFailureRate);
 
+        economy.WealthWindow.Reset();
         economy.MetricHistory.Add(snapshot);
         if (economy.MetricHistory.Count > 50)
             economy.MetricHistory.RemoveAt(0);
