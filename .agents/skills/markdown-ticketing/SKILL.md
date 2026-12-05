@@ -68,6 +68,11 @@ evidence and the plan that justify it.
 
 ## Rules
 
+- **Filing is not starting.** A ticket is a record of a unit of work, not a queue entry and not a
+  commitment by anyone to do it: filing one, or a batch of them, starts nothing and assigns nothing.
+  A filed ticket is `open`; it becomes `in-progress` only when someone is actually on it, and its
+  `PR` cell stays `—` until an implementation PR exists. Work never begins from a ticket unless it
+  has been asked for.
 - **One ticket = one unit of work that can land as one PR.** If it needs two PRs, file two tickets.
 - **Do not file a ticket for trivial work** (a typo, a one-line fix): the PR is the record.
 - **A ticket is not a plan.** No multi-week schedules, no phases; the plan lives in `docs/plans/`.
