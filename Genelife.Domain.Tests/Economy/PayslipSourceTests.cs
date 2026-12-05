@@ -25,13 +25,13 @@ public sealed class PayslipSourceTests
     private const long Tick = 2 * 9_600; // day 2 at the default clock
 
     private static (World World, EconomyContext Economy, Entity Company, Entity Employee, PayrollSystem Payroll) Fixture(
-        decimal companyCapitalUnits)
+        decimal companyCapitalUnits, decimal incomeTaxRate = 0.20m)
     {
         var world = World.Create();
         var economy = new EconomyContext(world, options: new EconomyOptions
         {
             // Chosen to divide 100 cents exactly: tax 20, employee pension 5, employer pension 7.
-            IncomeTaxRate = 0.20m,
+            IncomeTaxRate = incomeTaxRate,
             EmployeePensionRate = 0.05m,
             EmployerPensionRate = 0.07m,
         });
@@ -102,6 +102,28 @@ public sealed class PayslipSourceTests
         Assert.True(paid.UnpaidGrossCents > 0, "a company that cannot fund the cycle must state a remainder");
         Assert.True(paid.UnpaidNetCents > 0, "the unpaid net is part of the remainder too");
         Assert.Equal(paid.GrossCents, paid.NetCents + paid.TaxCents + paid.EmployeePensionCents + paid.UnpaidGrossCents);
+
+        world.Dispose();
+    }
+
+    [Fact]
+    public void A_withholding_rate_above_100_percent_states_no_remainder_rather_than_a_negative_one()
+    {
+        // EconomyOptions does not validate the withholding rates, so a tax rate above 100% is a
+        // configuration a payslip can be asked to print. Net is clamped to zero at plan time and the
+        // employee side then withholds 155 cents against a 100-cent gross; the remainder is 0, not -55.
+        var (world, economy, _, employee, payroll) = Fixture(companyCapitalUnits: 10_000m, incomeTaxRate: 1.50m);
+
+        var paid = Emitted(world, economy, payroll, employee);
+
+        Assert.Equal(100, paid.GrossCents);
+        Assert.Equal(0, paid.NetCents);
+        Assert.Equal(150, paid.TaxCents);
+        Assert.Equal(5, paid.EmployeePensionCents);
+
+        // The clamp: a payslip may never show a negative "what the cycle still owed".
+        Assert.Equal(0, paid.UnpaidGrossCents);
+        Assert.Equal(0, paid.UnpaidNetCents);
 
         world.Dispose();
     }
