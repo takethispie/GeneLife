@@ -40,15 +40,21 @@ public class HousingSystemTests
         system.Update(100, SimulationClock.Default);
         Assert.Equal(paidOnce, world.Get<Wallet>(genos).Balance);
 
+        // GLF-67: rent posts DAILY at 1/DaysPerMonth, and "months behind" is derived from the arrears.
+        // One missed posting is a day's rent, not a month, so a month behind needs DaysPerMonth postings.
         world.Get<Wallet>(genos).Balance = Money.Zero;
-        system.Update(200, SimulationClock.Default);
+        var day = SimulationClock.Default.TicksPerDay;
+        for (var i = 1; i <= SimulationClock.Default.DaysPerMonth; i++)
+            system.Update(SimulationClock.Default.TicksPerMonth - (SimulationClock.Default.DaysPerMonth - i) * day,
+                SimulationClock.Default);
         var missed = world.Get<Household>(household);
         Assert.True(missed.RentArrears.IsPositive);
-        Assert.Equal(1, missed.ArrearsCycles);
-        Assert.True(missed.UtilityArrears.IsPositive);
+        Assert.Equal(1, missed.ArrearsCycles);       // one month behind, in days
+        Assert.True(missed.UtilityArrears.IsPositive,
+            $"rentArrears={missed.RentArrears} cycles={missed.ArrearsCycles} utilArrears={missed.UtilityArrears} lastUtilTick={missed.LastUtilityTick}");
 
         world.Get<Wallet>(genos).Balance = new Money(500_00);
-        system.Update(300, SimulationClock.Default);
+        system.Update(2L * SimulationClock.Default.TicksPerMonth, SimulationClock.Default);
         var cleared = world.Get<Household>(household);
         Assert.Equal(Money.Zero, cleared.RentArrears);
         Assert.Equal(0, cleared.ArrearsCycles);

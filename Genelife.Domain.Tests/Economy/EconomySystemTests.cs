@@ -224,8 +224,10 @@ public class EconomySystemTests
                 var before = economy.TotalMoneySupply();
                 system.Update(new SimulationContext(tick, 1f / 20f, economy.Clock));
                 var after = economy.TotalMoneySupply();
+                // GLF-67: UBI posts daily at 1/DaysPerMonth of the monthly quote.
                 var expected = system.Name == "BasicIncome"
-                    ? economy.Options.UniversalBasicIncome * 10
+                    ? economy.Options.UniversalBasicIncome
+                        .Multiply(1m / economy.Clock.DaysPerMonth) * 10
                     : Money.Zero;
                 if (after - before != expected)
                     Assert.Fail($"Money delta {after - before} at tick {tick} in {system.Name}, expected {expected}");
@@ -281,8 +283,11 @@ public class EconomySystemTests
         for (var tick = 1; tick <= ticks; tick++)
             registry.Update(new SimulationContext(tick, 1f / 20f, economy.Clock));
 
-        var expectedUbi = economy.Options.UniversalBasicIncome
-            * (10 * (int)(ticks / (int)economy.Clock.ParseDuration(economy.Options.BasicIncomeInterval)));
+        // GLF-67: UBI is quoted per month and posted per DAY at 1/DaysPerMonth of the quote, so the
+        // identity counts postings, not months — and uses the same prorated figure the system pays
+        // (rounding included), because a cent of drift per posting accumulates over 3,600 days.
+        var perPosting = economy.Options.UniversalBasicIncome.Multiply(1m / economy.Clock.DaysPerMonth);
+        var expectedUbi = perPosting * (10 * (int)(ticks / economy.Clock.TicksPerDay));
         Assert.Equal(before + expectedUbi, economy.TotalMoneySupply());
     }
 }

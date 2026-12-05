@@ -33,7 +33,7 @@ public class HousingScenarioTests
             ComfortableUnits = 8,
             ShelterBeds = 4
         }, seed: 11);
-        scenario.RunMonths(24, monthlyIncomePerAdult: 200m);
+        scenario.RunDays(24 * 30, monthlyIncomePerAdult: 200m);
 
         var stats = scenario.Stats();
         Assert.True(stats.Housed + stats.Sheltered >= (int)Math.Ceiling(stats.Households * 0.75),
@@ -54,7 +54,7 @@ public class HousingScenarioTests
             BasicUnits = 26,
             ShelterBeds = 4
         }, seed: 12);
-        scenario.RunMonths(24, monthlyIncomePerAdult: 0m);
+        scenario.RunDays(24 * 30, monthlyIncomePerAdult: 0m);
 
         var stats = scenario.Stats();
         Assert.True(stats.Arrears > 0m || stats.PeakArrears > 0m, stats.ToString());
@@ -80,7 +80,7 @@ public class HousingScenarioTests
         scenario.Economy.HousingOptions.ConstructionVacancyTrigger = 0.05m;
 
         var before = scenario.UnitCount;
-        scenario.RunMonths(12, monthlyIncomePerAdult: 180m, runDevelopment: true);
+        scenario.RunDays(12 * 30, monthlyIncomePerAdult: 180m, runDevelopment: true);
 
         Assert.True(scenario.UnitCount > before, $"units {before} -> {scenario.UnitCount}");
         Assert.Empty(scenario.Economy.Housing.Verify());
@@ -98,7 +98,7 @@ public class HousingScenarioTests
             BasicUnits = 0,
             ShelterBeds = 3
         }, seed: 14);
-        scenario.RunMonths(6, monthlyIncomePerAdult: 0m);
+        scenario.RunDays(6 * 30, monthlyIncomePerAdult: 0m);
 
         var stats = scenario.Stats();
         Assert.True(stats.Sheltered + stats.Homeless > 0, stats.ToString());
@@ -160,12 +160,19 @@ internal sealed class ScenarioHarness : IDisposable
         world.Add(developer, account);
     }
 
-    public void RunMonths(int months, decimal monthlyIncomePerAdult, bool runDevelopment = false)
+    /// <summary>
+    /// GLF-67: rent posts <b>daily</b>, so the scenario's step is a <b>day</b> ("a day is the posting period,
+    /// a month is a quote"). The income figure stays monthly — it is credited as 1/DaysPerMonth of the quote
+    /// each day, exactly as a wage is quoted per cycle and posted per day — so a 24-month scenario keeps its
+    /// monthly income constant and its totals comparable.
+    /// </summary>
+    public void RunDays(int days, decimal monthlyIncomePerAdult, bool runDevelopment = false)
     {
-        for (var i = 0; i < months; i++)
+        var daysPerMonth = Math.Max(1, Economy.Clock.DaysPerMonth);
+        for (var i = 0; i < days; i++)
         {
-            tick += Economy.Clock.TicksPerMonth;
-            TopUp(monthlyIncomePerAdult);
+            tick += Economy.Clock.TicksPerDay;
+            TopUp(monthlyIncomePerAdult / daysPerMonth);
             modifiers.Update();
             rent.Update(tick, Economy.Clock);
             peakArrears = Math.Max(peakArrears, CurrentArrears());
