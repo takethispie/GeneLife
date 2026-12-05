@@ -53,17 +53,53 @@ public sealed class HomeColocationInvariantTests
         Assert.NotEmpty(offices);
         Assert.NotEmpty(homes);
 
-        var offenders = new List<string>();
-        var worst = -1;      // -1 = no route at all (a home whose district has no office in reach)
-        foreach (var home in homes)
+        // ONE multi-source BFS from the offices outward, labelling homes as they are reached, and stopping
+        // as soon as every home is labelled. A per-home search is the same answer computed the expensive way
+        // (and it is what made an earlier version of this test run for tens of minutes); the invariant only
+        // needs, for each home, the distance to the nearest office.
+        var officeTiles = new List<(int X, int Y)>(offices.Select(tile => (tile.X, tile.Y)));
+        var homeSet = new HashSet<long>(homes.Select(home => Key((home.X, home.Y))));
+        var distances = new Dictionary<long, int>(homes.Count);
+        var worst = -1;
+
+        var visited = new HashSet<long>();
+        var queue = new Queue<(int X, int Y, int Distance)>();
+        foreach (var (x, y) in officeTiles)
         {
-            var nearest = NearestRouted(map, home, offices);
-            if (nearest < 0 || nearest > Budget)
+            visited.Add(Key((x, y)));
+            queue.Enqueue((x, y, 0));
+        }
+
+        while (queue.Count > 0 && distances.Count < homeSet.Count)
+        {
+            var (x, y, distance) = queue.Dequeue();
+            if (distance > Budget)
+                continue;
+
+            if (homeSet.Contains(Key((x, y))) && !distances.ContainsKey(Key((x, y))))
             {
-                worst = nearest < 0 ? -1 : Math.Max(worst, nearest);
-                offenders.Add($"home {home.X},{home.Y} -> nearest office {(nearest < 0 ? "no route" : nearest.ToString())}");
+                distances[Key((x, y))] = distance;
+                worst = Math.Max(worst, distance);
+            }
+
+            foreach (var (dx, dy) in Neighbours)
+            {
+                var nx = x + dx;
+                var ny = y + dy;
+                var key = Key((nx, ny));
+                if (!visited.Add(key))
+                    continue;
+                var tile = new TileCoord(nx, ny);
+                if (!map.IsInBounds(tile) || !map.IsWalkable(tile))
+                    continue;
+                queue.Enqueue((nx, ny, distance + 1));
             }
         }
+
+        var unlabelled = homes.Where(home => !distances.ContainsKey(Key((home.X, home.Y)))).ToList();
+        var offenders = unlabelled
+            .Select(home => $"home {home.X},{home.Y} -> nearest office no route within {Budget}")
+            .ToList();
 
         File.WriteAllText("/tmp/glf83-colocation.txt", new StringBuilder()
             .AppendLine($"homes={homes.Count} offices={offices.Count} shops={shops.Count} budget={Budget}")
@@ -80,30 +116,12 @@ public sealed class HomeColocationInvariantTests
         engine.Shutdown();
     }
 
+    private static readonly (int X, int Y)[] Neighbours = { (0, -1), (0, 1), (-1, 0), (1, 0) };
+
+    private static long Key((int X, int Y) tile) => ((long)tile.X << 32) ^ (uint)tile.Y;
+
     private static TileCoord EntryOf(World world, Entity building) =>
         world.IsAlive(building) && world.Has<Placement>(building)
             ? world.Get<Placement>(building).Entry
             : default;
-
-    /// <summary>
-    /// Routed distance to the nearest building: Manhattan first (free), then the pathfinder bounded by the
-    /// budget — a route longer than the budget is not a route, which is exactly what the rule says.
-    /// </summary>
-    private static int NearestRouted(WorldMap map, TileCoord from, List<TileCoord> targets)
-    {
-        var best = -1;
-        foreach (var target in targets)
-        {
-            var manhattan = Math.Abs(target.X - from.X) + Math.Abs(target.Y - from.Y);
-            if (manhattan > Budget && (best < 0 || manhattan >= best))
-                continue;
-            var path = TilePathfinder.FindPath(map, from, target, Budget);
-            if (path is null)
-                continue;
-            var length = path.Count - 1;
-            if (best < 0 || length < best)
-                best = length;
-        }
-        return best;
-    }
 }
