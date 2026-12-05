@@ -34,8 +34,14 @@ namespace Genelife.UnitTests.Admin;
 /// comma decimal separator hashes the same text.</para>
 ///
 /// <para>The pin was taken at <b>300 genoses, seed 1, the product extent</b> (16 000²) because that
-/// is the largest population the <i>pre-optimisation</i> generator could be measured end to end
-/// (870 s; at 2 500 it did not finish in 35 minutes). It is the world <c>develop</c> produced
+/// was the largest population the <i>pre-optimisation</i> generator could be measured end to end:
+/// 300 genoses took 870 s, and at 2 500 the pre-<c>perf/takethispie/cold-worldgen-hot-paths</c>
+/// generator did not finish in 35 minutes. That ceiling is historical. The cut-over to dense
+/// generation at creation (#339, <c>docs/tickets/0006-bulk-map-generation-at-creation.md</c>) makes
+/// a 2 500-genos product world a matter of minutes, so raising <c>Population</c> to the product
+/// population is now a live choice for whoever fixes
+/// <c>docs/tickets/0001-a-fresh-town-has-no-jobs.md</c> — a decision about what the pin should
+/// cover, not a constraint this test is stuck with. It is the world <c>develop</c> produced
 /// before <c>perf/takethispie/cold-worldgen-hot-paths</c>, and it hashed to
 /// <c>A56F3C4C7ACAE0492EE15904DC38E1E056F3585FB54AA26BE1A1644959C89E80</c> both before and
 /// after the placement-cursor, DirectHire, office-lookup and lot-index changes. Re-pin

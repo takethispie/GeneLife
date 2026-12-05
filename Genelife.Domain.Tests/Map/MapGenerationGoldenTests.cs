@@ -67,9 +67,12 @@ namespace Genelife.UnitTests.Map;
 /// (kept until P6) frontage on the lot lattice — a lot is buildable only when one of its
 /// edges is a road, and 128² seed 31 has no road tiles at all. Below the product extent the
 /// historical classifier is therefore the world, byte-for-byte the world before the
-/// cut-over, and every digest below is the one this file pinned before #209. At the product
-/// extent the pipeline world is unchanged, which is why
-/// <see cref="Product_world_is_generated_as_one_dense_plane"/> keeps its #209 value.
+/// cut-over, and every digest below is the one this file pinned before #209. The production
+/// cut-over to dense generation at creation (#339) left those digests untouched. The product
+/// extent is pinned differently —
+/// <see cref="Product_world_is_generated_as_one_dense_plane"/> asserts the plane's shape and the
+/// number of pipeline executions, not a tile digest, so there is no product-extent digest to go
+/// looking for.
 /// </para>
 /// </summary>
 public class MapGenerationGoldenTests
