@@ -4,6 +4,7 @@ using Genelife.Api.Repositories;
 using Genelife.Components.Company;
 using Genelife.Components.Employment;
 using Genelife.Components.Finance;
+using Genelife.Components.Consumption;
 using Genelife.Components.Gen;
 using Genelife.Components.Housing;
 using Genelife.Components.Life;
@@ -177,6 +178,13 @@ public sealed class PopulationGenerator
         economy.Life.Index.Rebuild(world);
         economy.Life.Immigration.TargetPopulation = economy.Life.Index.TotalLiving;
         economy.Housing.Rebuild(world);
+
+        // GLF-67: the city's utility infrastructure is a property of the CITY, not of the calendar.
+        // Until now water/electricity networks, building links and household meters were created by the
+        // monthly UtilityConsumptionSystem, so a fresh world had none until the first month boundary — on
+        // the product clock that is four real hours of un-metered households, and in a compressed test
+        // clock it is none at all when the test ticks less than a month. Created here, at generation.
+        BootstrapUtilities();
 
         var issues = LifecycleInvariants.Verify(world, economy.Life.Policy);
         if (issues.Count > 0)
@@ -558,6 +566,49 @@ public sealed class PopulationGenerator
         }
 
         return companyCount;
+    }
+
+    /// <summary>
+    /// Create the city's utility networks, building links and household meters at generation time (GLF-67).
+    /// Idempotent: the monthly consumption pass re-ensures them, and an existing network is left alone.
+    /// </summary>
+    private void BootstrapUtilities()
+    {
+        var utilities = new Genelife.Consumption.UtilityNetworkService(
+            world,
+            economy,
+            entity => networkIds.AllocateInfrastructure(entity));
+        utilities.EnsureNetworks();
+        utilities.EnsureBuildingLinks();
+
+        // Collected first: adding a component inside a query iteration is the write-during-iteration
+        // defect this same card removed from the work schedule.
+        var households = new List<Entity>();
+        world.Query(in new QueryDescription().WithAll<Household>(),
+            (Entity entity, ref Household _) => households.Add(entity));
+        foreach (var household in households)
+        {
+            if (!world.IsAlive(household) || world.Has<HouseholdMeter>(household))
+                continue;
+            world.Add(household, new HouseholdMeter
+            {
+                WaterLevel = ServiceLevel.Full,
+                ElectricityLevel = ServiceLevel.Full
+            });
+        }
+
+        // Store stock is the same shape (GLF-67): the grocery shelves used to be filled by a clock-driven
+        // pass, so a world less than one month old had shops with nothing on them. Shelves are a property
+        // of the shop, filled when the shop exists.
+        var grocery = new Genelife.Consumption.GroceryStoreService(
+            world,
+            economy,
+            entity => networkIds.AllocateInfrastructure(entity));
+        var offices = new List<Entity>();
+        world.Query(in new QueryDescription().WithAll<Office>(),
+            (Entity entity, ref Office _) => offices.Add(entity));
+        foreach (var office in offices)
+            grocery.EnsureInventory(office, 0);
     }
 
     private void EnsureHousing(int householdCount)
