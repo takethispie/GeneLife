@@ -7,9 +7,15 @@ namespace Genelife.UnitTests.Map;
 /// <summary>
 /// Phase 2 of the world-scale migration
 /// (<c>docs/archive/world-scale-migration-32000.md</c> §5.2): WorldMap's
-/// occupancy and lot reservations are sparse, and terrain is served by the lazy
-/// <see cref="TileGrid"/> — so loading a world never materialises an
-/// <c>O(area)</c> tile array.
+/// occupancy and lot reservations are sparse, so <c>Load</c> never copies or scans
+/// an <c>O(area)</c> tile array — it holds a reference to the grid it is given.
+///
+/// <para>
+/// Terrain itself IS dense since ticket 0006 (one plane generated at creation, see
+/// <c>docs/decisions/2026-12-05-dense-tile-plane.md</c>); these tests build a synthetic
+/// <see cref="TileGrid.Lazy"/> grid instead, because what they pin is that <c>WorldMap</c> adds no second
+/// world-sized structure on top of whatever grid it holds.
+/// </para>
 /// </summary>
 public class WorldMapSparseTests
 {

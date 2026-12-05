@@ -11,8 +11,9 @@ namespace Genelife.UnitTests.Map;
 /// <para>
 /// A pipeline world keeps its roads in <see cref="GeneratedMap.PipelineRoads"/>, not in the
 /// rasteriser's grid, so the tile flags the endpoint ships are only correct while
-/// <c>MapGenerator.RenderChunk</c> composes the two (it ORs <see cref="TileFlags.Road"/> into the
-/// raster flags). That composition is the single cut every reader depends on: if it is dropped,
+/// <c>MapGenerator</c>'s bulk creation run composes the two (it ORs <see cref="TileFlags.Road"/> into
+/// the raster flags — <see cref="Genelife.Map.Generation.BulkTileGenerator"/>). That composition is the
+/// single cut every reader depends on: if it is dropped,
 /// <c>GeneratedMap.FlagsAt</c> goes road-less and <c>GET /api/map/chunks</c> silently ships a
 /// road-free world while the generator's own model still has one. The measured drift this guards
 /// against is exactly the shape the card described — so the assertion compares the WIRE against the
