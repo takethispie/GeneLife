@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security.Claims;
 using System.Text.Json;
 using Arch.Core;
@@ -6,6 +7,7 @@ using Genelife.Api.DTOs;
 using Genelife.Api.Endpoints.Wolverine;
 using Genelife.Api.Services;
 using Genelife.Components.Gen;
+using Genelife.Economy;
 using Genelife.Messages.Events;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -66,14 +68,16 @@ public sealed class PayslipRouteTests
 
         // Newest first: the second (short-paid) cycle is what a player looking now is asking about.
         Assert.Equal(28_800, payload.Payslips[0].PaidAtTick);
-        Assert.Equal(2, payload.Payslips[0].PeriodDay);
+        // The engine's own posting period: the day is tick / TicksPerDay (9,600), the same
+        // arithmetic PayrollSystem uses for WageDay.LastPaidDay at this tick.
+        Assert.Equal(3, payload.Payslips[0].PeriodDay);
         Assert.Equal(54, payload.Payslips[0].UnpaidGrossCents);
         Assert.Equal(40, payload.Payslips[0].UnpaidNetCents);
         Assert.Equal(19_200, payload.Payslips[1].PaidAtTick);
 
         // Every §1 field is on the wire, named as the client will read it.
         Assert.Contains("\"employerNetworkId\":9001", json, StringComparison.Ordinal);
-        Assert.Contains("\"periodDay\":2", json, StringComparison.Ordinal);
+        Assert.Contains("\"periodDay\":3", json, StringComparison.Ordinal);
         Assert.Contains("\"grossCents\":100", json, StringComparison.Ordinal);
         Assert.Contains("\"incomeTaxCents\":9", json, StringComparison.Ordinal);
         Assert.Contains("\"employeePensionCents\":2", json, StringComparison.Ordinal);
@@ -143,7 +147,7 @@ public sealed class PayslipRouteTests
         const ulong stranger = 999_999_001;
 
         world.Engine.Economy!.Emit(new WagesPaid(
-            EmployerId, stranger, 100, 75, 20, 5, 7, 0, 0, tick: 9_600));
+            EmployerId, stranger, 100, 75, 20, 5, 7, 0, 0, Tick: 9_600));
         world.Engine.Tick(1f / 20f);
 
         var payload = world.Engine.BuildPayslips(stranger, 12);
