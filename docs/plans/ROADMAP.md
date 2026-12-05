@@ -187,6 +187,8 @@ The versioned roadmaps (`docs/plans/roadmap-v1` … `roadmap-v8`), the release r
 were **deleted in this change**. They are not lost: they live in git history at `5984fb3` and
 earlier, which is where a reader who wants the original per-step detail should look. Their
 delivered facts were compressed into §1–§3 above, and the release checklists they carried are
-recorded here as state (V5 complete; V8 draft and unsigned), not as separate documents.
+recorded here as state (V5 complete; V8 draft and unsigned), not as separate documents. The Hermes
+kanban board was retired on 2026-12-04 and its doc was deleted with it, its text living in git
+history at `776efce` and earlier.
 
 **Do not restore their content here.** One roadmap, no versions.

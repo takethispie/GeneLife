@@ -4,7 +4,8 @@
 
 ## Why
 
-<!-- The task / board card (docs/plans/BOARD.json) or bug this closes. -->
+<!-- The ticket this closes (docs/tickets/) or the bug it fixes. For direction only, see
+     docs/plans/ROADMAP.md — a roadmap is not a work item and a ticket never cites one. -->
 
 ## Verification
 
@@ -18,6 +19,7 @@
 - [ ] Branched off latest `master` — did **not** commit directly to `master`
 - [ ] Branch name follows `<type>/<handle>/<slug>`
 - [ ] Rebased on current `master` before opening this PR
-- [ ] CI (`.github/workflows/ci.yml`) green
-- [ ] Board card / task referenced in "Why"
+- [ ] Second reader approved the diff at a head SHA (CI is **not** a merge gate here —
+      `.github/workflows/ci.yml` is `disabled_manually`)
+- [ ] Ticket / task referenced in "Why"
 - [ ] Merged only by @tech-leader

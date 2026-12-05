@@ -167,13 +167,16 @@ maintainer please let us know here."* Last release **v8.0.0, 2024-06-13** (commi
 
 ## 5. Migration path from `docs/plans/BOARD.json`
 
-> **STATUS - SUPERSEDED the same day (2026-11-27).** Vikunja was stood up as described below, then retired in favour of the built-in **Hermes kanban**, which was the better fit all along: it is profile-native (assignment is a profile name), has first-class dependencies, dispatches cards as worker processes in isolated worktrees, and needs no service, container or token. The live board is now `hermes kanban` (board slug `genelife`) - see `docs/plans/BOARD.md`. The Vikunja MCP was removed from every profile and the containers are down. Read the rest of this section as the record of an option that was tried, not as the current design.
+> **STATUS - SUPERSEDED the same day (2026-11-27).** Vikunja was stood up as described below, then retired in favour of the built-in **Hermes kanban**, which was the better fit all along: it is profile-native (assignment is a profile name), has first-class dependencies, dispatches cards as worker processes in isolated worktrees, and needs no service, container or token. The Vikunja MCP was removed from every profile and the containers are down. Read the rest of this section as the record of an option that was tried, not as the current design.
 > Vikunja was the pick and is running at `http://localhost:3456`. All 38 cards migrated by
 > script and were verified by reading the board back (9 waiting / 4 running / 25 done) and by
 > DB-level bucket counts - not just a write 200. Two deliberate deviations from the plan below:
 > (1) **one shared MCP token** for all agents rather than a credential per agent, so attribution
 > is weaker than step 2 recommends and is worth revisiting; (2) `BOARD.json` was **replaced
-> outright** by `BOARD.md` rather than kept uncommitted (step 6), per the owner's call.
+> outright** by a git doc for the next board rather than kept uncommitted (step 6), per the owner's call.
+
+> **NOTE.** The Hermes board itself was retired on 2026-12-04 and its doc was deleted with it; work
+> now flows through tickets and pull requests, so nothing here describes a live tool.
 
 Today's semantics to preserve: three states, per-card `title` + `owner` + `note`, and a per-member `selected` "next"
 marker. Mapping (example for the recommended pair; the others are the same shape with different tool names):

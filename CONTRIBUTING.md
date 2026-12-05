@@ -46,8 +46,25 @@ next branch — `master` moves often.
 
 - Never push to `master` directly; the branch protection ruleset rejects it.
 - Never force-push a branch someone else may be reviewing.
-- Keep the branch green: the `.github/workflows/ci.yml` checks must pass before merge.
-- One task per branch; if you find an unrelated defect, take it back to the board.
+- Keep the branch building; CI is **not** a merge gate in this repo (see the CI section).
+- One task per branch; if you find an unrelated defect, write it up as a ticket in `docs/tickets/`
+  instead of fixing it here.
+
+### The worker owns its PR, and `done` means merged
+
+The agent that does the work opens its own PR (`gh pr create --fill`) and keeps it current: nobody
+opens it for you, and nobody chases it for you. Pushing the branch is not finishing. **Nothing is
+`done` before its PR is in `develop`** — a green branch with no PR, or an open PR left behind, is
+unfinished work.
+
+### The review is of the diff, at a specific head SHA
+
+The reviewer reads the **diff**, not just the checks, then **approves or requests changes**. Green
+checks prove the tests pass, never that the change is right: a write-lock → read-lock switch passed
+every check and shipped a data race that surfaced days later as a 500 on an unrelated PR.
+
+An approval authorises **that head SHA**. A later push is unapproved again and needs a fresh read,
+so name the commit an approval covers rather than approving a branch in general.
 
 ## CI
 
@@ -55,6 +72,13 @@ Two workflows run under `.github/workflows/`:
 
 - `ci.yml` — domain/web/API builds and test projects.
 - `performance.yml` — performance suite.
+
+**CI is not a merge gate in this repo (owner ruling).** `ci.yml` is `disabled_manually` on the
+repository, so it usually does not run at all, and the ruleset requires no status checks: a check
+that is missing, red or never started does not block a merge. The old board made `unit` and
+`admin-e2e` part of its landing gate; that gate went with the board. The merge gate is the review at
+a head SHA, not a green tick — but run the build and the relevant test projects yourself before you
+ask for that review: a disabled workflow does not make a broken branch acceptable.
 
 Test projects use **Microsoft.Testing.Platform** (xunit v3), so run them with
 `dotnet run --project <test>.csproj`, **not** `dotnet test` — on the .NET 10 SDK the
@@ -88,9 +112,10 @@ your own pull request**. Two consequences:
 
 - Review separation ("only the tech-lead merges") is enforced by **convention** — this file
   and `AGENTS.md` — not by GitHub.
-- "Require approvals" must stay **off** on the `master` ruleset: with one account it would
-  deadlock every merge. The ruleset enforces process instead: *pull request required*,
-  *status checks required*, *no force-push*, *no deletion*.
+- "Require approvals" must stay **off** on the `pr-protected-branches` ruleset: with one account
+  it would deadlock every merge. The ruleset enforces process instead: *pull request required*,
+  *no force-push*, *no deletion*. It requires **no status checks**, which is the same fact as
+  "CI is not a merge gate" — see the CI section.
 
 Moving to per-agent (or a shared bot) account for agents plus a separate tech-lead account
 ("Model B") is what would turn the review step into a real technical control.
