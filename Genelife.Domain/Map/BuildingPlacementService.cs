@@ -71,6 +71,63 @@ public sealed class BuildingPlacementService
         return PlacementResult.Ok(placement, lot?.Id);
     }
 
+    /// <summary>
+    /// Place a building <b>near</b> a desired spot (GLF-83): try the desired anchor, then search outward in
+    /// rings up to <paramref name="radius"/> for the first placeable anchor in the same district.
+    ///
+    /// <para><b>Why not <c>desiredAnchor</c>:</b> that parameter is a demand — "place exactly here or fail" —
+    /// so passing a home's anchor (a lot a house already occupies) fails on the first attempt. Siting a
+    /// workplace means "inside this district's walk budget", which is a search, not a coordinate. Failure
+    /// reports how far it looked, so a world that could not site a building says why.</para>
+    /// </summary>
+    public PlacementResult TryPlaceNear(
+        Entity building,
+        NetworkId buildingId,
+        BuildingKind kind,
+        Footprint footprint,
+        string district,
+        TileCoord desired,
+        int radius)
+    {
+        if (map.TryGetPlacement(buildingId, out _))
+            return PlacementResult.Fail(PlacementError.DuplicateNetworkId, $"Building {buildingId.Value} already has a placement.");
+
+        var searched = 0;
+        for (var ring = 0; ring <= radius; ring++)
+        {
+            foreach (var candidate in Ring(desired, ring))
+            {
+                if (!map.IsInBounds(candidate))
+                    continue;
+                searched++;
+                if (map.CanPlace(kind, footprint, candidate, district, out _, out _) == PlacementError.None)
+                    return TryPlace(building, buildingId, kind, footprint, district, desiredAnchor: candidate);
+            }
+        }
+
+        return PlacementResult.Fail(
+            PlacementError.NoAvailableLot,
+            $"No placeable {kind} anchor within {radius} tiles of {desired} (searched {searched} tiles).");
+    }
+
+    /// <summary>The tiles at exactly <paramref name="ring"/> Manhattan distance from a centre, in a stable order.</summary>
+    private static IEnumerable<TileCoord> Ring(TileCoord centre, int ring)
+    {
+        if (ring == 0)
+        {
+            yield return centre;
+            yield break;
+        }
+
+        for (var dx = -ring; dx <= ring; dx++)
+        {
+            var dy = ring - Math.Abs(dx);
+            yield return new TileCoord(centre.X + dx, centre.Y + dy);
+            if (dy != 0)
+                yield return new TileCoord(centre.X + dx, centre.Y - dy);
+        }
+    }
+
     public PlacementResult PlaceInZone(
         Entity building,
         NetworkId buildingId,

@@ -13,6 +13,7 @@ using Genelife.Enums;
 using Genelife.Family;
 using Genelife.Housing;
 using Genelife.Life;
+using Arch.Core;
 using Genelife.Map;
 using Genelife.Messages.Events;
 using Genelife.Application.Systems;
@@ -46,6 +47,7 @@ public sealed class PopulationGenerator
     private readonly RelationshipIndex relationshipIndex;
     private readonly RelationshipService relationshipService;
     private readonly RelationshipOptions relationshipOptions;
+    private int companiesSkipped;
     private int worldSeed = 1;
 
     public PopulationGenerator(
@@ -130,8 +132,11 @@ public sealed class PopulationGenerator
         var workCount = Math.Max(0, adultCount - retirementCount - elderlyCount);
 
         var schoolCount = EnsureSchools(childCount, tick);
-        var companyCount = EnsureCompanies(workCount, tick);
+        // GLF-83: homes FIRST, then companies. An office is placed against a home's anchor, so the order is
+        // the whole rule — the previous order placed headquarters into empty space and housing wherever it
+        // fitted, which is how a quarter of the town ended up with no walkable office at all.
         EnsureHousing(adultCount);
+        var companyCount = EnsureCompanies(workCount, tick);
 
         var education = new List<Entity>();
         var workers = new List<Entity>();
@@ -213,7 +218,9 @@ public sealed class PopulationGenerator
         economy.Emit(new PopulationHealthCheck(
             "generator",
             "Pass",
-            $"{result.Total} genoses, {companyCount} companies, {result.Housed}/{result.Employed + result.Retirement + result.Elderly} adults housed"));
+            $"{result.Total} genoses, {companyCount} companies" +
+            (companiesSkipped > 0 ? $" ({companiesSkipped} could not be sited and were skipped)" : string.Empty) +
+            $", {result.Housed}/{result.Employed + result.Retirement + result.Elderly} adults housed"));
         return result;
     }
 
@@ -491,6 +498,30 @@ public sealed class PopulationGenerator
         "Iron", "Juniper", "Keystone", "Lumen", "Maple", "Nimbus"
     };
 
+    /// <summary>
+    /// The anchors of the homes that exist, in creation order, so an office can be placed inside a housing
+    /// district (GLF-83). Empty when the world has no map or no homes yet.
+    /// </summary>
+    private List<TileCoord> HomeAnchors()
+    {
+        var anchors = new List<TileCoord>();
+        if (map is null)
+            return anchors;
+
+        // Collected first: the query only reads, but the list keeps the ordering explicit.
+        var properties = new List<Entity>();
+        world.Query(in new QueryDescription().WithAll<HousingUnit>(),
+            (ref HousingUnit unit) => properties.Add(unit.Property));
+        properties.Sort((a, b) => a.Id.CompareTo(b.Id));
+        foreach (var property in properties)
+        {
+            if (property == Entity.Null || !world.IsAlive(property) || !world.Has<Placement>(property))
+                continue;
+            anchors.Add(world.Get<Placement>(property).Anchor);
+        }
+        return anchors;
+    }
+
     private int EnsureCompanies(int workCount, long tick)
     {
         var existing = 0;
@@ -509,7 +540,11 @@ public sealed class PopulationGenerator
         if (seats / companyCount < minSeatsPerCompany)
             companyCount = Math.Max(1, seats / minSeatsPerCompany);
 
+        companiesSkipped = 0;
         var companyRepository = new CompanyRepository(world, employmentIndex, networkIds, economy, map: map);
+        // GLF-83 colocation: an office is placed against a home anchor, cycling through them so the seats are
+        // spread across the districts people actually live in rather than drawn into one corner.
+        var homeAnchors = HomeAnchors();
         var postingRepository = new JobPostingRepository(world, networkIds, economy);
         var skills = new[] { Skill.Sales, Skill.Programming, Skill.Engineering };
         var baseSeats = seats / companyCount;
@@ -529,11 +564,22 @@ public sealed class PopulationGenerator
             {
                 companyId = companyRepository.Add(
                     companyName,
-                    capital: economy.Options.SeededCompanyCapital);
+                    capital: economy.Options.SeededCompanyCapital,
+                    headquartersNear: homeAnchors.Count == 0
+                        ? null
+                        // GLF-83: a STRIDE, not a modulo. `i % count` walks the first `companyCount`
+                        // anchors — and homeAnchors is in creation order, so every office would land in
+                        // whichever districts were built first while the last ones stayed unreachable.
+                        // Uniform sampling end to end is deterministic (no randomness) and id-ordered.
+                        : homeAnchors[(int)((long)i * homeAnchors.Count / companyCount)]);
             }
             catch (InvalidOperationException)
             {
-                break;
+                // GLF-83: a company that cannot be sited must not end the loop. `break` here turned one bad
+                // lot into a town with a single company — no postings, no seats, and an invariant that reads
+                // worse while the diff looks like a colocation fix. Skip it, count it, keep the rest.
+                companiesSkipped++;
+                continue;
             }
             economy.Emit(new CompanyCreated(companyId.Value, companyName));
             if (!networkIds.TryGetEntity(companyId, out var company))
