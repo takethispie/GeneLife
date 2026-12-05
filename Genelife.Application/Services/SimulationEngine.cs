@@ -811,6 +811,11 @@ private readonly NetworkIdRegistry networkIds = new();
                 foreach (var e in economy.DrainEvents())
                 {
                     events.Add(e);
+                    // GLF-66: the payslip window is a projection over the SAME document the
+                    // persistence writer appends. One writer (this drain), one source (WagesPaid),
+                    // so the archive cannot hold a payslip the event did not state.
+                    if (e is WagesPaid wagesPaid)
+                        economy.Payslips.Record(wagesPaid);
                     // Tap the same outbound stream the persistence writer drains, for the day
                     // ribbon's recorded lane. Cheap: only the classified kinds are retained.
                     scheduleLog.Observe(e, tick);
@@ -5672,6 +5677,43 @@ private readonly NetworkIdRegistry networkIds = new();
                 name,
                 tick,
                 CauseReadModel.Build(world, entity, tick, economy?.Ledger));
+        }
+    }
+
+    /// <summary>
+    /// The caller's OWN payslip window (GLF-66): the last <paramref name="take"/> pay cycles for one
+    /// genos, newest first, read from the archive the tick drain builds out of <c>WagesPaid</c>.
+    ///
+    /// <para>Like <see cref="BuildCauses"/> it takes a genos id and makes no ownership claim; the
+    /// endpoint resolves that id from the authenticated session, never from the request. Empty means
+    /// this life has no pay cycles yet — not that the document is missing.</para>
+    /// </summary>
+    public PlayerPayslipsStatus? BuildPayslips(ulong genosNetworkId, int take)
+    {
+        using (ReadLock())
+        {
+            if (economy is null || genosNetworkId == 0)
+                return null;
+
+            var ticksPerDay = Math.Max(1, economy.Clock.TicksPerDay);
+            var recent = economy.Payslips.Recent(genosNetworkId, take);
+            var payslips = new List<PayslipStatus>(recent.Count);
+            foreach (var line in recent)
+            {
+                payslips.Add(new PayslipStatus(
+                    line.CompanyId,
+                    line.Tick / ticksPerDay,
+                    line.GrossCents,
+                    line.TaxCents,
+                    line.EmployeePensionCents,
+                    line.EmployerPensionCents,
+                    line.NetCents,
+                    line.UnpaidGrossCents,
+                    line.UnpaidNetCents,
+                    line.Tick));
+            }
+
+            return new PlayerPayslipsStatus(genosNetworkId, payslips);
         }
     }
 

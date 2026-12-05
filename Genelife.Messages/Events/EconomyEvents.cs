@@ -1,12 +1,22 @@
 namespace Genelife.Messages.Events;
 
+/// <summary>
+/// One pay cycle's payslip for one employee (GLF-66). Every field in <c>docs/payslip.md</c> §1 is here:
+/// employer, gross, income tax withheld, the EMPLOYEE pension withheld on its own (never folded with the
+/// employer's contribution, which is a company cost, not a deduction), net, the tick it was paid at, and
+/// the part-paid remainder the cycle owed but could not fund. The period is the in-game day the wage
+/// belongs to, derived from <see cref="Tick"/>; see <c>docs/payslip.md</c> §1 and §6.
+/// </summary>
 public record WagesPaid(
     ulong CompanyId,
     ulong GenosId,
     long GrossCents,
     long NetCents,
     long TaxCents,
-    long PensionCents,
+    long EmployeePensionCents,
+    long EmployerPensionCents,
+    long UnpaidGrossCents,
+    long UnpaidNetCents,
     long Tick);
 
 public record WagesDeferred(
