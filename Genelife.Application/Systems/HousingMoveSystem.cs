@@ -45,7 +45,7 @@ public class HousingMoveSystem : ISimulationSystem
     {
         // Only the entity id is needed: the household component is re-read below with
         // world.Get. Copying the whole Household struct into a tuple list allocated
-        // ~120 B per household per run at the 32000 extent for no benefit.
+        // ~120 B per household per run for no benefit.
         var households = new List<Entity>();
         var query = new QueryDescription().WithAll<Household>();
         world.Query(in query, (Entity entity, ref Household _) => households.Add(entity));
@@ -118,8 +118,8 @@ public class HousingMoveSystem : ISimulationSystem
             var maxTier = HousingTierPolicy.Next(unit.Tier);
 
             // Single pass over the vacant set: build no candidate list, just the best
-            // move target (neighbourhood desc, then rent asc). At the 32000 extent the
-            // per-household candidate list was the dominant allocation in this system.
+            // move target (neighbourhood desc, then rent asc). The per-household candidate
+            // list was the dominant allocation in this system.
             unitIndex ??= allocator.BuildUnitIndex();
             if (!allocator.TrySelectBest(
                     income,

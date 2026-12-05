@@ -119,7 +119,7 @@ public sealed class WorldHub : Hub
 
         var snapshot = engine.GetLatestSnapshot();
         var genosNetworkId = welcome.GenosNetworkId;
-        // The whole-map snapshot is O(area) (~11 GB of runs at 32000²) and is
+        // The whole-map snapshot is O(area) (gigabytes of runs) and is
         // disabled above the tile budget; a large world is delivered over the
         // chunk protocol (/api/map/manifest + /api/map/chunks) instead.
         if (engine.IsWholeMapSnapshotSupported())

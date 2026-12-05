@@ -60,14 +60,14 @@ hardcoded extent, and the four required checks stay green throughout.
 **Becomes:** a `roadmap-vN` bridge entry (client foundation + viewport protocol), with the client's own
 repo carrying its own checks.
 
-**Why 1–3 before the size flip:** flipping the `MapOptions.Default` extent (32000 at the time) before the generator is pure-function
-and the snapshot is viewport-scoped makes generation throw or OOM — a 1 GB tile array and a 2 GB
-signature string. The ordering is the correctness gate.
+**Why 1–3 before the size flip:** flipping the `MapOptions.Default` extent before the generator is pure-function
+and the snapshot is viewport-scoped makes generation throw or OOM — a whole-world tile array and a signature
+string to match. The ordering is the correctness gate.
 
 ### Phase B — World and space (atomic)
 
 **Delivers:** properly sized building footprints, the lot pitch that follows, and the map extent
-(`MapOptions.Default` — **amended 2026-11-30**, halved from 32000×32000; ch.10 §10.3) — **in one
+(`MapOptions.Default` = **16000×16000**; ch.10 §10.3) — **in one
 change** — plus persistence of the world as a **spec** (seed + options + placements + reservations)
 with tiles regenerated on demand. Schema `16 → 17`.
 
@@ -130,7 +130,7 @@ work.** The action catalogue, the cause payloads and the digest grouping are rea
 simulation **already has** — `LastMealTick`, balances, ledger entries, `PlayerActionKind`, the existing
 event feed. They need no footprint, no bigger world and no new map protocol, and they are the cheapest
 thing that unblocks the two flagship screens (the dial and the dollhouse) that chapter 07 is designed
-around. Coupling the UX workstream to the 32000 migration would put the most player-visible part of
+around. Coupling the UX workstream to the world-scale migration would put the most player-visible part of
 this GDD behind the largest and riskiest technical change in it.
 
 The converse is also worth stating: **Phase D's client half needs Phase A.** The dial and the dollhouse
@@ -152,8 +152,8 @@ plane, but the player sees nothing until the client exists.
    dual-path transition must be expressed as config + protocol versioning.
 6. **Every phase carries its own verification tier**, and the four required checks stay green — a phase
    that needs a red to make progress is not ready to be a phase.
-7. **Docs that carry a number move with the number.** The 32000 migration has a named doc surface
-   (`world-scale-migration-32000.md` §3.7, the client's own `city-map` note, the roadmap index); a
+7. **Docs that carry a number move with the number.** The world-scale migration has a named doc surface
+   (the archived migration dossier, the client's own `city-map` note, the roadmap index); a
    half-migrated doc set is how the next reader gets a wrong answer.
 
 ---

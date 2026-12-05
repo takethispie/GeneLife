@@ -43,7 +43,7 @@ public class MapSnapshotTests
     [InlineData(256, 256, true)]
     [InlineData(512, 512, true)]
     [InlineData(512, 513, false)]
-    [InlineData(32000, 32000, false)]
+    [InlineData(16000, 16000, false)]
     [InlineData(0, 0, true)]
     public void Whole_map_snapshot_support_follows_the_tile_budget(int width, int height, bool expected) =>
         Assert.Equal(expected, MapChunkProtocol.WholeMapSnapshotSupported(width, height));

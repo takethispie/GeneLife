@@ -7,12 +7,11 @@ namespace Genelife.Map;
 /// indexes directly.
 ///
 /// <para>
-/// <b>The reversal.</b> Rule 1 of <c>docs/archive/world-scale-migration-32000.md</c> (§4.1)
-/// made generation a pure function of the coordinate and concluded that the world is never
-/// held as a dense <c>TileFlags[width * height]</c> array — "at 32000×32000 that array is
-/// ~1 GB and cannot exist". The owner reversed that rule: the generation pass pipeline runs
-/// <b>once</b> at map creation into exactly that array, and 1 GB is an acceptable price on a
-/// game server. The reversal is recorded as a dated decision in
+/// <b>The reversal.</b> An earlier rule made generation a pure function of the coordinate and
+/// concluded that the world is never held as a dense <c>TileFlags[width * height]</c> array.
+/// The owner reversed that rule: the generation pass pipeline runs <b>once</b> at map creation
+/// into exactly that array, and the 256 MB plane at <c>16000×16000</c> is an acceptable price
+/// on a game server. The reversal is recorded as a dated decision in
 /// <c>docs/decisions/2026-12-05-dense-tile-plane.md</c>; the archive is left verbatim.
 /// </para>
 ///

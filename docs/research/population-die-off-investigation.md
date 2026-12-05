@@ -22,7 +22,7 @@ A throwaway console harness drives the production engine directly — no API, no
 ```csharp
 var engine = new SimulationEngine(eventConsumerProbe: /* always-true probe */)
 {
-    MapOptions = MapOptions.Default,   // 32000 × 32000 product extent
+    MapOptions = MapOptions.Default,   // product extent
     RandomSeed = 20261129,
     SnapshotsEnabled = false           // snapshots are orthogonal to population dynamics
 };
@@ -36,7 +36,7 @@ conceptions / pairings are counted from the real event stream, and `World.Archet
 the report marks to attribute the entity growth. An always-true `IEventConsumerProbe` is required —
 without a consumer the engine skips event collection entirely and the counters read zero.
 
-- **Config:** population **5000** (production `GeneratePopulation`), 32000×32000, seed 20261129,
+- **Config:** population **5000** (production `GeneratePopulation`), the product extent, seed 20261129,
   snapshots off, 100 000 ticks = **83.3 simulated years** (1200 ticks/year).
 - 100 000 ticks at population 5000 runs in ~2 min wall-clock.
 

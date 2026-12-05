@@ -9,7 +9,7 @@ namespace Genelife.Api.DTOs;
 /// same constant rather than keeping its own literal. If the server shipped
 /// 64-tile chunks and a client cached 32-tile chunks, every load would be a
 /// re-slice, so the value is owned by <c>Genelife.Contracts</c> and never
-/// restated (docs/archive/world-scale-migration-32000.md §4.4).
+/// restated.
 ///
 /// The grid is anchored at the world's <em>min corner</em>, not the origin:
 /// chunk <c>(0, 0)</c> starts at <c>(MapOptions.Bounds.MinX, MinY)</c>. The
@@ -151,15 +151,14 @@ public static class MapChunkProtocol
     ///
     /// <para>
     /// The whole-map path is <c>O(area)</c>: it run-length encodes every row of
-    /// the entire world into one payload. At 32000×32000 (1.024e9 tiles) that is
-    /// ~11 GB of runs — a single cold build measured <b>128,975 ms and 4.69 GB</b>
-    /// on the dev server, and the cached snapshot is what put the API heap in the
+    /// the entire world into one payload. At 16 000×16 000 (256e6 tiles) that is
+    /// gigabytes of runs, and the cached snapshot is what put the API heap in the
     /// tens of GB. It is retained only for the scale it was built for: the former
     /// 512-per-side world cap (<c>512² = 262,144</c> tiles), which covers the 256
     /// default, the fixtures and the legacy client. Above the budget the world is
     /// served exclusively by the chunk protocol
     /// (<c>/api/map/manifest</c> + <c>/api/map/chunks</c> + <c>/api/map/overview</c>),
-    /// which the client already uses (docs/archive/world-scale-migration-32000.md §4.2).
+    /// which the client already uses.
     /// </para>
     /// </summary>
     public const long WholeMapSnapshotTileBudget = 512L * 512L;

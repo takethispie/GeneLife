@@ -299,8 +299,8 @@ public sealed class MapChunkBatch
 /// country. The class is data; the palette is the client's.
 /// </para>
 ///
-/// Uncompressed it is <c>ChunksPerSideX x ChunksPerSideY</c> bytes (about 250 KB at
-/// 32000x32000, 0.02% of the map).
+/// Uncompressed it is <c>ChunksPerSideX x ChunksPerSideY</c> bytes (about 61 KB at
+/// 16 000x16 000, 0.02% of the map).
 ///
 /// It is stable for a given <see cref="SpecHash"/>: it is derived from the static
 /// terrain, not from building occupancy.

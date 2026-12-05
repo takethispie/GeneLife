@@ -99,9 +99,8 @@ public static class MapSpawner
     /// <see cref="GeneratedMap.SpawnPoints"/> — the ≤9-tile town anchor next to the
     /// origin — so all 5,000 agents of a ruled world stood on 4 tiles (a town, not a
     /// world). The second scattered them <i>uniformly over the whole extent</i>, which is
-    /// defensible arithmetic (5,000 over 32000² is ≈1 per 200,000 tiles) and visually
-    /// empty: a screen at the city holds 0–3 of them, so the client's agent layer
-    /// faithfully draws nothing. A population simulation wants neither — it wants
+    /// defensible arithmetic and visually empty: a screen at the city holds 0–3 of them, so
+    /// the client's agent layer faithfully draws nothing. A population simulation wants neither — it wants
     /// <b>settlements</b>. People live near each other, so the population is clustered
     /// into towns.
     /// </para>

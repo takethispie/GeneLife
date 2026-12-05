@@ -27,9 +27,9 @@ public static class TilePathfinder
     /// half is what makes the reported <paramref name="iterations"/> a real work
     /// budget: bounding only the g-score let an <b>unreachable</b> target expand
     /// every tile within a Manhattan cost of <paramref name="maxLength"/> —
-    /// <c>O(maxLength²)</c> nodes. At the 32000 extent the live path budget of
-    /// 8192 then meant ~1e8 node expansions and ~20 GB allocated in a single
-    /// tick, while the caller's budget read 8192 and no per-system timer showed
+    /// <c>O(maxLength²)</c> nodes. With the live path budget of 8192 that then meant
+    /// ~1e8 node expansions and ~20 GB allocated in a single tick, while the caller's
+    /// budget read 8192 and no per-system timer showed
     /// it (the tick-path systems run unbudgeted on non-sampled ticks).
     /// </para>
     /// <para>

@@ -21,8 +21,8 @@ namespace Genelife.Map.Generation;
 /// <see cref="LayerIds.Zone"/>, <see cref="LayerIds.Road"/>, <see cref="LayerIds.RasterTiles"/>),
 /// and the rasteriser pass allocates a <see cref="RasterWorld"/> plus a
 /// <see cref="RasterMask"/> over its own working region on top of that — so a whole-world
-/// run would be <c>(5 + 24) bytes/tile</c> of working set (~7.4 GB at 16 000², ~30 GB at
-/// 32 000²), while the result is only <c>1 byte/tile</c>. The run is therefore cut into
+/// run would be <c>(5 + 24) bytes/tile</c> of working set (~7.4 GB at 16 000²), while
+/// the result is only <c>1 byte/tile</c>. The run is therefore cut into
 /// <b>full-width row bands</b> of <see cref="DefaultBandTiles"/> rows. Each band is
 /// expanded by <see cref="OverlapTiles"/> rows above and below (clipped to the world),
 /// generated as one pipeline execution, and only its own rows are copied into the plane;
@@ -36,7 +36,7 @@ namespace Genelife.Map.Generation;
 /// 21.5 MB at the product width and the default band. The number of bands run at once is
 /// capped so their working sets together fit <see cref="BandMemoryBudgetBytes"/> (1 GiB),
 /// and never exceed <see cref="MaxConcurrentBands"/> or the machine's processor count. The
-/// world plane itself (1 byte/tile: 256 MB at 16 000², 1.02 GB at 32 000²) is allocated
+/// world plane itself (1 byte/tile: 256 MB at 16 000²) is allocated
 /// once and is not part of the band budget; the two together are the creation-time peak.
 /// </para>
 ///

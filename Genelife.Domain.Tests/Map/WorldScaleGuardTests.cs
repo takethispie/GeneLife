@@ -31,7 +31,7 @@ namespace Genelife.UnitTests.Map;
 ///
 /// <para>
 /// Every number is derived from the product's own defaults (<see cref="WorldPopulation.Default"/>
-/// and <see cref="MapOptions.Default"/>) — there is no hardcoded 32000/5000 pair to drift. A
+/// and <see cref="MapOptions.Default"/>) — there is no hardcoded extent/population pair to drift. A
 /// creation that names the product constants (<c>MapOptions.Default.Width</c>) cannot drift and
 /// is not flagged.
 /// </para>

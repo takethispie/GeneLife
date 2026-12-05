@@ -7,8 +7,7 @@ namespace Genelife.UnitTests.Map;
 /// <summary>
 /// Pins the generated world bit-for-bit. The generator changed *how* the world
 /// is produced — a coordinate is now classified on demand instead of written
-/// into a dense array (<c>docs/archive/world-scale-migration-32000.md</c> §5.2)
-/// — while the phase-1 rewrite itself was behaviour-preserving.
+/// into a dense array — while the phase-1 rewrite itself was behaviour-preserving.
 ///
 /// <para>
 /// These digests were then re-pinned deliberately, by the building-sizing
@@ -24,7 +23,7 @@ namespace Genelife.UnitTests.Map;
 /// They were re-pinned a second time when water stopped being a global sequential
 /// rejection sample and became a per-coordinate predicate
 /// (<see cref="MapGenerator"/>'s <c>WaterField</c>): the water fill was the last
-/// <c>O(world area)</c> structure in the generator and made a 32000² world take
+/// <c>O(world area)</c> structure in the generator and made a world-scale map take
 /// tens of minutes. <b>The scattered water tiles therefore moved, on purpose and
 /// unavoidably</b> — a global sequential sample has no closed form, so no
 /// <c>O(1)</c> predicate can reproduce it bit-for-bit. The character of the world

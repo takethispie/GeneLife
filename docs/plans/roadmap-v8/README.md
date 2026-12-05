@@ -17,9 +17,9 @@ economy and balance (V7), and any client-authoritative simulation.
 
 ## Why the client, and why now
 
-The simulation reached its world-scale milestone — 32000x32000 at the time of that work — and held
-a steady 20 Hz at ~1.3 ms mean tick with zero dropped ticks. *(CORRECTION 2026-11-30: the PO has
-since halved the product extent to 16000x16000; the figures quoted here were measured at 32000x32000.)*
+The simulation reached its world-scale milestone at the then-default extent and held
+a steady 20 Hz at ~1.3 ms mean tick with zero dropped ticks. *(CORRECTION 2026-11-30: the product extent
+is now 16000x16000; the figures quoted here were measured at the larger extent then in force.)*
 That work was only ever reviewable through the web client.
 The desktop client exists to be the *rendered* client — a real engine, real frame pacing and
 a real camera over the same replicated world — and its protocol layer is already done and
@@ -32,8 +32,8 @@ draws no genoses, and feeds its HUD no live data.
 
 | area | state | evidence |
 |---|---|---|
-| chunk protocol, RLE, cache | delivered | `scripts/Map/*`, `MapProtocolSelfTest` 40/40 against a live 32000 server |
-| world extent from manifest | delivered | client rendered 32000x32000 at delivery, `degraded=0`, spec hash matches |
+| chunk protocol, RLE, cache | delivered | `scripts/Map/*`, `MapProtocolSelfTest` 40/40 against a live server |
+| world extent from manifest | delivered | client rendered the then-product extent at delivery, `degraded=0`, spec hash matches |
 | HUD skeleton + tokens | delivered | `docs/godot-ui-spec.md`, `--verify-hud` 60/60 |
 | AC-1 fonts / AC-2 scale / AC-3 frame / AC-6 contrast | **MET** | gate assertions + evidence screenshots |
 | CI (build, import, gate, boot) | delivered | `.github/workflows/desktop-ci.yml`, two required checks |
@@ -100,7 +100,7 @@ couplings are contracts to agree, not gates to wait on.
 **Corrections V7 needed first (done 2026-11-29)**
 V7's README claimed "another performance roadmap would be inventing work", and its STATUS declared
 p95 sufficient with the tail deliberately unbudgeted. Both were stale after the PO reversed the perf
-freeze and after the 32000 extent showed that single enormous ticks were what actually dropped ticks.
+freeze and after the world-scale extent showed that single enormous ticks were what actually dropped ticks.
 Corrected in place, with the amendment recorded in V7's STATUS rather than silently rewritten.
 
 ## What is NOT a choice

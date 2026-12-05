@@ -242,7 +242,7 @@ public static class SnapshotMigrations
         {
             // v17 persists the world map as its generator SPEC (identity + seed +
             // size + generation options + canonical signature) instead of its tile
-            // array, which is ~1 GB at 32000x32000. Older saves kept the tiles; the
+            // array, which is 256 MB at 16 000². Older saves kept the tiles; the
             // map is regenerated from the spec on restore, so the only field a
             // legacy snapshot needs backfilled is the generation options.
             state.Map.GenerationOptions ??= Genelife.Map.MapGenerationOptions.Default;

@@ -687,8 +687,8 @@ public sealed class PersistedMap
     public int SpecVersion { get; set; }
 
     public int Seed { get; set; } = 1;
-    public int Width { get; set; } = 32000;
-    public int Height { get; set; } = 32000;
+    public int Width { get; set; } = Genelife.Map.MapOptions.Default.Width;
+    public int Height { get; set; } = Genelife.Map.MapOptions.Default.Height;
     public float TileSize { get; set; } = 1f;
 
     /// <summary>

@@ -1,7 +1,7 @@
 > **CORRECTION 2026-11-30 — the boot criterion no longer names an extent.** The product world extent
-> was halved from 32000×32000 to 16000×16000 (sim #188 / client #53), which made the original
-> "live 32000x32000 server" criterion unmeetable. It now boots against the extent the server actually
-> serves (`MapOptions.Default`), so the check cannot go stale again on a resize.
+> is 16000×16000 (sim #188 / client #53), so naming a fixed extent in a criterion would go stale on
+> a resize. It now boots against the extent the server actually serves (`MapOptions.Default`), so the
+> check cannot go stale again on a resize.
 
 - [ ] Tracks 01-05 delivered and merged to develop
 - [ ] `godot --path .` opens one client: map, HUD, camera, genoses

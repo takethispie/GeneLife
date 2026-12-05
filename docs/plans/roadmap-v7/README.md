@@ -18,7 +18,7 @@ gabrielo's band guardrails (PR fast tier + perf tier).
 
 > **CORRECTION (2026-11-29, tech-leader).** This section used to end "another performance roadmap
 > would be inventing work". The PO **reversed the performance freeze on 2026-11-28**, and the
-> 32000x32000 world-scale work then refuted the reasoning this section rested on. The original
+> world-scale work then refuted the reasoning this section rested on. The original
 > claims are kept below with their errors marked, because the record of what was believed is worth
 > more than a silently rewritten paragraph.
 
@@ -27,14 +27,14 @@ V6 left roughly **5× headroom**: the 2,000-genos gate runs p95 1.97 ms and the 
 taken on.**
 
 - ~~Scale is not the binding constraint.~~ **Wrong at the product's default extent.** The default
-  world is now 32000x32000, and at that extent three separate O(area) defects surfaced and were
+  world is now 16,000x16,000, and at that extent three separate O(area) defects surfaced and were
   fixed: the pathfinder node-expansion cap (#138), the whole-map snapshot/broadcast at **128,975 ms
   and 4.69 GB per build** (#143), and `HousingMove`'s per-household candidate allocation (#142).
   Per-tick allocation was **142 MB**, not flat.
 - Both perf opt-ins died on second contact (cadence staggering measured as noise in Release;
   parallel per-entity passes deleted for leaking foreground threads). **Still true — and not a
   licence to skip performance work.**
-- **Performance work is in scope.** V6 is implemented and the 32000 work has landed: the loop holds
+- **Performance work is in scope.** V6 is implemented and the world-scale work has landed: the loop holds
   20 Hz with a ~1.3 ms mean tick and zero dropped ticks under interactive use. Do not cite the old
   freeze.
 

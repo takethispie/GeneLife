@@ -1,8 +1,8 @@
 # Roadmap V3 — Browser Game Client
 
-> **CORRECTION 2026-11-30 — world extent.** The product extent was halved from 32000×32000 to
-> 16000×16000 (sim #188 / client #53). The map-contract rules below that named 32000 as the default now
-> defer to the server's `MapOptions.Default`: a rule that names a number is what made that resize cost a
+> **CORRECTION 2026-11-30 — world extent.** The product extent is **16000×16000**
+> (sim #188 / client #53). The map-contract rules below defer to the server's
+> `MapOptions.Default`: a rule that names a number is what made a resize cost a
 > sweep in the first place.
 
 **Scope:** a browser-only 2D game client built on the V2 server and replication contracts. No Godot, no native desktop shell, no engine rewrite, no client-authoritative simulation.
@@ -127,7 +127,7 @@ The client sends targets and ticks, never authoritative positions or build state
 ### Map contract
 
 - `MapSnapshot` is the static layout: `MapId`, `Version`, `Seed`, `Width`, `Height`, `TileSize`, bounds, `Tiles` and `Buildings`.
-- `Tiles` is run-length encoded per row: `(X, Y, Length, Flags)`. Decode once into a tile index; never keep a whole-map tile array in the render loop (65,536 objects at 256², ~1.0e9 at 32000² — the Phase-3 chunk protocol streams viewports instead).
+- `Tiles` is run-length encoded per row: `(X, Y, Length, Flags)`. Decode once into a tile index; never keep a whole-map tile array in the render loop (65,536 objects at 256²; the Phase-3 chunk protocol streams viewports instead).
 - Tile flags are presentation hints (`Land`, `Road`, `Water`, `Occupied`, `Reserved`). Building occupancy is authoritative in `Buildings`, not inferred from flags.
 - The map cache key is `MapId` + `Version`. A map delta advances the version. A version gap requests a full map snapshot.
 - `TileSize` and bounds come from the server. Do not hardcode a map size or 32 px in game logic; read the product extent from `MapOptions.Default` (the server's answer), never a literal, so the next resize cannot leave a stale number behind.

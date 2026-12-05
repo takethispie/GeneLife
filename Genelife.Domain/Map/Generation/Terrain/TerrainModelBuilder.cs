@@ -316,8 +316,8 @@ public static class TerrainModelBuilder
 
     // Key = (filled << 32) | index is a total order, so .NET's PriorityQueue (which is not
     // stable) still dequeues deterministically. The index gets the low 32 bits, so the key
-    // stays a true total order for every world the study allows (32 000² = 4.0 M cells < 2³²);
-    // a 20-bit shift would overflow into the filled bits at the 32 000 side.
+    // stays a true total order for any world up to 2³² cells (16 000² is 1.0 M cells);
+    // a 20-bit shift would leave no headroom for a larger extent.
     private static long Key(int filled, int index) => ((long)filled << 32) | (uint)index;
 
     private static void ClassifyWater(TerrainModel model)

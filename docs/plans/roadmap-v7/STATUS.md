@@ -29,7 +29,7 @@ What is actually open is narrower, and it is where track 1's work is:
 Tick **p95 is the accepted performance gate**. **p99 is harness diagnostic and deliberately unbudgeted**: the measured tail sits an order of magnitude above p95 and varies far more between runs than p95 does, so a p99 threshold would fail spuriously rather than report a regression.
 
 > **AMENDMENT (2026-11-29, tech-leader).** "A tail is a spike to investigate, not a threshold to
-> track" needs one exception, and the 32000 extent supplied it. The dropped-tick events there were
+> track" needs one exception, and the world-scale extent supplied it. The dropped-tick events there were
 > caused by **single enormous ticks** — a **79,047 ms** tick while the overview raster was built, and
 > 395 ms overruns — which **both p95 and p99 hid**: p95 because they were rare, p99 because the
 > population was tiny. What caught them was the **maximum tick** and the **dropped-tick counter**.

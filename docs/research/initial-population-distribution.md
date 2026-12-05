@@ -1,7 +1,7 @@
 # Initial population distribution
 
 > **SUPERSEDED (2026-11-30) — the extent and population below are historical.** This is the
-> dated record of the placement work: it measured a 32,000² world at the **then**-default
+> dated record of the placement work: it measured the world at the **then**-default extent and
 > population of 5,000. Both have since moved on the PO's instructions — the product extent is
 > now 16,000×16,000 (`MapOptions.Default`, #188) and the default population is now **2,500**
 > (`WorldPopulation.Default`, lowered from 5,000 on the PO's *"lower population from 5000 to
@@ -17,7 +17,7 @@
 The rule has been wrong twice, in opposite directions, and the second wrong answer is
 the interesting one because it was *defensible arithmetic*.
 
-1. **Collapsed onto 4 tiles.** A ruled 32000² world with the default population of
+1. **Collapsed onto 4 tiles.** A world at the ruled extent with the default population of
    5,000 placed **every agent on four tiles at the origin** — `(0,0), (0,1), (1,0),
    (1,1)` — by round-robining the agent's network id across `GeneratedMap.SpawnPoints`,
    the small ≤9-tile *town anchor* next to the origin. The renderer was correct; the
@@ -26,7 +26,7 @@ the interesting one because it was *defensible arithmetic*.
 
 2. **Smeared over the whole extent.** PR #157 left the distribution rule open and
    replaced the anchor with a **uniform scatter over the full ruled extent**. That is
-   correct arithmetic — 5,000 agents over 32000² is ≈1 per 200,000 tiles — and
+   correct arithmetic — 5,000 agents over the then-default extent is ≈1 per 200,000 tiles — and
    visually empty: a screen at the city holds **0–3** of them, so the client's agent
    layer faithfully drew nothing (`genos: entities=0 visible=0`). Technically
    delivered, visually absent.
@@ -41,13 +41,13 @@ uniformly (by area) inside that settlement's disc — `MapSpawner.FindSettlement
 | Settlement | Centre | Radius (tiles) | Share of population |
 |---|---|---:|---:|
 | **Capital** | world origin `(0,0)` | 160 | 60% |
-| **Satellites** ×6 | ring at 1/4 of the smaller side (8,000 tiles at 32000²) | 60 | 40% (÷6) |
+| **Satellites** ×6 | ring at 1/4 of the smaller side (8,000 tiles at the extent then in force) | 60 | 40% (÷6) |
 
 - **The capital is centred on the world origin** — the map's spawn anchor
   (`GeneratedMap.SpawnPoints`) and the tile the client's camera opens on. That is the
   tile a player sees first, and it is the tile the acceptance criterion is about.
 - **Why some agents are elsewhere.** A single-city world is more honest than a smear,
-  but leaving the rest of a 32000² map *entirely* empty is its own lie, and the
+  but leaving the rest of the map *entirely* empty is its own lie, and the
   simulation is heading for a world of towns. So the capital holds the majority and six
   satellite towns hold the rest, as distinct places a future inter-town economy can
   hang off. (This is a stated choice, not an emergent artefact.)
@@ -56,14 +56,14 @@ uniformly (by area) inside that settlement's disc — `MapSpawner.FindSettlement
   processes and machines. Water and occupied (building) tiles are rejected with a
   deterministic retry, then a bounded spiral around the settlement centre, then the
   town anchor.
-- **O(1) per placement.** Terrain is classified on demand (Rule 1 of
-  `world-scale-migration-32000.md`), so there is no per-world structure to scan.
+- **O(1) per placement.** Terrain is classified on demand, so there is no per-world
+  structure to scan.
 - **A shared tile is ordinary, not a collapse.** Two agents may draw the same tile
   (birthday collision inside a compact town); the client's screen-cell cluster rule
   draws them as one dot. The forbidden state is 5,000 agents on 4 tiles, not a 1.5%
   collision rate.
 
-## Measured (seed 76, 32000², population 5,000)
+## Measured (seed 76, the extent then in force, population 5,000)
 
 - **5,000 agents, 4,926 distinct tiles** (≈1.5% birthday collisions inside the
   compact towns).
@@ -87,8 +87,7 @@ criterion — and zooming out to the logged viewport shows the whole capital (3,
 ## Movement
 
 Movement **is** modelled — `WorkScheduleSystem` relocates an employee to its office
-entry at shift start and to its home entry at shift end. But at the ruled 32000²
-extent the commute **cannot be solved**: the pathfinder caps a route at
+entry at shift start and to its home entry at shift end. But at the ruled extent the commute **cannot be solved**: the pathfinder caps a route at
 `MaxPathLength = 4096` tiles and serves 32 requests/tick, and the seed buildings sit
 far from the capital. A path that does not fit is dropped silently and the agent does
 not move — the documented status quo of `world-pathing-decision.md`. That is why

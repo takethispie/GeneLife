@@ -23,10 +23,10 @@ namespace Genelife.Map;
 /// <see cref="LandUsePass"/> → <see cref="RoadPass"/> → <see cref="RasteriserPass"/>) executes
 /// <b>once at creation</b>, in row bands, and its result is materialised into one dense
 /// <c>TileFlags[width * height]</c> plane (<see cref="BulkTileGenerator"/>) that the world
-/// keeps and every reader indexes. This is the deliberate reversal of Rule 1 of
-/// <c>docs/archive/world-scale-migration-32000.md</c> §4.1 ("the world is never held as a
-/// dense array"): the per-chunk render on read is gone, the plane is the read path, and the
-/// decision is recorded in <c>docs/decisions/2026-12-05-dense-tile-plane.md</c>.
+/// keeps and every reader indexes. This is the deliberate reversal of the earlier
+/// rule that "the world is never held as a dense array": the per-chunk render on read
+/// is gone, the plane is the read path, and the decision is recorded in
+/// <c>docs/decisions/2026-12-05-dense-tile-plane.md</c>.
 /// </para>
 /// </summary>
 public sealed class MapGenerator

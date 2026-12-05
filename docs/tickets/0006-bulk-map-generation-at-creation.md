@@ -47,10 +47,10 @@ record: this file is the investigation written down, not a proposal.
    it, unchanged.
 2. **Chunked versus banded execution.** One whole-world `ChunkLayers` set is `1 byte/tile/layer` and
    the pipeline writes five layers (`TerrainBiome`, `SettlementId`, `Zone`, `Road`, `RasterTiles`) —
-   **1.28 GB at 16 000², 5.12 GB at 32 000²** for the layers alone. On top of them the rasteriser
+   **1.28 GB at 16 000²** for the layers alone. On top of them the rasteriser
    allocates a `RasterWorld` (18 B/tile), a `RasterMask` (5 B/tile) and a shore mask (1 B/tile) over
-   its own working region, so a whole-world run really peaks at ~29–30 B/tile: **~7.4 GB at 16 000²
-   and ~30 GB at 32 000²**, to produce a 1 byte/tile result. Generation therefore runs in **full-width
+   its own working region, so a whole-world run really peaks at ~29–30 B/tile: **~7.4 GB at 16 000²**,
+   to produce a 1 byte/tile result. Generation therefore runs in **full-width
    row bands**: `DefaultBandTiles = 256` rows, each band expanded by an overlap and then cropped by
    copying only its own rows. Bands write disjoint rows of the plane, so they run **concurrently**
    (`Parallel.For`, `MaxDegreeOfParallelism` = the band concurrency below).
@@ -61,11 +61,10 @@ record: this file is the investigation written down, not a proposal.
    coordinate and the world models — the overlap is the belt to that brace, not the only defence. The
    crop is the copy loop in `BulkTileGenerator.ExecuteBand`.
 4. **Memory cap.** One band is `(256 + 2·6) rows × width × 40 B/tile` of capped working set: **171 MB
-   at 16 000²**, 343 MB at 32 000² (`WorkingBytesPerTile = 40` is a rounded-up cap of the 29–30 B/tile
+   at 16 000²** (`WorkingBytesPerTile = 40` is a rounded-up cap of the 29–30 B/tile
    above). Concurrent bands are capped so their working sets together fit
    `BandMemoryBudgetBytes = 1 GiB`, and never exceed `MaxConcurrentBands = 8` or the core count:
-   **6 bands at 16 000², 3 at 32 000²**. The band size is a hard cap, not a tuning knob — a
-   single-band run at 32 000² would be ~41 GB.
+   **6 bands at 16 000²**. The band size is a hard cap, not a tuning knob.
 5. **`BuildSpawnPoints(tiles, bounds)`** no longer triggers chunk renders: it reads the dense plane
    like every other reader (and it used to be the reason restore materialised a few chunks).
 6. **The legacy branch** (`MapGenerator.GenerateLegacy`, the canvas-relative classifier world below
@@ -118,22 +117,20 @@ record: this file is the investigation written down, not a proposal.
     (`Generation_is_a_pure_function_at_the_product_extent`,
     `Generating_the_product_world_with_water_stays_lazy`) are restated for the dense world, the
     wall-clock pin is retired with the premise, and
-    `MapFoundationTests.A_persisted_world_keeps_its_own_extent_not_the_config_default` — which builds
-    the pre-flip **32 000²** world twice — is tagged `Scenario` because it now allocates a 1.02 GB
-    plane. Numbers for the suite are the owner's to measure; no tier was run here.
+    `MapFoundationTests.A_persisted_world_keeps_its_own_extent_not_the_config_default` now uses a
+    small 512-tile extent, so it stays in the fast tier. Numbers for the suite are the owner's to
+    measure; no tier was run here.
 15. One regression guard, as code and not as a gate: `BulkMapGenerationTests` asserts that a world's
     creation costs one pipeline execution per band, that reading tiles/chunks afterwards adds none,
     and that a store write is visible through the grid and the plane.
 
 ### Docs and decisions
 
-16. `docs/archive/world-scale-migration-32000.md` §4.1 — "the world is never held as a dense array,
-    at 32 000² that is ~1 GB and cannot exist" — and `TileGrid`'s own doc state the opposite rule.
-    The archive is **left verbatim**; the reversal is recorded as the dated decision
-    `docs/decisions/2026-12-05-dense-tile-plane.md`, and both code docs point at it.
-17. **32 000²: allowed.** The plane is 1.02 GB and the band peak is ~343 MB × 3 concurrent bands, so
-    creation peaks at roughly 2.05 GB — accepted, and no lazy path is kept for that size. At the
-    product extent (16 000²) the plane is 256 MB and the band peak ~171 MB × 6.
+16. The earlier archived rule — "the world is never held as a dense array" — and `TileGrid`'s own
+    doc state the opposite rule. The archive is **left verbatim**; the reversal is recorded as the
+    dated decision `docs/decisions/2026-12-05-dense-tile-plane.md`, and both code docs point at it.
+17. **The product extent: allowed.** At 16 000² the plane is 256 MB and the band peak is ~171 MB × 6
+    concurrent bands, so creation peaks at roughly 1.28 GB — accepted, and no lazy path is kept.
 18. **The rejected prime (#338) is superseded by this ticket** — the cache it primed no longer
     exists; the PR and its branch are left alone, and no comment or close was posted there.
 
@@ -152,8 +149,6 @@ owns — and that argument is written down instead of proven.
 
 ## References
 
-- `docs/archive/world-scale-migration-32000.md` §1, §4.1 — the dense-array rule this ticket reverses
-  (kept verbatim).
 - `docs/research/grid-map-mutation.md` §2 — base ⊕ journal ⊕ baked records, the store this ticket
   turns into an edit overlay.
 - `docs/plans/worldgen-rewrite/README.md` §4 P1/P4 — the store seam and the persistence contract that

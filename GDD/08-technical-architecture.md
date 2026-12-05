@@ -5,7 +5,7 @@
 > `file:line` or a named symbol; every number that was measured rather than read is marked **measured**.
 > **Grounding:** `Genelife.Contracts`, `Genelife.Messages`, `Genelife.Application/Services`,
 > `Genelife.Domain/Map`, `Genelife.Infrastructure/Persistence`, the V1–V6 roadmaps, and the research
-> dossiers `docs/archive/world-scale-migration-32000.md` and `building-interiors/`.
+> dossiers `building-interiors/` plus the archived world-scale dossier.
 
 This chapter records the **hard technical facts** a feature must respect, so design decisions are
 implementable and do not fight the architecture. It is written for two readers: the designer who
@@ -257,12 +257,11 @@ Two things that are *not* the same decision, and must not be conflated:
   (`InteriorLocation`: building id, room id, local tile) and it **must** be added to `GenosesEqual`
   or it will never replicate (§8.2).
 
-This is the same discipline the product world extent (`MapOptions.Default` — **amended 2026-11-30**,
-halved from 32000; ch.10 §10.3) forces on the map, and it is already ruled: chunk = **64×64 tiles** (the
+This is the same discipline the product world extent (`MapOptions.Default` = **16000×16000**; ch.10 §10.3) forces on the map, and it is already ruled: chunk = **64×64 tiles** (the
 default extent divides cleanly into a whole number of chunks), a small **world manifest** (`specHash`,
 extent, chunk size, tile-encoding version) fetched once, per-row RLE chunk payloads carrying `specHash`
 on every response, and a **server-produced coarse cartogram** (one dominant-terrain flag per chunk → one
-cell per chunk; ~250 KB at the former 32000² extent) because a client cannot derive a world view from a
+cell per chunk; ~61 KB at 16 000²) because a client cannot derive a world view from a
 dense whole-map tile array. Interior payloads should be the **same message family** as the chunk
 protocol, not a parallel design.
 
