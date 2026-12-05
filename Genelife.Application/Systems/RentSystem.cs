@@ -15,9 +15,18 @@ using Genelife.Values;
 namespace Genelife.Application.Systems;
 
 /// <summary>
-/// Monthly rent and utility cycle. Runs after payroll so payday cash exists
-/// before rent is due. Every payment is drawn from pooled household cash and
-/// credited to the actual landlord or the municipality.
+/// Rent is posted <b>daily</b> (GLF-67) and utilities <b>monthly</b>. Runs after payroll so payday cash
+/// exists before rent is due. Every payment is drawn from pooled household cash and credited to the actual
+/// landlord or the municipality.
+///
+/// <para><b>A day is the posting period; a month is a quote.</b> The lease still says
+/// <c>MonthlyRent</c> — that is the figure a player reads — but the ledger is charged
+/// <c>MonthlyRent / DaysPerMonth</c> every day, so a session of a few in-game days contains several rent
+/// postings instead of none. Utilities stay monthly on purpose: a utility bill is a <i>meter read</i>, and
+/// prorating a read would invent usage. A month is no longer a step anything can be late on, so the
+/// "months behind" count (<see cref="Household.ArrearsCycles"/>, which the eviction notices and the UI name)
+/// is derived from <c>RentArrears / MonthlyRent</c> instead of counting missed postings — the promise to the
+/// player ("a month behind") is unchanged while the cadence changed.</para>
 /// </summary>
 public class RentSystem : ISimulationSystem
 {
@@ -33,7 +42,8 @@ public class RentSystem : ISimulationSystem
         this.economy = economy;
         registry = economy.Housing;
         finance = new HouseholdFinanceService(world, economy);
-        this.interval = interval ?? Math.Max(1, economy.Clock.TicksPerMonth);
+        // Daily postings (GLF-67); pass an explicit interval only from a test that wants another cadence.
+        this.interval = interval ?? Math.Max(1, economy.Clock.TicksPerDay);
     }
 
     public string Name => "Rent";
@@ -46,7 +56,11 @@ public class RentSystem : ISimulationSystem
 
     public void Update(long tick, SimulationClock clock)
     {
-        registry.Market.ResetMonthly();
+        // The market snapshot is a MONTHLY statistic; a daily rent run must not reset it every day.
+        var monthBoundary = clock.IsMonthBoundary(tick);
+        if (monthBoundary)
+            registry.Market.ResetMonthly();
+        var daysPerMonth = Math.Max(1, clock.DaysPerMonth);
 
         var households = new List<(Entity Entity, Household Household)>();
         var query = new QueryDescription().WithAll<Household>();
@@ -89,12 +103,18 @@ public class RentSystem : ISimulationSystem
                     unitData.Condition);
             var subsidy = fullUtilityDue.Multiply(
                 Math.Clamp(economy.UtilityOptions.SubsidyBasisPoints, 0, 10_000) / 10_000m);
-            var utilityDue = fullUtilityDue - subsidy;
-            var rentDue = data.Tenure == Tenure.Owner
+            // Utilities are metered monthly: a bill is a READ, so it is posted once a month and not
+            // prorated. Rent is the recurring charge, and it is posted daily at 1/DaysPerMonth of the
+            // lease figure (GLF-67).
+            var utilityDue = monthBoundary && data.LastUtilityTick != tick ? fullUtilityDue - subsidy : Money.Zero;
+            var monthlyRent = data.Tenure == Tenure.Owner
                 ? Money.Zero
                 : data.Tenure == Tenure.Sheltered
                     ? HousingCostPolicy.ShelterFee(unitData.Tier)
                     : data.MonthlyRent;
+            var rentDue = monthlyRent.IsZero
+                ? Money.Zero
+                : monthlyRent.Multiply(1m / daysPerMonth);
 
             var landlord = registry.EffectiveOwner(unit);
             var landlordNetworkId = landlord == Entity.Null
@@ -102,7 +122,7 @@ public class RentSystem : ISimulationSystem
                 : NetworkIdOf(landlord);
 
             var rentPaid = PayRent(tick, entity, rentDue, landlord, landlordNetworkId, "rent.current");
-            var utilityPaid = PayUtility(tick, entity, utilityDue);
+            var utilityPaid = utilityDue.IsPositive ? PayUtility(tick, entity, utilityDue) : Money.Zero;
 
             data = world.Get<Household>(entity);
 
@@ -125,8 +145,12 @@ public class RentSystem : ISimulationSystem
                 {
                     var missed = rentDue - rentPaid;
                     data.RentArrears += missed;
-                    if (rentPaid.IsZero)
-                        data.ArrearsCycles++;
+                    // Daily postings: "months behind" is a STATE derived from the arrears, not a count of
+                    // missed steps. The eviction notices and the UI keep naming months.
+                    var monthsBehind = data.MonthlyRent.IsPositive
+                        ? (int)(data.RentArrears.Cents / data.MonthlyRent.Cents)
+                        : 0;
+                    data.ArrearsCycles = Math.Max(data.ArrearsCycles, monthsBehind);
                     if (data.ArrearsCycles == 2)
                     {
                         var fee = HousingCostPolicy.LateFee(data.MonthlyRent);
