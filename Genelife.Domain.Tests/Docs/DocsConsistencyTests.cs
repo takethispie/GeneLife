@@ -5,10 +5,14 @@ using Genelife.Api.Commands;
 namespace Genelife.UnitTests.Docs;
 
 /// <summary>
-/// Fails when a roadmap or architecture status page drifts from the code. These
-/// are deliberately narrow: each assertion names a path that the 2026-11 V5
-/// cleanup changed so a future revert or rename breaks the test instead of
-/// sending the next engineer to a code path that no longer exists.
+/// Fails when the roadmap or an architecture status page drifts from the code. These
+/// are deliberately narrow: each assertion names a path or a claim that a cleanup
+/// changed, so a future revert or rename breaks the test instead of sending the next
+/// engineer to a code path or document that no longer exists.
+///
+/// The versioned roadmaps and the release roadmaps were compacted into the single
+/// <c>docs/plans/ROADMAP.md</c>; the checks that read their pages now read that one
+/// document, and a check whose subject no longer exists is removed with its reason.
 /// </summary>
 [Trait("Category", "Documentation")]
 public class DocsConsistencyTests
@@ -77,41 +81,56 @@ public class DocsConsistencyTests
     }
 
     [Fact]
-    public void V2_status_documents_relocation_and_default_animation()
+    public void Roadmap_documents_relocation_and_default_animation()
     {
-        var status = Read("docs/plans/roadmap-v2/STATUS.md");
+        // V2's status page is gone: its delivered state is now the V2 row of the one roadmap, so
+        // the same two questions (is relocation delivered; is commute animation default-on?) are
+        // asked of the roadmap instead of a deleted page.
+        var roadmap = Read("docs/plans/ROADMAP.md");
 
-        Assert.Contains("RelocateBuildingCommand", status);
-        Assert.Contains("default-on", status);
-        Assert.DoesNotContain("does not yet support relocation", status);
-        Assert.DoesNotContain("`CommuteMode.Animate` is opt-in", status);
-    }
-
-    [Fact]
-    public void Completed_roadmap_status_documents_exist()
-    {
-        foreach (var doc in new[] { "docs/plans/roadmap-v2/STATUS.md", "docs/plans/roadmap-v3/STATUS.md", "docs/plans/roadmap-v4/STATUS.md" })
-            Assert.True(File.Exists(Path.Combine(RepositoryRoot(), doc)), doc);
+        Assert.Contains("RelocateBuildingCommand", roadmap);
+        Assert.Contains("default-on", roadmap);
+        Assert.DoesNotContain("does not yet support relocation", roadmap);
+        Assert.DoesNotContain("`CommuteMode.Animate` is opt-in", roadmap);
     }
 
     /// <summary>
-    /// Metric naming rule: a metric must name its harness and its aggregation. The V7
-    /// band-state table's <c>Source</c> column is where a band names the harness that
-    /// produced it, so a source that names no harness is a number that cannot be
+    /// The check this replaces enumerated three versioned roadmap STATUS pages. That subject no
+    /// longer exists: the roadmaps were compacted into one document, and their full text lives in
+    /// git history. The question "does a completed roadmap's status exist?" is now "does the one
+    /// roadmap exist and carry the compressed delivered record plus the history note?" — answered
+    /// here without naming the deleted paths, which are intentionally absent from the tree.
+    /// </summary>
+    [Fact]
+    public void The_one_roadmap_exists_and_records_the_compacted_history()
+    {
+        var roadmapPath = Path.Combine(RepositoryRoot(), "docs/plans/ROADMAP.md");
+        Assert.True(File.Exists(roadmapPath), "docs/plans/ROADMAP.md");
+
+        var roadmap = File.ReadAllText(roadmapPath);
+        Assert.Contains("5984fb3", roadmap);
+        Assert.Contains("Do not restore their content", roadmap);
+    }
+
+    /// <summary>
+    /// Metric naming rule: a metric must name its harness and its aggregation. The band
+    /// table in the one roadmap's <c>Source</c> column is where a band names the harness
+    /// that produced it, so a source that names no harness is a number that cannot be
     /// reproduced — the defect behind the "61 vs 3" health-warning confusion, where a
     /// V4 figure quoted without a harness could not be reconciled (it reproduces as
-    /// neither 61 nor 3).
+    /// neither 61 nor 3). The table moved here from the deleted V7 status page; the
+    /// question it answers is unchanged.
     /// </summary>
     [Fact]
     public void Band_state_table_names_a_source_for_every_metric()
     {
-        var lines = Read("docs/plans/roadmap-v7/STATUS.md")
+        var lines = Read("docs/plans/ROADMAP.md")
             .Split('\n')
             .Select(line => line.Trim())
             .ToArray();
 
         var header = Array.FindIndex(lines, line => line.StartsWith("| Band | Population / seed |"));
-        Assert.True(header >= 0, "V7 band-state table header not found in docs/plans/roadmap-v7/STATUS.md");
+        Assert.True(header >= 0, "band-state table header not found in docs/plans/ROADMAP.md");
 
         var rows = lines
             .Skip(header + 2) // past the header and the |---|---| separator
@@ -131,7 +150,7 @@ public class DocsConsistencyTests
         }
 
         // The reconciled health-warning row must name both harnesses, not a bare count.
-        var healthRow = Assert.Single(rows.Where(row => row.Contains("Health warnings")));
+        var healthRow = Assert.Single(rows, row => row.Contains("Health warnings"));
         Assert.Contains("FamilyReleaseScenarioTests", healthRow);
         Assert.Contains("BalanceScenarioTests", healthRow);
     }

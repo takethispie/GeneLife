@@ -12,7 +12,7 @@
 **Bankruptcy is intended. The band stays and is a work item — not a deletion.**
 
 The design intent is explicit and first-party: V1's definition of done reads *"Companies earn revenue, pay
-wages they can afford, and **can go bankrupt**."* (`docs/plans/roadmap-v1/README.md:188`), and the engine
+wages they can afford, and **can go bankrupt**."* (V1's definition of done, in git history at `5984fb3`), and the engine
 carries the full machinery for it — a five-state solvency ladder, grace periods, a restructure pass, and a
 priority-ordered liquidation waterfall (`CompanySolvencySystem`, `CompanySolvency`, `CompanyLiquidated`).
 Nothing shells that machinery out, and several systems key off the `Bankrupt` state

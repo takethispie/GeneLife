@@ -77,9 +77,8 @@ disposable."**
 ### R1 — The repository's own record makes the browser the reference, and says so on the parity bar
 
 - V3 and V5 both **scoped Godot out** in explicit language: *"No Godot, no native desktop shell, no engine
-  rewrite"* (`docs/plans/roadmap-v3/README.md:3`, non-goals `:55`), *"No Godot, native desktop shell or engine
-  rewrite. The browser client remains the game client."* (`docs/plans/roadmap-v5/README.md:3,50`). `ROADMAPS.md`
-  repeats it (`:11`).
+  rewrite"* and *"No Godot, native desktop shell or engine rewrite. The browser client remains the game
+  client."* — both scopes are recorded in [`docs/plans/ROADMAP.md`](../../plans/ROADMAP.md) §1 (the V3 and V5 rows).
 - The 2026-11-27 product-owner ruling recorded in `docs/research/post-perf-feature-evolution.md:11-14,349-350`
   changes Godot's **status** — it is now a declared direction with a documented parity bar — but it does not create
   Godot code. There is still no Godot project in the tree ([06 §1](06-client-implications.md)).

@@ -15,8 +15,8 @@
 | | Browser client | Godot client |
 |---|---|---|
 | Exists in the tree? | **Yes** — `clients/browser` (TypeScript + Vite + PixiJS + SignalR) | **No** — there is no Godot project, scene or `.csproj` anywhere in the repo |
-| Status | Live / shipping (`docs/plans/ROADMAPS.md:11,42-51`; V3 "Implemented (vertical slice)") | Declared direction only |
-| Repo record | V3 scope: *"a browser-only 2D game client … No Godot"* (`roadmap-v3/README.md:3`, non-goals `:55`) | V5 scope: *"No Godot, native desktop shell or engine rewrite. The browser client remains the game client."* (`roadmap-v5/README.md:3,50`) |
+| Status | Live / shipping at the time of writing (`docs/plans/ROADMAP.md` §1 records V3; the browser client was decommissioned 2026-12-03) | Declared direction only |
+| Repo record | V3 scope: *"a browser-only 2D game client … No Godot"* (`docs/plans/ROADMAP.md` §1, V3) | V5 scope: *"No Godot, native desktop shell or engine rewrite. The browser client remains the game client."* (`docs/plans/ROADMAP.md` §1, V5) |
 | Godot's declared status | — | The 2026-11-27 ruling makes Godot the target for a performance-parity bar: perf is out of scope *"until the Godot desktop client reaches parity with the browser client"* (`docs/research/post-perf-feature-evolution.md:11-14,349-350`) |
 
 **The single most important fact for sequencing: Godot does not exist yet.** It is a direction with a ruling
@@ -66,7 +66,7 @@ zoom, `request_interior_plan`), **against the identical contract**. Nothing abou
 anything new.
 
 **Verification split:** the *contract* is verifiable without either client — server unit/integration tests and the
-browser's fixture/Vitest/Playwright tiers already exist (`docs/plans/ROADMAPS.md:49-51`; the four CI checks are
+browser's fixture/Vitest/Playwright tiers already existed (`docs/plans/ROADMAP.md` §1, V3; the four CI checks are
 `unit, integration, client, admin-e2e`, `.github/workflows/ci.yml`). The *renderer* is verifiable per client only.
 
 ## 4. What is thrown away if the web client implements it first

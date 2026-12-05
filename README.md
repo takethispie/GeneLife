@@ -2,9 +2,10 @@
 
 NPC population simulation
 
-## V1 Status
-- Economy, housing and life-stage systems are implemented.
-- See [docs/plans/roadmap-v1/STATUS.md](docs/plans/roadmap-v1/STATUS.md) for verification and known limitations.
+## Roadmap
+- **[docs/plans/ROADMAP.md](docs/plans/ROADMAP.md)** — the roadmap, V1: one document, no versions.
+  It records where the game is, the live V8 desktop-client milestone, and the open work.
+- The work itself lives in [docs/tickets/](docs/tickets/); the roadmap is direction, not work.
 
 ## Clients
 - **Game client: Godot** (`GeneLife.Desktop`, separate repo) - Godot 4.7 mono, drawn from the
@@ -12,8 +13,8 @@ NPC population simulation
 - **Operator surface: `Genelife.Web`** - the Blazor observatory (data, economy, housing,
   lifecycle, map inspector). Not a game client.
 - The **PixiJS browser game client** (`clients/browser`) was decommissioned 2026-12-03. Its
-  admin Playwright harness survives as `clients/admin-e2e`. History: see
-  [docs/plans/roadmap-v3/STATUS.md](docs/plans/roadmap-v3/STATUS.md).
+  admin Playwright harness survives as `clients/admin-e2e`. History: see the V3 row of
+  [docs/plans/ROADMAP.md](docs/plans/ROADMAP.md) and git history at `5984fb3`.
 
 Run the whole stack (PostgreSQL, API and the web observatory) with Aspire:
 
@@ -24,12 +25,10 @@ dotnet run --project GeneLife.AppHost
 The AppHost launches the API and the `Genelife.Web` observatory on
 `http://localhost:5068`.
 
-## V4 & V5 Status
-- V4 traits, relationships, attraction, reproduction and inheritance, and V5 appearance, consumption/utilities, social and live-operations features are implemented.
-- See [Roadmap V4](docs/plans/roadmap-v4/README.md), [Roadmap V5](docs/plans/roadmap-v5/README.md) and their `STATUS.md` files for evidence and open follow-ups.
-
-## Active Roadmap
-- [V6 — Tick Performance](docs/plans/roadmap-v6/README.md): reduce dropped ticks at 2,000 genoses under 32-player load.
+## Status
+- V1–V6 are implemented and V5 is released; V7's balance spine is in band while its
+  operator-plane and persistence tracks are open. The V8 desktop-client milestone is reached and
+  gated. See [docs/plans/ROADMAP.md](docs/plans/ROADMAP.md) for the compressed record.
 
 ## Implemented Feature
 - Very basic human eat-shower-sleep cycle

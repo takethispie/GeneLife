@@ -19,7 +19,9 @@ namespace Genelife.UnitTests.Snapshots;
 /// </list>
 ///
 /// The covered read models and the fields deliberately left uncovered are recorded with reasons in
-/// <c>docs/plans/roadmap-v7/03-persistence-durability/summary.md</c>.
+/// <see cref="ProducerCoverage"/> below and summarised in <c>docs/plans/ROADMAP.md</c> §3
+/// (persistence durability). The V7 track summary this comment used to cite was compacted into
+/// that section, so the pointer names the document that exists.
 /// </summary>
 public class ReadModelStalenessTests
 {
