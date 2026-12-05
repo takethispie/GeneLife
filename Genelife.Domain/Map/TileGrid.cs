@@ -79,7 +79,13 @@ public sealed class TileGrid : IReadOnlyList<TileFlags>
             if (!Bounds.Contains(tile))
                 return TileFlags.None;
             if (plane is not null)
-                return plane[IndexOf(tile)];
+            {
+                // The length guard matters only for the degenerate grids (`Empty` has one tile of bounds
+                // and no plane): a world's plane covers its bounds exactly.
+                var index = IndexOf(tile);
+                return (uint)index < (uint)plane.Length ? plane[index] : TileFlags.None;
+            }
+
             return classify!(tile);
         }
     }
