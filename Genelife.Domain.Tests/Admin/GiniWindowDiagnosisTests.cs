@@ -55,7 +55,19 @@ public sealed class GiniWindowDiagnosisTests
         });
         var lastSnapshot = engine.Economy.MetricHistory.Count > 0 ? engine.Economy.MetricHistory[^1].Gini : -1m;
 
+        var alive = engine.ExecuteWithWorld(world =>
+        {
+            var count = 0;
+            world.Query(in new QueryDescription().WithAll<Genelife.Components.Gen.Alive>()
+                    .WithNone<Genelife.Components.Gen.Dead>(),
+                (Entity entity, ref Genelife.Components.Gen.Alive _) => count++);
+            return count;
+        });
+
         File.WriteAllText("/tmp/glf67-gini-diagnosis.txt", new StringBuilder()
+            .AppendLine($"alive at end = {alive} (started 200)")
+            .AppendLine("MetricHistory Gini per year: " + string.Join(", ",
+                engine.Economy.MetricHistory.Select(snapshot => snapshot.Gini.ToString("F4"))))
             .AppendLine($"ticksPerDay={engine.Economy.Clock.TicksPerDay} ticksPerYear={engine.Economy.Clock.TicksPerYear}")
             .AppendLine($"window.Samples after 10 years (post-year-end reset) = {windowSamples}")
             .AppendLine($"windowed Gini now = {windowed:F4}")
