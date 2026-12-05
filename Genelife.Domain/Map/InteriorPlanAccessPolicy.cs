@@ -19,8 +19,9 @@ public enum InteriorPlanAccess
 ///
 /// <para>
 /// The rule is a pure function so it is proven in CI's <c>unit</c> gate, not only through a database this
-/// machine cannot start — the same reason <see cref="Genelife.Family.PlayerHouseholdPolicy"/> exists. The
-/// endpoint and the engine are mappers over this decision, so neither can grow a second opinion.
+/// machine cannot start — the reason this decision is a pure function rather than a check inside the
+/// endpoint. The endpoint and the engine are mappers over this decision, so neither can grow a second
+/// opinion.
 /// </para>
 ///
 /// <para>

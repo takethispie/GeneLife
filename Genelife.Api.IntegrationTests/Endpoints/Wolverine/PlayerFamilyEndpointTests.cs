@@ -10,13 +10,16 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Genelife.UnitTests.Endpoints.Wolverine;
 
 /// <summary>
-/// D-V8-2 (GLF-14): a player may read their <b>own</b> genos' household — including the members' names
-/// and each member's cause lines — and may <b>not</b> read another household's. The 403 for another
-/// household is the part that matters: it is the rule, not the absence of a parameter.
+/// D-V8-2 as reversed on 2026-12-05: a player may read <b>any</b> genos's published detail — the
+/// household (members' names and cause lines) and the one genos's traits and relationships — not only
+/// their own. The route names the genos it serves, and the caller's identity is not consulted; the only
+/// refusal left is that the genos (or its household) does not exist, which is a <c>404</c>.
+/// <c>403 not_owner</c> is gone from these paths.
 ///
 /// <para>
-/// The admin composition surface (<see cref="Genelife.Api.Endpoints.Wolverine.FamilyEndpoints"/>) is
-/// untouched and stays admin-only; this is a NEW player-policy route, not a loosened one.
+/// The rest of the admin composition surface
+/// (<see cref="Genelife.Api.Endpoints.Wolverine.FamilyEndpoints"/>) — the paged list and the trait
+/// distribution — stays admin-only; these are player-policy routes, not loosened operator ones.
 /// </para>
 /// </summary>
 [Trait("Category", "Integration")]
@@ -60,33 +63,100 @@ public sealed class PlayerFamilyEndpointTests : IClassFixture<TestApplicationFac
     }
 
     [Fact]
-    public async Task A_player_cannot_read_another_genos_household()
+    public async Task A_player_reads_another_players_household_and_is_not_refused_for_not_owning_it()
     {
-        // Two different genos ids, and neither is the caller's: the first is a stranger's household and
-        // the second does not exist. Both are refused the same way — 403 not_owner, never data, never a
-        // 404 that reads as "no such household" and lets a caller probe for the ones that exist.
+        // The reversal: the route's genos is served to any authenticated player. Before 2026-12-05 this
+        // was 403 not_owner, and that refusal is what the HUD rendered as "refused - not permitted".
         await EnsureSimulationRunning(CreateClient(AdminToken()));
 
-        const string playerId = "family-player-foreign";
+        var engine = factory.Services.GetRequiredService<SimulationEngine>();
+
+        const string callerId = "family-player-caller";
+        const string otherId = "family-player-other";
+        engine.EnsurePlayerGenos(callerId);
+        engine.EnsurePlayerGenos(otherId);
+
+        var callerOwn = engine.GetPlayerGenosNetworkId(callerId);
+        var other = engine.GetPlayerGenosNetworkId(otherId);
+        Assert.True(callerOwn != 0, "the fixture did not create a genos for the caller");
+        Assert.True(other != 0, "the fixture did not create a genos for the other player");
+        Assert.NotEqual(callerOwn, other);
+
+        var response = await CreateClient(PlayerToken(callerId))
+            .GetAsync($"/api/family/genoses/{other}/household", CancellationToken);
+
+        Assert.True(
+            response.StatusCode is HttpStatusCode.OK or HttpStatusCode.NotFound,
+            $"A genos the caller does not control must be served or reported missing, got {(int)response.StatusCode}");
+
+        if (response.StatusCode == HttpStatusCode.OK)
+        {
+            var household = await response.Content.ReadFromJsonAsync<PlayerHouseholdStatus>(cancellationToken: CancellationToken);
+            Assert.NotNull(household);
+            Assert.Contains(household!.Members, member => member.GenosNetworkId == other);
+        }
+    }
+
+    [Fact]
+    public async Task A_genos_that_does_not_exist_is_a_404_with_a_plain_message()
+    {
+        // A missing genos is a fact about the world, not a refusal about the caller: 404 with a message,
+        // never 403, and the message names no other household.
+        await EnsureSimulationRunning(CreateClient(AdminToken()));
+
+        const string playerId = "family-player-missing";
         var client = CreateClient(PlayerToken(playerId));
 
         var engine = factory.Services.GetRequiredService<SimulationEngine>();
         engine.EnsurePlayerGenos(playerId);
         var own = engine.GetPlayerGenosNetworkId(playerId);
         Assert.True(own != 0, "the fixture did not create a genos for the caller");
-        var foreign = own + 1_000_000UL;
+        var missing = own + 1_000_000UL;
 
-        var response = await client.GetAsync($"/api/family/genoses/{foreign}/household", CancellationToken);
+        var response = await client.GetAsync($"/api/family/genoses/{missing}/household", CancellationToken);
 
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Contains("forbidden", await response.Content.ReadAsStringAsync(CancellationToken));
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Contains("message", await response.Content.ReadAsStringAsync(CancellationToken));
     }
 
     [Fact]
-    public async Task A_player_reads_their_own_household_and_never_a_household_id_they_supply()
+    public async Task A_player_reads_another_players_genos_detail_and_its_traits()
     {
-        // The caller's own genos is the only id this path serves. A genos with no household yet answers
-        // 404 with a reason — a real state, not a hole — and the answer names no other household.
+        // The second half of the reversal: GET /api/family/genoses/{genosId} was admin-only, so a player
+        // reading a genos they do not control was refused and the sheet could show neither traits nor
+        // relationships. It is now a player read of the route's genos.
+        await EnsureSimulationRunning(CreateClient(AdminToken()));
+
+        var engine = factory.Services.GetRequiredService<SimulationEngine>();
+
+        const string callerId = "family-detail-caller";
+        const string otherId = "family-detail-other";
+        engine.EnsurePlayerGenos(callerId);
+        engine.EnsurePlayerGenos(otherId);
+
+        var callerOwn = engine.GetPlayerGenosNetworkId(callerId);
+        var other = engine.GetPlayerGenosNetworkId(otherId);
+        Assert.True(callerOwn != 0, "the fixture did not create a genos for the caller");
+        Assert.True(other != 0, "the fixture did not create a genos for the other player");
+        Assert.NotEqual(callerOwn, other);
+
+        var client = CreateClient(PlayerToken(callerId));
+        var response = await client.GetAsync($"/api/family/genoses/{other}", CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var detail = await response.Content.ReadFromJsonAsync<FamilyGenosDetailStatus>(cancellationToken: CancellationToken);
+        Assert.NotNull(detail);
+        Assert.Equal(other, detail!.Genos.NetworkId);
+
+        var missing = await client.GetAsync($"/api/family/genoses/{other + 1_000_000UL}", CancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_player_still_reads_their_own_household()
+    {
+        // The read that D-V8-2 always allowed keeps working, and it is the same shape as any other
+        // genos's: household, unit, property, tick, and the members' names.
         await EnsureSimulationRunning(CreateClient(AdminToken()));
 
         const string playerId = "family-player-own";
@@ -101,7 +171,7 @@ public sealed class PlayerFamilyEndpointTests : IClassFixture<TestApplicationFac
 
         Assert.True(
             response.StatusCode is HttpStatusCode.OK or HttpStatusCode.NotFound,
-            $"Expected the caller's own household read to be authorized, got {(int)response.StatusCode}");
+            $"Expected the caller's own household read to be served, got {(int)response.StatusCode}");
 
         if (response.StatusCode == HttpStatusCode.OK)
         {
