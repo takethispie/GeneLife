@@ -1,7 +1,7 @@
 # A fresh town has no jobs: no office can be sited at the product extent
 
-**Status:** open
-**PR:** —
+- **Status:** open
+- **PR:** —
 
 ## Context
 
