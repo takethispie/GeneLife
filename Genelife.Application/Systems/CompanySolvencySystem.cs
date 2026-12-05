@@ -51,14 +51,41 @@ public class CompanySolvencySystem : ISimulationSystem
         }
     }
 
+    /// <summary>
+    /// One pay cycle's worth of wages for this company: <c>Σ SalaryPerCycle</c>, i.e. the same
+    /// <c>DaysPerPayCycle</c> day-wages the payment path posts. Two notions of "a cycle" is how a grace
+    /// period becomes a mood.
+    /// </summary>
+    private Money CycleWages(Entity company)
+    {
+        var total = Money.Zero;
+        world.Query(in new QueryDescription().WithAll<Employee>(),
+            (ref Employee employee) =>
+            {
+                if (employee.Company == company)
+                    total += employee.SalaryPerCycle;
+            });
+        return total;
+    }
+
     private void Evaluate(long tick, Entity company, CompanyAccount account)
     {
         if (HasDefaultedLoan(company))
             account.State = CompanySolvency.Insolvent;
 
+        // GLF-67: arrears accrue in DAYS (wages post at shift end) while the grace is a promise in
+        // CYCLES. Derive the counter instead of stepping it, exactly as RentSystem derives "months behind"
+        // from RentArrears / MonthlyRent: the unit of ACCRUAL moved, the unit of the PROMISE did not.
+        //
+        // The promise, stated: a company that cannot meet InsolvencyGraceCycles cycles' worth of wages is
+        // insolvent. One cycle is DaysPerPayCycle day-wages — the same constant the payment path uses, so
+        // there is exactly one notion of "a cycle".
         if (account.Arrears.IsPositive)
         {
-            account.ArrearsCycles = Math.Max(account.ArrearsCycles, 1);
+            var cycleWages = CycleWages(company);
+            account.ArrearsCycles = cycleWages.IsPositive
+                ? Math.Max(1, (int)(account.Arrears.Cents / Math.Max(1L, cycleWages.Cents)))
+                : 1;
             if (account.ArrearsCycles >= economy.Options.InsolvencyGraceCycles)
                 account.State = CompanySolvency.Insolvent;
         }

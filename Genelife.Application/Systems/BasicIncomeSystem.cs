@@ -24,7 +24,10 @@ public class BasicIncomeSystem : ISimulationSystem
     {
         this.world = world;
         this.economy = economy;
-        this.interval = interval ?? (int)economy.Clock.ParseDuration(economy.Options.BasicIncomeInterval);
+        // GLF-67: "a day is the posting period, a month is a quote". UBI is quoted per month
+        // (`BasicIncomeInterval` default "1 month", 50 units) and posted DAILY at 1/DaysPerMonth of it,
+        // so a session of a few in-game days contains several payments and the yearly total is unchanged.
+        this.interval = interval ?? economy.Clock.TicksPerDay;
         genosQuery = new QueryDescription().WithAll<GenName>().WithNone<Components.Gen.Dead>();
     }
 
@@ -36,7 +39,11 @@ public class BasicIncomeSystem : ISimulationSystem
 
     public void Update(long tick)
     {
-        var amount = economy.Options.UniversalBasicIncome;
+        // Prorated only when the cadence is the daily one; an explicit interval (a test) keeps the full
+        // monthly figure, because the quote has not changed — only the posting period has.
+        var amount = interval == economy.Clock.TicksPerDay
+            ? economy.Options.UniversalBasicIncome.Multiply(1m / Math.Max(1, economy.Clock.DaysPerMonth))
+            : economy.Options.UniversalBasicIncome;
         if (!amount.IsPositive)
             return;
 

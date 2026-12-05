@@ -643,6 +643,7 @@ private readonly NetworkIdRegistry networkIds = new();
             systems.Register(new JobGrowthSystem(world, networkIds, economy, employmentIndex, mapContext));
             systems.Register(new JobSeekerSystem(world, 100, economy));
             systems.Register(new HousingDevelopmentSystem(world, economy, mapContext));
+            systems.Register(new WealthWindowSystem(world, economy));
             systems.Register(new EconomyMetricsSystem(world, economy));
             systems.Register(new HousingMetricsSystem(world, economy));
             systems.Register(new UtilityConsumptionSystem(
@@ -6104,6 +6105,10 @@ private readonly NetworkIdRegistry networkIds = new();
     /// One life's play surface. <paramref name="seats"/> is the town's job-market snapshot, built once by
     /// the caller so an admin page of lives reads the market once rather than per row.
     /// </summary>
+    /// <summary>What one attended shift pays (GLF-67): a day's wage, <c>SalaryPerCycle / DaysPerMonth</c>.</summary>
+    private Money WagePerDay(Money salaryPerCycle) =>
+        salaryPerCycle.Multiply(1m / Math.Max(1, economy!.Clock.DaysPerMonth));
+
     private PlayerLifeStatus BuildPlayerLifeStatus(PlayerProfile profile, Func<SeatMarket> seats)
     {
         var worldRef = world!;
@@ -6135,7 +6140,7 @@ private readonly NetworkIdRegistry networkIds = new();
                 PlayerOnboarding.WalkBudgetTiles);
 
         var employment = new PlayerEmploymentStatus(
-            false, 0, 0, string.Empty, string.Empty, 0, false, 0, 0, seatSearch);
+            false, 0, 0, string.Empty, string.Empty, 0, 0, false, 0, 0, seatSearch);
         if (genosAlive && worldRef.Has<Employee>(genos))
         {
             var employee = worldRef.Get<Employee>(genos);
@@ -6150,6 +6155,7 @@ private readonly NetworkIdRegistry networkIds = new();
                 employee.Position,
                 employee.Seniority.ToString(),
                 employee.SalaryPerCycle.Cents,
+                WagePerDay(employee.SalaryPerCycle).Cents,
                 worldRef.Has<CurrentAction>(genos) && worldRef.Get<CurrentAction>(genos).Type == ActionType.Working,
                 playerEmployment.ConsecutiveMissedShifts,
                 playerEmployment.LastAttendedTick);
@@ -8949,6 +8955,8 @@ private readonly NetworkIdRegistry networkIds = new();
                     HiredAtTick = genos.HiredAtTick
                 };
                 world!.Add(entity, employee);
+                if (genos.WagePaidDay > 0)
+                    world.Add(entity, new WageDay { LastPaidDay = genos.WagePaidDay });
                 world.Add(entity, new EmploymentRecord(genos.HiredAtTick)
                 {
                     Attendance = genos.EmploymentAttendance,

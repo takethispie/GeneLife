@@ -102,6 +102,9 @@ public sealed class EconomyContext
     public SimulationClock Clock { get; }
     public SimulationRandom Random { get; }
     public FinanceLedger Ledger { get; }
+    /// <summary>The household-wealth survey window used by the metrics Gini (GLF-67).</summary>
+    public WealthWindow WealthWindow { get; } = new();
+
     public CompanyAccountService Accounts { get; }
     public GovernmentAccount Government { get; }
     public PensionFund Pension { get; }

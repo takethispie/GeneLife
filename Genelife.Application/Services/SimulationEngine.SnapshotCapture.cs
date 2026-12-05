@@ -852,6 +852,7 @@ public partial class SimulationEngine
                 genos.SalaryCents = employee.SalaryPerCycle.Cents;
                 genos.Seniority = employee.Seniority.ToString();
                 genos.HiredAtTick = employee.HiredAtTick;
+                genos.WagePaidDay = world.TryGet<WageDay>(entity, out var wageDay) ? wageDay.LastPaidDay : 0;
             }
 
             if (world.TryGet<WageClaim>(entity, out var claim))

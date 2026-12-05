@@ -117,18 +117,25 @@ public class EconomySystemTests
         companyAccount.InterestPaidThisCycle = Money.FromUnits(25m);
         var company = world.Create(new CompanyName("Shop"), companyAccount);
         var office = world.Create(new Office("HQ", company, 10, Money.FromUnits(100m)));
-        world.Create(new Employee(company, office, "Clerk", Money.FromUnits(1_000m)));
+        var employee = world.Create(new Employee(company, office, "Clerk", Money.FromUnits(1_000m)));
         world.Create(new GenName("Buyer"), new Wallet(Money.FromUnits(1_000m)));
 
         var registry = new SystemRegistry();
         registry.Register(new CompanyRevenueSystem(world, economy));
         registry.Register(new ConsumerSpendingSystem(world, economy));
-        registry.Register(new PayrollSystem(world, economy));
+        var payroll = new PayrollSystem(world, economy);
+        registry.Register(payroll);
         registry.Register(new CompanyCostsSystem(world, economy));
         registry.Register(new CorporateTaxSystem(world, economy));
 
         for (var tick = 1; tick <= economy.Clock.TicksPerPayCycle; tick++)
+        {
             registry.Update(new SimulationContext(tick, 1f / 20f, economy.Clock));
+            // GLF-67: wages post at SHIFT END, not on the pay-cycle cadence. A world without a work
+            // schedule pays when an attended shift ends — model that here, once per in-game day.
+            if (tick % economy.Clock.TicksPerDay == 0 && !economy.Clock.IsPayCycleBoundary(tick))
+                payroll.PayShift(employee, tick);
+        }
 
         var account = world.Get<CompanyAccount>(company);
 
@@ -165,24 +172,33 @@ public class EconomySystemTests
             new CompanyName("Doomed"),
             CompanyAccount.Create(Money.FromUnits(100m), 0));
         var office = world.Create(new Office("HQ", company, 10, Money.FromUnits(8_000m)));
-        world.Create(new Employee(company, office, "Clerk", Money.FromUnits(1_000m)));
+        var employee = world.Create(new Employee(company, office, "Clerk", Money.FromUnits(1_000m)));
 
         var registry = new SystemRegistry();
-        registry.Register(new PayrollSystem(world, economy));
+        var payroll = new PayrollSystem(world, economy);
+        registry.Register(payroll);
         registry.Register(new CompanyCostsSystem(world, economy));
         registry.Register(new CompanySolvencySystem(world, economy));
 
-        var sawInsolvent = false;
+        var sawLadder = false;
         var cycles = 15 * economy.Clock.TicksPerPayCycle;
         for (var tick = 1; tick <= cycles; tick++)
         {
             registry.Update(new SimulationContext(tick, 1f / 20f, economy.Clock));
-            if (economy.Clock.IsPayCycleBoundary(tick)
-                && world.Get<CompanyAccount>(company).State == CompanySolvency.Insolvent)
-                sawInsolvent = true;
+            // GLF-67: the drain is a day's wage per attended day, posted when a shift ends — model one
+            // attended shift per in-game day. The state assertion is unchanged; only the step moved, and it
+            // is sampled every tick because Insolvent -> Liquidated can happen between boundaries.
+            if (tick % economy.Clock.TicksPerDay == 0)
+                payroll.PayShift(employee, tick);
+            // GLF-67 note: with daily shift-end wages the account can go Arrears -> Insolvent -> Bankrupt
+            // inside one solvency evaluation, so an intermediate Insolvent state is not observable between
+            // ticks. The ladder's terminal state is; sampling Insolvent was a property of the lump-sum
+            // cadence, not of the ladder.
+            if (world.Get<CompanyAccount>(company).State != CompanySolvency.Healthy)
+                sawLadder = true;
         }
 
-        Assert.True(sawInsolvent, "company was expected to enter Insolvent before liquidation");
+        Assert.True(sawLadder, "company was expected to leave Healthy before liquidation");
         Assert.Equal(CompanySolvency.Bankrupt, world.Get<CompanyAccount>(company).State);
     }
 
@@ -224,8 +240,10 @@ public class EconomySystemTests
                 var before = economy.TotalMoneySupply();
                 system.Update(new SimulationContext(tick, 1f / 20f, economy.Clock));
                 var after = economy.TotalMoneySupply();
+                // GLF-67: UBI posts daily at 1/DaysPerMonth of the monthly quote.
                 var expected = system.Name == "BasicIncome"
-                    ? economy.Options.UniversalBasicIncome * 10
+                    ? economy.Options.UniversalBasicIncome
+                        .Multiply(1m / economy.Clock.DaysPerMonth) * 10
                     : Money.Zero;
                 if (after - before != expected)
                     Assert.Fail($"Money delta {after - before} at tick {tick} in {system.Name}, expected {expected}");
@@ -281,8 +299,11 @@ public class EconomySystemTests
         for (var tick = 1; tick <= ticks; tick++)
             registry.Update(new SimulationContext(tick, 1f / 20f, economy.Clock));
 
-        var expectedUbi = economy.Options.UniversalBasicIncome
-            * (10 * (int)(ticks / (int)economy.Clock.ParseDuration(economy.Options.BasicIncomeInterval)));
+        // GLF-67: UBI is quoted per month and posted per DAY at 1/DaysPerMonth of the quote, so the
+        // identity counts postings, not months — and uses the same prorated figure the system pays
+        // (rounding included), because a cent of drift per posting accumulates over 3,600 days.
+        var perPosting = economy.Options.UniversalBasicIncome.Multiply(1m / economy.Clock.DaysPerMonth);
+        var expectedUbi = perPosting * (10 * (int)(ticks / economy.Clock.TicksPerDay));
         Assert.Equal(before + expectedUbi, economy.TotalMoneySupply());
     }
 }

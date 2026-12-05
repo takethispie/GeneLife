@@ -28,6 +28,7 @@ public class WorkScheduleSystem : ISimulationSystem
     private readonly MapContext? map;
     private readonly MovementIndex? movementIndex;
     private readonly CommuteOptions commute;
+    private readonly PayrollSystem payroll;
     private readonly QueryDescription query;
     private readonly int interval;
 
@@ -47,6 +48,7 @@ public class WorkScheduleSystem : ISimulationSystem
         this.map = map;
         this.movementIndex = movementIndex;
         this.commute = commute ?? CommuteOptions.Default;
+        payroll = new PayrollSystem(world, economy);
         this.interval = interval ?? 25;
         query = new QueryDescription()
             .WithAll<Employee, Lifecycle, Needs, CurrentAction>()
@@ -63,6 +65,10 @@ public class WorkScheduleSystem : ISimulationSystem
     {
         var missingSchedules = new List<Entity>();
         var events = new List<object>();
+        // GLF-67: payments are DEFERRED until the query has finished. Paying inside the iteration would
+        // add a WageDay component to an entity the query is walking — a structural change mid-iteration,
+        // which is the classic source of a native fault in a long run.
+        var dueShiftPays = new List<(Entity Entity, decimal Fraction)>();
 
         world.Query(in query, (Entity entity, ref Employee employee, ref Lifecycle lifecycle,
             ref Needs needs, ref CurrentAction action) =>
@@ -86,6 +92,11 @@ public class WorkScheduleSystem : ISimulationSystem
                 var critical = CriticalNeed(needs);
                 if (critical != ActionType.Idle)
                 {
+                    // GLF-67: an interrupted shift is attended work — pay the share it worked (the day
+                    // guard in PayAttendedShift still allows at most one wage per employee per day).
+                    var workedFraction = shiftLength <= 0
+                        ? 0m
+                        : Math.Clamp((shiftLength - schedule.ShiftTicksRemaining) / (decimal)shiftLength, 0m, 1m);
                     schedule.IsAtWork = false;
                     schedule.ShiftTicksRemaining = 0;
                     schedule.ShiftsInterrupted++;
@@ -117,6 +128,9 @@ public class WorkScheduleSystem : ISimulationSystem
                         world.Get<EmploymentRecord>(entity) = record;
                     events.Add(new ShiftEnded(LifeSystemHelpers.NetworkIdOf(world, entity),
                         LifeSystemHelpers.NetworkIdOf(world, employee.Office), tick));
+                    // GLF-67: wages post at SHIFT END, once per in-game day per employee — a day is the
+                    // posting period, the shift is when the money moves inside it.
+                    dueShiftPays.Add((entity, 1m));
                 }
                 else
                 {
@@ -154,6 +168,10 @@ public class WorkScheduleSystem : ISimulationSystem
                 LifeSystemHelpers.NetworkIdOf(world, employee.Office), tick));
         });
 
+        // Outside the query: adding a component here cannot invalidate the iteration above.
+        foreach (var (entity, fraction) in dueShiftPays)
+            PayAttendedShift(entity, tick, fraction);
+
         foreach (var entity in missingSchedules)
         {
             if (!world.IsAlive(entity) || world.Has<WorkSchedule>(entity))
@@ -176,6 +194,15 @@ public class WorkScheduleSystem : ISimulationSystem
         if (world.Has<Placement>(office))
             MoveTo(genos, world.Get<Placement>(office).Entry);
     }
+
+    /// <summary>
+    /// Pay the day's wage for a completed or interrupted shift (GLF-67). The once-per-in-game-day guard
+    /// lives in <see cref="PayrollSystem.PayShift"/> with the payment; a life works several short shifts a
+    /// day and the wage is a DAY's wage, so only the first attended shift of the day pays.
+    /// </summary>
+    private void PayAttendedShift(Entity employee, long tick, decimal fraction) =>
+        // The once-per-day guard lives in PayrollSystem.PayShift, with the payment it protects.
+        payroll.PayShift(employee, tick, fraction);
 
     private void MoveHome(Entity genos)
     {

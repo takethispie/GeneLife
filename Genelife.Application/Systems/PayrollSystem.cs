@@ -11,10 +11,15 @@ using Genelife.Values;
 namespace Genelife.Application.Systems;
 
 /// <summary>
-/// Company-funded payroll. Wages are paid gross per pay cycle; employee pension
-/// and income tax are withheld and employer pension is added on top. The company
-/// account is debited before any wallet is credited, and shortfalls become
-/// WageClaim arrears instead of creating money.
+/// Company-funded payroll. Employee pension and income tax are withheld and employer pension is added on
+/// top. The company account is debited before any wallet is credited, and shortfalls become <c>WageClaim</c>
+/// arrears instead of creating money.
+///
+/// <para><b>Wages post at SHIFT END (GLF-67), not on a pay-cycle cadence.</b> A day is the posting period
+/// (<c>SalaryPerCycle / DaysPerPayCycle</c>) and the shift is when the money moves inside it —
+/// <see cref="PayShift"/> is called by <c>WorkScheduleSystem</c> when a completed shift ends, once per day
+/// per employee (<see cref="Genelife.Components.Employment.ShiftPay"/>). This class's periodic run therefore
+/// only <b>settles arrears</b>; paying wages on a cadence as well would pay the town twice.</para>
 /// </summary>
 public class PayrollSystem : ISimulationSystem
 {
@@ -60,15 +65,52 @@ public class PayrollSystem : ISimulationSystem
             list.Add(record);
         }
 
-        foreach (var (company, records) in byCompany)
-        {
-            PayCompany(context.Tick, company, records);
-        }
-
+        // Wages are posted per attended shift at shift end (PayShift below), never on this cadence: the
+        // periodic run exists to settle WageClaim arrears, not to pay a cycle's salaries again.
         PayArrears(context.Tick);
     }
 
-    private void PayCompany(long tick, Entity company, List<EmployeeRecord> records)
+    /// <summary>
+    /// Pay one attended shift: a day's wage (<c>SalaryPerCycle / DaysPerPayCycle</c>) through the same
+    /// company-funded path, with the same withholding, ledger entries and shortfall-to-arrears behaviour as
+    /// any other wage. Called by the work schedule when a completed shift ends.
+    /// </summary>
+    public void PayShift(Entity employee, long tick, decimal fraction = 1m)
+    {
+        if (!world.IsAlive(employee) || !world.Has<Employee>(employee))
+            return;
+
+        // The payment invariant lives HERE, with the payment: at most one wage per employee per in-game
+        // day, and only after a shift was attended that day. A caller cannot forget it, and a test can
+        // assert it without driving the work schedule.
+        var day = tick / Math.Max(1, economy.Clock.TicksPerDay);
+        if (world.Has<WageDay>(employee))
+        {
+            if (world.Get<WageDay>(employee).LastPaidDay >= day)
+                return;
+        }
+        else
+        {
+            world.Add(employee, new WageDay());
+        }
+        var paid = world.Get<WageDay>(employee);
+        paid.LastPaidDay = day;
+        world.Get<WageDay>(employee) = paid;
+
+        var record = world.Get<Employee>(employee);
+        if (!world.IsAlive(record.Company))
+            return;
+
+        var daysPerPayCycle = Math.Max(1, economy.Clock.TicksPerPayCycle / Math.Max(1, economy.Clock.TicksPerDay));
+        // GLF-67: a wage buys ATTENDANCE. An interrupted shift is still attended work, so it pays the
+        // share it worked; a completed shift pays the whole day's wage. Callers gate it to at most one
+        // payment per employee per in-game day, so this never becomes a per-shift loop.
+        var shiftWage = record.SalaryPerCycle.Multiply(1m / daysPerPayCycle)
+            .Multiply(Math.Clamp(fraction, 0m, 1m));
+        PayCompany(tick, record.Company, new List<EmployeeRecord> { new(employee, record) }, shiftWage);
+    }
+
+    private void PayCompany(long tick, Entity company, List<EmployeeRecord> records, Money? grossOverride = null)
     {
         var openingAccount = economy.Accounts.GetOrCreate(company, Money.Zero, tick);
         var policy = economy.Options;
@@ -81,7 +123,7 @@ public class PayrollSystem : ISimulationSystem
         foreach (var record in records)
         {
             var employee = record.Employee;
-            var gross = employee.SalaryPerCycle;
+            var gross = grossOverride ?? employee.SalaryPerCycle;
             var employeePension = gross.Multiply(policy.EmployeePensionRate);
             var incomeTax = gross.Multiply(policy.IncomeTaxRate);
             var employerPension = gross.Multiply(policy.EmployerPensionRate);
