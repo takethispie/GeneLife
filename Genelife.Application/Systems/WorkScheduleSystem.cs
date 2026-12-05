@@ -196,28 +196,13 @@ public class WorkScheduleSystem : ISimulationSystem
     }
 
     /// <summary>
-    /// Pay the day's wage for a completed shift, once per in-game day per employee (GLF-67). The day guard
-    /// is <see cref="Genelife.Components.Employment.WageDay"/>: a life works several short shifts a day,
-    /// and the wage is a DAY's wage, so only the first completed shift of the day pays.
+    /// Pay the day's wage for a completed or interrupted shift (GLF-67). The once-per-in-game-day guard
+    /// lives in <see cref="PayrollSystem.PayShift"/> with the payment; a life works several short shifts a
+    /// day and the wage is a DAY's wage, so only the first attended shift of the day pays.
     /// </summary>
-    private void PayAttendedShift(Entity employee, long tick, decimal fraction)
-    {
-        var day = tick / Math.Max(1, economy.Clock.TicksPerDay);
-        if (world.Has<WageDay>(employee))
-        {
-            var paid = world.Get<WageDay>(employee);
-            if (paid.LastPaidDay >= day)
-                return;
-            paid.LastPaidDay = day;
-            world.Get<WageDay>(employee) = paid;
-        }
-        else
-        {
-            world.Add(employee, new WageDay { LastPaidDay = day });
-        }
-
+    private void PayAttendedShift(Entity employee, long tick, decimal fraction) =>
+        // The once-per-day guard lives in PayrollSystem.PayShift, with the payment it protects.
         payroll.PayShift(employee, tick, fraction);
-    }
 
     private void MoveHome(Entity genos)
     {

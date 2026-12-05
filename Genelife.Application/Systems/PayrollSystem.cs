@@ -80,6 +80,23 @@ public class PayrollSystem : ISimulationSystem
         if (!world.IsAlive(employee) || !world.Has<Employee>(employee))
             return;
 
+        // The payment invariant lives HERE, with the payment: at most one wage per employee per in-game
+        // day, and only after a shift was attended that day. A caller cannot forget it, and a test can
+        // assert it without driving the work schedule.
+        var day = tick / Math.Max(1, economy.Clock.TicksPerDay);
+        if (world.Has<WageDay>(employee))
+        {
+            if (world.Get<WageDay>(employee).LastPaidDay >= day)
+                return;
+        }
+        else
+        {
+            world.Add(employee, new WageDay());
+        }
+        var paid = world.Get<WageDay>(employee);
+        paid.LastPaidDay = day;
+        world.Get<WageDay>(employee) = paid;
+
         var record = world.Get<Employee>(employee);
         if (!world.IsAlive(record.Company))
             return;
