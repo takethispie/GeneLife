@@ -206,7 +206,9 @@ public class PayrollSystem : ISimulationSystem
 
             var paidGross = paidNet + paidEmployeePension + paidIncomeTax;
             var unpaidNet = line.Net - paidNet;
-            var unpaidGross = line.Gross - paidGross;
+            // The payslip's remainder is what the cycle owed but could not fund; it can never be
+            // negative, even if a withholding rate above 100% clamped the net to zero.
+            var unpaidGross = (line.Gross - paidGross).Max(Money.Zero);
 
             if (unpaidNet.IsPositive || unpaidGross.IsPositive)
             {
@@ -227,7 +229,15 @@ public class PayrollSystem : ISimulationSystem
                 line.Gross.Cents,
                 paidNet.Cents,
                 paidIncomeTax.Cents,
-                (paidEmployeePension + paidEmployerPension).Cents,
+                // GLF-66 fix 1: the two pension halves are separate fields. The old single
+                // PensionCents folded the employer's contribution into the employee's deduction,
+                // so a payslip built from it would print a company COST as money withheld.
+                paidEmployeePension.Cents,
+                paidEmployerPension.Cents,
+                // GLF-66 fix 2: the part-paid remainder rides the same document as the payment, so a
+                // payslip cannot describe the cycle that explains a shortfall without it.
+                unpaidGross.Cents,
+                unpaidNet.Cents,
                 tick));
         }
 

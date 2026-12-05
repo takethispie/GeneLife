@@ -102,6 +102,8 @@ public sealed class EconomyContext
     public SimulationClock Clock { get; }
     public SimulationRandom Random { get; }
     public FinanceLedger Ledger { get; }
+    /// <summary>The per-genos payslip window (GLF-66), fed from <c>WagesPaid</c> at the tick drain.</summary>
+    public PayslipArchive Payslips { get; } = new();
     /// <summary>The household-wealth survey window used by the metrics Gini (GLF-67).</summary>
     public WealthWindow WealthWindow { get; } = new();
 
@@ -204,6 +206,7 @@ public sealed class EconomyContext
     public void Clear()
     {
         Ledger.Clear();
+        Payslips.Clear();
         Government.Clear();
         Pension.Clear();
         Bank.Clear();
