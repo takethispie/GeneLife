@@ -1,7 +1,7 @@
 # A fresh town has no jobs: no office can be sited at the product extent
 
 **Status:** open
-**PR:** #330
+**PR:** —
 
 ## Context
 
@@ -19,7 +19,8 @@ throw and skips the company (its health-check line reads "`N` could not be sited
 This is pre-existing and unrelated to the cold-generation performance work: it is not a regression,
 the optimisations only made it visible by making the world measurable, and it was deliberately left
 unfixed there because fixing it *moves the generated world* — siting an office changes placements,
-households, seats and the seed's whole population. A fresh town has no jobs until it is fixed.
+households, seats and the seed's whole population. The ticket itself was filed in #330, which filed it
+only and does not implement it. A fresh town has no jobs until it is fixed.
 
 ## Acceptance
 
