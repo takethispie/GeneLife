@@ -3,42 +3,47 @@ using System.Collections;
 namespace Genelife.Map;
 
 /// <summary>
-/// A lazy, read-only view of the tile flags of one map.
+/// The tile flags of one map: a dense, row-major <see cref="TileFlags"/> plane that a read
+/// indexes directly.
 ///
-/// Rule 1 of <c>docs/archive/world-scale-migration-32000.md</c> (§4.1) makes
-/// generation a pure function of the coordinate, so the world is never held as
-/// a dense <c>TileFlags[width * height]</c> array — at 32000×32000 that array
-/// is ~1 GB and cannot exist. A grid is therefore normally classified on demand
-/// (<see cref="Lazy"/>), and only falls back to wrapping an already-materialised
-/// array when terrain arrives from elsewhere (a restored world, whose terrain is
-/// persisted as bytes).
+/// <para>
+/// <b>The reversal.</b> Rule 1 of <c>docs/archive/world-scale-migration-32000.md</c> (§4.1)
+/// made generation a pure function of the coordinate and concluded that the world is never
+/// held as a dense <c>TileFlags[width * height]</c> array — "at 32000×32000 that array is
+/// ~1 GB and cannot exist". The owner reversed that rule: the generation pass pipeline runs
+/// <b>once</b> at map creation into exactly that array, and 1 GB is an acceptable price on a
+/// game server. The reversal is recorded as a dated decision in
+/// <c>docs/decisions/2026-12-05-dense-tile-plane.md</c>; the archive is left verbatim.
+/// </para>
 ///
-/// Enumeration is row-major — <c>y</c> outer from <see cref="MapBounds.MinY"/>,
-/// <c>x</c> inner from <see cref="MapBounds.MinX"/> — which is the order the
-/// historical dense array used, so a <see cref="ToArray"/> round-trips a
-/// previously persisted world byte-for-byte.
+/// <para>
+/// <b>What a grid is now.</b> <see cref="FromArray"/> wraps the world's dense plane — the one
+/// <see cref="Generation.BulkTileGenerator"/> produced at creation — and that plane is the
+/// read path: <see cref="this[TileCoord]"/> is an index and a bounds check, with no chunk
+/// cache, no renderer and no re-generation. The array is <b>live</b>: the world's
+/// <see cref="Store.ChunkStore"/> patches it in place on a terrain edit (it is given the same
+/// instance), so an edit is visible to every reader without an invalidation step.
+/// <see cref="Lazy"/> is kept for synthetic grids — a test fixture, or a world too large for
+/// the memory decision recorded in the ticket — where tiles still come from a pure classifier
+/// and nothing is materialised.
+/// </para>
+///
+/// <para>
+/// Enumeration is row-major — <c>y</c> outer from <see cref="MapBounds.MinY"/>, <c>x</c>
+/// inner from <see cref="MapBounds.MinX"/> — which is the order the historical dense array
+/// used, and the order the chunk protocol and the RLE encoder walk.
+/// </para>
 /// </summary>
 public sealed class TileGrid : IReadOnlyList<TileFlags>
 {
     private readonly Func<TileCoord, TileFlags>? classify;
-    private readonly TileFlags[]? materialised;
-    private readonly Func<MapBounds, TileFlags[]>? chunkRenderer;
-    private readonly int chunkSize;
-    private readonly Dictionary<long, TileFlags[]> chunks = new();
-    private readonly object chunkLock = new();
+    private readonly TileFlags[]? plane;
 
-    private TileGrid(
-        MapBounds bounds,
-        Func<TileCoord, TileFlags>? classify,
-        TileFlags[]? materialised,
-        Func<MapBounds, TileFlags[]>? chunkRenderer = null,
-        int chunkSize = 0)
+    private TileGrid(MapBounds bounds, Func<TileCoord, TileFlags>? classify, TileFlags[]? plane)
     {
         Bounds = bounds;
         this.classify = classify;
-        this.materialised = materialised;
-        this.chunkRenderer = chunkRenderer;
-        this.chunkSize = chunkSize;
+        this.plane = plane;
     }
 
     /// <summary>An empty grid, used where no world has been generated yet.</summary>
@@ -46,26 +51,25 @@ public sealed class TileGrid : IReadOnlyList<TileFlags>
 
     public MapBounds Bounds { get; }
 
-    /// <summary>A grid whose tiles are computed on demand from a pure classifier.</summary>
-    public static TileGrid Lazy(MapBounds bounds, Func<TileCoord, TileFlags> classify) =>
-        new(bounds, classify, null);
-
-    /// <summary>A grid backed by an already-materialised, row-major array (a restored world).</summary>
-    public static TileGrid FromArray(TileFlags[] flags, MapBounds bounds) =>
-        new(bounds, null, flags);
+    /// <summary>
+    /// A grid whose tiles are computed on demand from a pure classifier. Kept for synthetic
+    /// grids only: a generated world uses <see cref="FromArray"/> over its planned plane.
+    /// </summary>
+    public static TileGrid Lazy(MapBounds bounds, Func<TileCoord, TileFlags> classify)
+    {
+        ArgumentNullException.ThrowIfNull(classify);
+        return new TileGrid(bounds, classify, null);
+    }
 
     /// <summary>
-    /// A grid whose tiles are rendered a chunk at a time. The renderer runs once per chunk and the
-    /// result is cached, so a chunk-on-demand world executes the pass pipeline once per chunk
-    /// instead of once per tile. The renderer must return a row-major array of exactly
-    /// <c>chunk.Area</c> flags; edge chunks are clipped to the world bounds.
+    /// A grid over the world's already-materialised, row-major plane. <paramref name="flags"/>
+    /// is <b>not copied</b>: it is the world's live tile plane, so whoever owns it (the world's
+    /// <see cref="Store.ChunkStore"/>) writing an element makes that write visible here at once.
     /// </summary>
-    public static TileGrid FromChunkRenderer(MapBounds bounds, int chunkSize, Func<MapBounds, TileFlags[]> render)
+    public static TileGrid FromArray(TileFlags[] flags, MapBounds bounds)
     {
-        ArgumentNullException.ThrowIfNull(render);
-        if (chunkSize <= 0)
-            throw new ArgumentOutOfRangeException(nameof(chunkSize), "The chunk size must be positive.");
-        return new TileGrid(bounds, null, null, render, chunkSize);
+        ArgumentNullException.ThrowIfNull(flags);
+        return new TileGrid(bounds, null, flags);
     }
 
     public TileFlags this[TileCoord tile]
@@ -74,20 +78,15 @@ public sealed class TileGrid : IReadOnlyList<TileFlags>
         {
             if (!Bounds.Contains(tile))
                 return TileFlags.None;
-            if (materialised is not null)
-            {
-                var index = IndexOf(tile);
-                return index >= 0 && index < materialised.Length ? materialised[index] : TileFlags.None;
-            }
-            if (chunkRenderer is not null)
-                return ChunkTile(tile);
+            if (plane is not null)
+                return plane[IndexOf(tile)];
             return classify!(tile);
         }
     }
 
     public TileFlags this[int x, int y] => this[new TileCoord(x, y)];
 
-    public int Count => materialised?.Length ?? Bounds.Area;
+    public int Count => plane?.Length ?? Bounds.Area;
 
     public bool IsEmpty => Count == 0;
 
@@ -95,87 +94,33 @@ public sealed class TileGrid : IReadOnlyList<TileFlags>
     {
         get
         {
-            if (materialised is not null)
-                return materialised[index];
+            if (plane is not null)
+                return plane[index];
 
-            var x = Bounds.MinX + index % Bounds.Width;
-            var y = Bounds.MinY + index / Bounds.Width;
+            var x = Bounds.MinX + (index % Bounds.Width);
+            var y = Bounds.MinY + (index / Bounds.Width);
             return this[new TileCoord(x, y)];
         }
     }
 
-    private TileFlags ChunkTile(TileCoord tile)
-    {
-        var chunk = ChunkBounds(tile);
-        var key = ((long)chunk.MinY << 32) ^ (uint)chunk.MinX;
-
-        TileFlags[] data;
-        lock (chunkLock)
-        {
-            if (!chunks.TryGetValue(key, out data!))
-            {
-                data = chunkRenderer!(chunk);
-                chunks[key] = data;
-            }
-        }
-
-        var index = (tile.Y - chunk.MinY) * chunk.Width + (tile.X - chunk.MinX);
-        return index >= 0 && index < data.Length ? data[index] : TileFlags.None;
-    }
+    /// <summary>
+    /// No-op, kept because the command layer calls it: with the dense plane as the read path
+    /// there is no cached chunk to drop, and an edit made through the world's
+    /// <see cref="Store.ChunkStore"/> is already visible. Returns false — nothing was cached.
+    /// </summary>
+    public bool InvalidateChunk(MapBounds chunk) => false;
 
     /// <summary>
-    /// Drops the cached tiles of one chunk rectangle so the next read re-renders it.
-    ///
-    /// <para>
-    /// A terrain edit writes through the <see cref="Genelife.Map.Store.ChunkStore"/>, which is this
-    /// grid's renderer: the store is then correct, but this cache would keep serving the pre-edit chunk
-    /// to every reader that goes through <see cref="GeneratedMap.FlagsAt"/>. The command layer calls this
-    /// for each chunk it touched. Returns false when the chunk was not cached.
-    /// </para>
+    /// No-op, kept for P4's restore call site: a densified world has no chunk cache, so there
+    /// is nothing to drop before (or after) a store rehydrate. Returns 0.
     /// </summary>
-    public bool InvalidateChunk(MapBounds chunk)
-    {
-        var key = ((long)chunk.MinY << 32) ^ (uint)chunk.MinX;
-        lock (chunkLock)
-            return chunks.Remove(key);
-    }
+    public int InvalidateAll() => 0;
 
-    /// <summary>
-    /// Drops every cached chunk so the next read re-renders from the renderer.
-    ///
-    /// <para>
-    /// Used by P4's restore: the world is regenerated from its spec (which materialises a few chunks while
-    /// building spawn points) and the saved store state is then rehydrated behind the same grid. Every
-    /// chunk cached before that rehydrate came from the un-edited base, so it must not survive it.
-    /// Returns the number of cached chunks dropped.
-    /// </para>
-    /// </summary>
-    public int InvalidateAll()
-    {
-        lock (chunkLock)
-        {
-            var dropped = chunks.Count;
-            chunks.Clear();
-            return dropped;
-        }
-    }
-
-    private MapBounds ChunkBounds(TileCoord tile)
-    {
-        var minX = Bounds.MinX + ((tile.X - Bounds.MinX) / chunkSize) * chunkSize;
-        var minY = Bounds.MinY + ((tile.Y - Bounds.MinY) / chunkSize) * chunkSize;
-        return new MapBounds(
-            minX,
-            minY,
-            Math.Min(minX + chunkSize - 1, Bounds.MaxX),
-            Math.Min(minY + chunkSize - 1, Bounds.MaxY));
-    }
-
-    /// <summary>Materialises the whole grid, row-major. O(area) — callers that hold a world-sized copy are the reason Phase 2 exists.</summary>
+    /// <summary>Materialises the whole grid, row-major, as a copy.</summary>
     public TileFlags[] ToArray()
     {
-        if (materialised is not null)
-            return (TileFlags[])materialised.Clone();
+        if (plane is not null)
+            return (TileFlags[])plane.Clone();
 
         var array = new TileFlags[Count];
         for (var i = 0; i < array.Length; i++)
@@ -184,7 +129,7 @@ public sealed class TileGrid : IReadOnlyList<TileFlags>
     }
 
     private int IndexOf(TileCoord tile) =>
-        (tile.Y - Bounds.MinY) * Bounds.Width + (tile.X - Bounds.MinX);
+        ((tile.Y - Bounds.MinY) * Bounds.Width) + (tile.X - Bounds.MinX);
 
     public IEnumerator<TileFlags> GetEnumerator()
     {

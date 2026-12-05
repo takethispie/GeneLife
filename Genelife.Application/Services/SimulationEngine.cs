@@ -3673,13 +3673,14 @@ private readonly NetworkIdRegistry networkIds = new();
     /// </para>
     ///
     /// <para>
-    /// <b>The derived caches are invalidated, the store is not patched.</b> The store's read path already
-    /// returns the edited tiles; <see cref="TileGrid"/> caches a chunk's tiles forever, so every chunk the
-    /// command touched has its cache entry dropped here — otherwise <c>/api/map/chunks</c> (which reads
-    /// through <see cref="GeneratedMap.FlagsAt"/>) would keep serving the pre-edit ground. The whole-map
-    /// snapshot cache is dropped for the same reason.
-    /// </para>
-    /// </summary>
+    /// <b>The store patches the plane the readers index.</b> Since ticket 0006 the world's tiles are one
+    /// dense plane, and the store writes an edit straight into it, so <c>/api/map/chunks</c> (which reads
+    /// through <see cref="GeneratedMap.FlagsAt"/>) serves the new ground with no invalidation step. The
+    /// per-chunk callback is kept because <c>TerrainEditService</c> owns the seam, and
+    /// <see cref="TileGrid.InvalidateChunk"/> is now a documented no-op — there is no chunk cache left to
+    /// drop. The whole-map snapshot cache still has to go: it is keyed by spec hash, which an edit never
+    /// moves.
+    /// </para>    /// </summary>
     public TerrainEditResult? ApplyTerrainEdit(TerrainEditCommand command)
     {
         ArgumentNullException.ThrowIfNull(command);

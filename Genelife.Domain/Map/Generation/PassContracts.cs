@@ -203,7 +203,7 @@ public sealed class PassContext
     /// Builds the context for one world exactly the way <see cref="MapGenerator"/>
     /// always has: water first, then the road network over the water predicate.
     /// The single construction path is what keeps the pass pipeline and the
-    /// lazy tile grid on the same world.
+    /// world's dense tile plane on the same world.
     /// </summary>
     public static PassContext ForMap(MapOptions options, MapGenerationOptions? generationOptions = null)
     {
@@ -411,6 +411,7 @@ public sealed class PassContext
 public sealed class PassPipeline
 {
     private readonly IChunkPass[] passes;
+    private int executions;
 
     public PassPipeline(IEnumerable<IChunkPass> passes)
     {
@@ -444,6 +445,15 @@ public sealed class PassPipeline
     }
 
     public IReadOnlyList<IChunkPass> Passes => passes;
+
+    /// <summary>
+    /// How many times this pipeline has executed a chunk or band, across threads. It exists so a
+    /// regression guard can prove the pipeline is <b>not</b> re-invoked after creation: a generated world
+    /// runs it once per band at creation (<see cref="BulkTileGenerator"/>) and never again on a read
+    /// (ticket <c>docs/tickets/0006-bulk-map-generation-at-creation.md</c>). Cheap (one increment per
+    /// execution) and purely observational.
+    /// </summary>
+    public int Executions => Volatile.Read(ref executions);
 
     /// <summary>The layer the last pass produces — the composite the contract serves.</summary>
     public LayerId TerminalLayer => passes[^1].Output;
@@ -505,12 +515,15 @@ public sealed class PassPipeline
 
         if (halo == 0)
         {
+            Interlocked.Increment(ref executions);
             var local = new ChunkLayers(chunkBounds);
             foreach (var pass in passes)
                 pass.Apply(context, local);
 
             return local;
         }
+
+        Interlocked.Increment(ref executions);
 
         var padded = new MapBounds(
             Math.Max(chunkBounds.MinX - halo, context.Bounds.MinX),
