@@ -8588,9 +8588,18 @@ private readonly NetworkIdRegistry networkIds = new();
     {
         // The world is marked running half-way through the restore (Initialize sets it), so a
         // tick arriving after that point would queue for the write lock the restore is holding
-        // for the rest of the rebuild: ~20-40 s of "the clock stopped" at boot, logged as a
-        // tick overrun with hundreds of dropped catch-up ticks. The flag keeps the loop idle
-        // until the world is whole.
+        // for the rest of the rebuild, logged as a tick overrun with hundreds of dropped
+        // catch-up ticks. The flag keeps the loop idle until the world is whole.
+        //
+        // What is held that long is the plane rebuild: at the product extent (16 000²) it is
+        // ONE <see cref="BulkTileGenerator"/> run — 63 full-width bands of 256 rows with a
+        // 6-row overlap, ~16.5 CPU-seconds per band, 6 bands in flight (the 1 GiB band budget
+        // over ~172 MB per band, below the core count), so ~1 030 CPU-seconds and 3-5 minutes
+        // of wall clock on the box this was measured on, plus a ~256 MB plane (~2.4 GB RSS
+        // with the band working sets). Measured on a restored tick-32690 product world
+        // (2026-12-05): 288 s from the "Restoring simulation from snapshot" line to "Now
+        // listening on". It used to be 488 s, because the world was built twice: see
+        // RestoreCore.
         restoring = true;
         try
         {
@@ -8602,8 +8611,36 @@ private readonly NetworkIdRegistry networkIds = new();
         }
     }
 
+    /// <summary>
+    /// Whether the save carries a world at all. The canonical signature is the "a world exists"
+    /// signal: pre-v17 snapshots populated it from their tile-derived generator, and a save written
+    /// before any world was created carries neither it nor an extent.
+    /// </summary>
+    private static bool HasPersistedWorld(PersistedWorldState state) =>
+        !string.IsNullOrWhiteSpace(state.Map.CanonicalSignature) &&
+        state.Map.Width > 0 &&
+        state.Map.Height > 0;
+
     private void RestoreCore(PersistedWorldState state, NetworkIdRegistry networkIds)
     {
+        // Read and validate the saved world's spec BEFORE building anything. The read is cheap
+        // (the save carries a spec, not tiles) and it is where a save from another generator is
+        // refused; generating first and validating afterwards put a whole plane rebuild in front
+        // of the refusal, and then a second one behind it.
+        var plan = HasPersistedWorld(state) ? PersistedMapCodec.Read(state.Map) : null;
+
+        // The world Initialize builds is the world being restored, not a placeholder it is
+        // about to throw away. Handing the engine the saved spec makes the single banded run
+        // inside Initialize BE the restore rebuild — the same BulkTileGenerator, band geometry
+        // and overlap creation uses (see MapGenerator.Generate). Generating a Default world here
+        // first and regenerating it from the spec afterwards is what made a restore cost two
+        // 63-band runs (~7 min 24 s measured) against creation's one (~217 s).
+        if (plan is not null)
+        {
+            MapOptions = plan.Options;
+            MapGenerationOptions = plan.Generation;
+        }
+
         using (WriteLock())
         {
             if (isRunning)
@@ -8624,20 +8661,14 @@ private readonly NetworkIdRegistry networkIds = new();
                 state.InheritanceOptions,
                 state.GuardianshipOptions);
 
-            // Schema v17+ persists the world as its spec; the map is regenerated on restore. From v19 on,
-            // the save also carries the store's edits, which are rehydrated on top of that regenerated
-            // base. The canonical signature is the "a world exists" signal (pre-v17 snapshots populated
-            // it from their tile-derived generator).
-            if (!string.IsNullOrWhiteSpace(state.Map.CanonicalSignature) &&
-                state.Map.Width > 0 && state.Map.Height > 0)
+            // Schema v17+ persists the world as its spec; the map is rebuilt on restore. From v19 on,
+            // the save also carries the store's edits, which are rehydrated on top of that rebuilt base.
+            if (plan is not null)
             {
-                // Validates the generator identity (refuses a different version/manifest: one world, one
-                // generator), rebuilds the generation options field by field from the explicit spec, and
-                // proves the spec still hashes to the signature the save carries — naming the field that
-                // moved when it does not.
-                var plan = PersistedMapCodec.Read(state.Map);
-
-                var generated = new MapGenerator().Generate(plan.Options, plan.Generation);
+                // The plane Initialize just built from the saved spec (validated above: the generator
+                // identity, the field-by-field options and the signature's own digests), so the tiles
+                // are the ones a creation of this world makes — no second run, no second generator.
+                var generated = mapContext!.Generated;
 
                 if (plan.HasEdits)
                 {
@@ -8651,7 +8682,7 @@ private readonly NetworkIdRegistry networkIds = new();
                     generated.Tiles.InvalidateAll();
                 }
 
-                mapContext!.LoadRestored(generated, plan.LayoutVersion);
+                mapContext.LoadRestored(generated, plan.LayoutVersion);
             }
 
             var genosEntities = new Dictionary<ulong, Entity>();

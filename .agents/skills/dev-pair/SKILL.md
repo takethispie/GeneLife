@@ -27,8 +27,20 @@ The PO's rule is absolute: **never stop the client or the server unless he expli
 that specific act.** A restart is a stop, so "start the pair" from him means he is asking. If it is
 not clear, ask first.
 
+The server process is **`Genelife.API.exe`** (`Genelife.API/bin/Debug/net10.0/Genelife.API.exe`).
+It is a *child* of the `dotnet run --project Genelife.API` launcher — a `dotnet.exe` whose command
+line contains `Genelife.API`, which is **not** the app: it holds no port and answers no request.
+Kill the launcher with `/T` and it takes the app with it.
+
 ```powershell
-Get-Process -Name 'Godot*','Genelife.Api' -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process -Name 'Godot*' -ErrorAction SilentlyContinue | Stop-Process -Force
+
+$app = Get-Process -Name 'Genelife.Api' -ErrorAction SilentlyContinue
+if ($app) {
+  $app | Select-Object Id, Path          # Genelife.API.exe in bin/Debug/net10.0, not a dotnet.exe
+  $launcher = (Get-CimInstance Win32_Process -Filter "ProcessId=$($app.Id)").ParentProcessId
+  taskkill /F /T /PID $launcher          # /T: the dotnet run parent AND its Genelife.API.exe child
+}
 ```
 
 Then **prove the port is free** — a surviving server keeps answering with an OLD build, and every
