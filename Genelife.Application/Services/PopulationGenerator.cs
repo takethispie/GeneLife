@@ -47,6 +47,15 @@ public sealed class PopulationGenerator
     private readonly RelationshipIndex relationshipIndex;
     private readonly RelationshipService relationshipService;
     private readonly RelationshipOptions relationshipOptions;
+    // PROBE (throwaway): phase timings, printed by the perf probe test.
+    public static readonly List<(string Phase, double Ms)> ProbeTimings = new();
+    private static readonly System.Diagnostics.Stopwatch probeWatch = new();
+    private static void ProbeMark(string phase)
+    {
+        ProbeTimings.Add((phase, probeWatch.Elapsed.TotalMilliseconds));
+        probeWatch.Restart();
+    }
+
     private int companiesSkipped;
     private int seatsHeldForArrival;
     private int unitsHeldForArrival;
@@ -133,12 +142,16 @@ public sealed class PopulationGenerator
         var elderlyCount = adultCount * 10 / 100;
         var workCount = Math.Max(0, adultCount - retirementCount - elderlyCount);
 
+        probeWatch.Restart();
         var schoolCount = EnsureSchools(childCount, tick);
+        ProbeMark("EnsureSchools");
         // GLF-83: homes FIRST, then companies. An office is placed against a home's anchor, so the order is
         // the whole rule — the previous order placed headquarters into empty space and housing wherever it
         // fitted, which is how a quarter of the town ended up with no walkable office at all.
         EnsureHousing(adultCount);
+        ProbeMark("EnsureHousing");
         var companyCount = EnsureCompanies(workCount, tick);
+        ProbeMark("EnsureCompanies");
 
         var education = new List<Entity>();
         var workers = new List<Entity>();
@@ -173,18 +186,23 @@ public sealed class PopulationGenerator
                 Money.FromUnits(200 + random.Next(0, 400)), profile: AdultProfile(random), retired: true));
         }
 
+        ProbeMark("CreateGenos");
         var adultEntities = workers.Concat(retirees).Concat(elders).ToList();
         var familyBuilder = new SeedFamilyBuilder(world, relationshipIndex, relationshipService, relationshipOptions);
         familyBuilder.BuildPairs(adultEntities, tick);
 
+        ProbeMark("BuildPairs");
         var households = BuildHouseholds(
             workers, retirees, elders, education, familyBuilder, random, tick);
+        ProbeMark("BuildHouseholds");
         var employed = DirectHire(workers, tick);
+        ProbeMark("DirectHire");
         var housed = CountHoused();
 
         economy.Life.Index.Rebuild(world);
         economy.Life.Immigration.TargetPopulation = economy.Life.Index.TotalLiving;
         economy.Housing.Rebuild(world);
+        ProbeMark("IndexRebuild");
 
         // GLF-67: the city's utility infrastructure is a property of the CITY, not of the calendar.
         // Until now water/electricity networks, building links and household meters were created by the
@@ -192,11 +210,13 @@ public sealed class PopulationGenerator
         // the product clock that is four real hours of un-metered households, and in a compressed test
         // clock it is none at all when the test ticks less than a month. Created here, at generation.
         BootstrapUtilities();
+        ProbeMark("BootstrapUtilities");
 
         // GLF-86: the reserved pool exists from the moment the town does. TopUp marks the cheapest vacant
         // non-shelter units; it ADDS components, so it runs here — after every generation query has
         // finished — and never from inside an allocation pass (the GLF-67 crash class).
         unitsHeldForArrival = HousingReserve.TopUp(world, economy);
+        ProbeMark("HousingReserve");
 
         var issues = LifecycleInvariants.Verify(world, economy.Life.Policy);
         if (issues.Count > 0)
@@ -638,10 +658,12 @@ public sealed class PopulationGenerator
                 ? CompanyNames[i]
                 : $"{CompanyNames[i % CompanyNames.Length]} {i / CompanyNames.Length + 1}";
             NetworkId companyId;
+            Entity office;
             try
             {
                 companyId = companyRepository.Add(
                     companyName,
+                    out office,
                     capital: economy.Options.SeededCompanyCapital,
                     headquartersNear: homeAnchors.Count == 0
                         ? null
@@ -668,13 +690,8 @@ public sealed class PopulationGenerator
                 account.State = CompanySolvency.Healthy;
             }
 
-            var office = Entity.Null;
-            world.Query(in new QueryDescription().WithAll<Office, NetworkId>(),
-                (Entity entity, ref Office officeData, ref NetworkId _) =>
-                {
-                    if (office == Entity.Null && officeData.Company == company)
-                        office = entity;
-                });
+            // The office is the one CompanyRepository.Add just created and handed back: one lookup,
+            // not a query over every office in the world for each company.
             if (office == Entity.Null)
                 continue;
 
