@@ -4,6 +4,10 @@ using Genelife.Api.DTOs;
 namespace Genelife.UnitTests.Redaction;
 
 /// <summary>
+/// <para><b>These are helper-level tests and yesterday they were green while the wire leaked</b> (GLF-72
+/// was reopened for exactly that: <c>/api/data</c> called an older, weaker strip). The route is the
+/// surface; the route-level assertions live in <c>Api/WorldDataRouteMoneyTests</c>.</para>
+///
 /// GLF-72, the PO ruling (2026-12-04): <c>/api/data</c> publishes <b>needs</b> and hides <b>per-genos
 /// money</b> for a player. The town is the game; a wallet is not.
 ///
