@@ -464,8 +464,13 @@ public sealed partial class PlayerActionService
             return ActionEvaluation.Allow(plan: new ConsumeItemPlan(item.Id, request.Quantity, Grocery: false));
         }
 
+        // GLF-94: an id that is in neither catalogue is not a pantry fact — the old message ("That item is
+        // not in the pantry.") sent the reader to the pantry when the body named something that does not
+        // exist. Name the id, and say where the body should have come from.
         if (!GroceryCatalog.TryGet(request.CatalogItemId, out var grocery))
-            return ActionEvaluation.Refuse(PlayerRefusal.NotAvailable, "That item is not in the pantry.");
+            return ActionEvaluation.Refuse(
+                PlayerRefusal.NotAvailable,
+                $"'{request.CatalogItemId}' is not an item in this world; send the catalogue's targetPayload for ConsumeItem verbatim.");
         if (request.Quantity <= 0)
             return ActionEvaluation.Refuse(PlayerRefusal.InvalidState, "Quantity must be positive.");
 
