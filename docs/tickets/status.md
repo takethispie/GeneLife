@@ -8,3 +8,4 @@ the status is one of `open`, `in-progress`, `blocked`, `done`, and the PR is `#<
 | a-fresh-town-has-no-jobs | open | #330 |
 | fresh-client-asks-for-thousands-of-chunks | open | — |
 | snapshot-store-grows-without-bound | open | — |
+| land-use-zone-edges-still-rectangular | open | — |
