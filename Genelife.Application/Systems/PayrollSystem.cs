@@ -75,7 +75,7 @@ public class PayrollSystem : ISimulationSystem
     /// company-funded path, with the same withholding, ledger entries and shortfall-to-arrears behaviour as
     /// any other wage. Called by the work schedule when a completed shift ends.
     /// </summary>
-    public void PayShift(Entity employee, long tick)
+    public void PayShift(Entity employee, long tick, decimal fraction = 1m)
     {
         if (!world.IsAlive(employee) || !world.Has<Employee>(employee))
             return;
@@ -85,7 +85,11 @@ public class PayrollSystem : ISimulationSystem
             return;
 
         var daysPerPayCycle = Math.Max(1, economy.Clock.TicksPerPayCycle / Math.Max(1, economy.Clock.TicksPerDay));
-        var shiftWage = record.SalaryPerCycle.Multiply(1m / daysPerPayCycle);
+        // GLF-67: a wage buys ATTENDANCE. An interrupted shift is still attended work, so it pays the
+        // share it worked; a completed shift pays the whole day's wage. Callers gate it to at most one
+        // payment per employee per in-game day, so this never becomes a per-shift loop.
+        var shiftWage = record.SalaryPerCycle.Multiply(1m / daysPerPayCycle)
+            .Multiply(Math.Clamp(fraction, 0m, 1m));
         PayCompany(tick, record.Company, new List<EmployeeRecord> { new(employee, record) }, shiftWage);
     }
 

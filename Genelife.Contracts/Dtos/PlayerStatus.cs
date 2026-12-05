@@ -21,7 +21,8 @@ public sealed record PlayerEmploymentStatus(
     // GLF-67: what one ATTENDED SHIFT pays. Wages post at shift end, and one attended shift finishes the
     // day's work and pays the day's wage (SalaryCents / DaysPerMonth) — the first shift that ends on an
     // in-game day is the one that pays, the rest of that day's shifts are free. A day's wage, not a
-    // 3.75-second shift's wage: 'shift' means what a player means by it.
+    // 3.75-second shift's wage: 'shift' means what a player means by it. One attended shift finishes the
+    // day's work and pays the day's wage; an interrupted shift pays the share it worked.
     long WagePerDayCents,
     bool AtWork,
     int ConsecutiveMissedShifts,

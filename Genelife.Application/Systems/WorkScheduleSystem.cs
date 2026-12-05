@@ -88,6 +88,11 @@ public class WorkScheduleSystem : ISimulationSystem
                 var critical = CriticalNeed(needs);
                 if (critical != ActionType.Idle)
                 {
+                    // GLF-67: an interrupted shift is attended work — pay the share it worked (the day
+                    // guard in PayAttendedShift still allows at most one wage per employee per day).
+                    var workedFraction = shiftLength <= 0
+                        ? 0m
+                        : Math.Clamp((shiftLength - schedule.ShiftTicksRemaining) / (decimal)shiftLength, 0m, 1m);
                     schedule.IsAtWork = false;
                     schedule.ShiftTicksRemaining = 0;
                     schedule.ShiftsInterrupted++;
@@ -121,7 +126,7 @@ public class WorkScheduleSystem : ISimulationSystem
                         LifeSystemHelpers.NetworkIdOf(world, employee.Office), tick));
                     // GLF-67: wages post at SHIFT END, once per in-game day per employee — a day is the
                     // posting period, the shift is when the money moves inside it.
-                    PayAttendedShift(entity, tick);
+                    PayAttendedShift(entity, tick, 1m);
                 }
                 else
                 {
@@ -187,7 +192,7 @@ public class WorkScheduleSystem : ISimulationSystem
     /// is <see cref="Genelife.Components.Employment.WageDay"/>: a life works several short shifts a day,
     /// and the wage is a DAY's wage, so only the first completed shift of the day pays.
     /// </summary>
-    private void PayAttendedShift(Entity employee, long tick)
+    private void PayAttendedShift(Entity employee, long tick, decimal fraction)
     {
         var day = tick / Math.Max(1, economy.Clock.TicksPerDay);
         if (world.Has<WageDay>(employee))
@@ -203,7 +208,7 @@ public class WorkScheduleSystem : ISimulationSystem
             world.Add(employee, new WageDay { LastPaidDay = day });
         }
 
-        payroll.PayShift(employee, tick);
+        payroll.PayShift(employee, tick, fraction);
     }
 
     private void MoveHome(Entity genos)
