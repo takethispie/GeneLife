@@ -55,9 +55,12 @@ refused (`not_owner` / `genos_not_found`), not silently opened as a sentinel gen
   entry tile; `InteriorLocation` stays unbuilt. It is replicated state that must join
   `GenosesEqual`, so it is not a rendering detail.
 - **D-V8-2 — a player may read their own genos' household and causes, including the household
-  members' names and cause lines; a player may not read another household's.** Implemented as a
-  player-policy path (`GET /api/family/genoses/{id}/household`, `GET /api/causes/me`), never by
-  loosening the admin endpoints, with a test that another household still 403s.
+  members' names and cause lines.** *Reversed for the household read on 2026-12-05:* a player may
+  now read **any** genos's household, whoever controls it
+  (`GET /api/family/genoses/{id}/household`), so the sheet shows another household's names and cause
+  lines as it does the player's own; a genos that does not exist is a 404, and the 403 is gone.
+  `GET /api/causes/me` is still the caller's own genos, and nothing here loosens the admin
+  endpoints. Decision: `docs/decisions/2026-12-05-household-read-any-genos.md`.
 - **D-V8-3 — the worldgen manifest is versioned, not refused.** Old saves keep loading against the
   manifest they were written with; new chunks use the new pass. That is why worldgen's first real
   halo consumer can land without a save-breaking event, and it is **not** part of this milestone
