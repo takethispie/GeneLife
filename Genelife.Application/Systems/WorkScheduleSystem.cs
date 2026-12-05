@@ -184,23 +184,23 @@ public class WorkScheduleSystem : ISimulationSystem
 
     /// <summary>
     /// Pay the day's wage for a completed shift, once per in-game day per employee (GLF-67). The day guard
-    /// is <see cref="Genelife.Components.Employment.ShiftPay"/>: a life works several short shifts a day,
+    /// is <see cref="Genelife.Components.Employment.WageDay"/>: a life works several short shifts a day,
     /// and the wage is a DAY's wage, so only the first completed shift of the day pays.
     /// </summary>
     private void PayAttendedShift(Entity employee, long tick)
     {
         var day = tick / Math.Max(1, economy.Clock.TicksPerDay);
-        if (world.Has<ShiftPay>(employee))
+        if (world.Has<WageDay>(employee))
         {
-            var paid = world.Get<ShiftPay>(employee);
+            var paid = world.Get<WageDay>(employee);
             if (paid.LastPaidDay >= day)
                 return;
             paid.LastPaidDay = day;
-            world.Get<ShiftPay>(employee) = paid;
+            world.Get<WageDay>(employee) = paid;
         }
         else
         {
-            world.Add(employee, new ShiftPay { LastPaidDay = day });
+            world.Add(employee, new WageDay { LastPaidDay = day });
         }
 
         payroll.PayShift(employee, tick);

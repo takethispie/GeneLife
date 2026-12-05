@@ -185,6 +185,9 @@ public sealed class PersistedGenos
     public string Position { get; set; } = string.Empty;
     public long SalaryCents { get; set; }
 
+    /// <summary>GLF-67: the in-game day this employee was last paid for (at most one wage per day).</summary>
+    public long WagePaidDay { get; set; }
+
     public ulong ClaimCompanyNetworkId { get; set; }
     public long UnpaidGrossCents { get; set; }
     public long UnpaidNetCents { get; set; }
