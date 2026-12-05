@@ -175,6 +175,14 @@ public class EconomyInvariantGuardrailTests
 
         Assert.True(rentBurden <= 0.40m,
             $"median rent burden {rentBurden:F4} exceeds the V5 ceiling 0.40 (200 / seed 21)");
+        // GLF-96: a band with one limit is a promise; a band with two limits is a TEST. Observed
+        // 0.5626 in isolated runs on the 100-tick fast clock once the housing allocator had a total
+        // ordering (before that, an unordered set decided who got which home and the same seed produced
+        // different economies depending on how much work the process had done first — 0.9072 isolated vs
+        // 0.9727 in-suite on one head). The 0.70 ceiling stays as the V5 promise; this narrow window makes
+        // any ordering wobble a build failure instead of drift inside a tolerance nobody is watching.
+        Assert.InRange(gini, 0.55m, 0.58m);
+
         Assert.True(gini <= 0.70m,
             $"Gini {gini:F4} exceeds the V5 ceiling 0.70 (200 / seed 21)");
     }
