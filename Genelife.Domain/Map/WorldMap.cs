@@ -21,6 +21,25 @@ public sealed class WorldMap : IOccupancyLayer
     private IReadOnlyList<MapLot> lotsById = Array.Empty<MapLot>();
     private readonly List<(MapZone Zone, int Start, int Count)> lotZoneRanges = new();
 
+    /// <summary>Where a lot id sits in <see cref="lotsById"/> (the generator's own order).</summary>
+    private readonly Dictionary<LotId, int> lotIndexById = new();
+
+    /// <summary>
+    /// The first index of <see cref="lotsById"/> in each zone that may still be placeable — the
+    /// placement cursor. <see cref="TryChooseAnchor"/> used to restart at the beginning of the
+    /// zone on every placement, so building N of a town re-walked the lots buildings 1..N-1 had
+    /// already filled: at the product extent (16 000², ~4.4e5 lots) that is a lot-scan per
+    /// placement for nothing. The cursor only ever advances past a lot that is <b>fully</b>
+    /// occupied (see <see cref="AdvanceCursorPast"/>), because a lot with a single free tile can
+    /// still take a smaller footprint — skipping it would change the world. Anything that frees
+    /// a tile moves the cursor back (<see cref="RewindCursorFor"/>), so the invariant is
+    /// "no lot before the cursor can be placed on", never "no lot before the cursor is empty".
+    /// </summary>
+    private readonly Dictionary<MapZone, int> firstOpenIndexByZone = new();
+
+    /// <summary>The lot each placed building occupies, so freeing its tiles can rewind the cursor in O(1).</summary>
+    private readonly Dictionary<NetworkId, LotId> placementLots = new();
+
     /// <summary>
     /// Lots that have a road tile anywhere on their own perimeter. A lot with none can never
     /// satisfy <c>HasRoadAccess</c>, so <see cref="TryChooseAnchor"/> and
@@ -51,6 +70,9 @@ public sealed class WorldMap : IOccupancyLayer
         occupiedBy.Clear();
         reserved.Clear();
         lots.Clear();
+        lotIndexById.Clear();
+        placementLots.Clear();
+        firstOpenIndexByZone.Clear();
 
         // Precompute the lots that can have road frontage at all (see frontageLots). The
         // pipeline world answers this from its road model (no tile reads, so a product-extent
@@ -79,8 +101,12 @@ public sealed class WorldMap : IOccupancyLayer
             start = end;
         }
 
-        foreach (var lot in layout.Lots)
+        for (var index = 0; index < lotsById.Count; index++)
+        {
+            var lot = lotsById[index];
             lots[lot.Id] = lot;
+            lotIndexById[lot.Id] = index;
+        }
     }
 
     /// <summary>
@@ -100,25 +126,70 @@ public sealed class WorldMap : IOccupancyLayer
         {
             if (zone != preferred)
                 continue;
-            for (var i = 0; i < count; i++)
-                yield return lotsById[start + i];
+            for (var i = FirstOpenIndex(zone, start); i < start + count; i++)
+                yield return lotsById[i];
         }
 
         foreach (var (zone, start, count) in lotZoneRanges)
         {
             if (zone != MapZone.Mixed || zone == preferred)
                 continue;
-            for (var i = 0; i < count; i++)
-                yield return lotsById[start + i];
+            for (var i = FirstOpenIndex(zone, start); i < start + count; i++)
+                yield return lotsById[i];
         }
 
         foreach (var (zone, start, count) in lotZoneRanges)
         {
             if (zone == preferred || zone == MapZone.Mixed)
                 continue;
-            for (var i = 0; i < count; i++)
-                yield return lotsById[start + i];
+            for (var i = FirstOpenIndex(zone, start); i < start + count; i++)
+                yield return lotsById[i];
         }
+    }
+
+    /// <summary>The index this zone's enumeration starts at: its own start, or the placement cursor past it.</summary>
+    private int FirstOpenIndex(MapZone zone, int zoneStart) =>
+        firstOpenIndexByZone.TryGetValue(zone, out var cursor) && cursor > zoneStart ? cursor : zoneStart;
+
+    /// <summary>
+    /// Moves the zone's placement cursor past <paramref name="lot"/> — only valid when every tile
+    /// of the lot is occupied, because then no footprint can ever fit it again. A lot with one free
+    /// tile is left in front of the cursor: a smaller building could still use it.
+    /// </summary>
+    private void AdvanceCursorPast(MapLot lot)
+    {
+        if (!lotIndexById.TryGetValue(lot.Id, out var index))
+            return;
+        if (index + 1 > FirstOpenIndex(lot.Zone, index))
+            firstOpenIndexByZone[lot.Zone] = index + 1;
+    }
+
+    /// <summary>Moves the zone's placement cursor back to <paramref name="lot"/> because a tile of it is free again.</summary>
+    private void RewindCursorFor(MapLot lot)
+    {
+        if (!lotIndexById.TryGetValue(lot.Id, out var index))
+            return;
+        if (!firstOpenIndexByZone.TryGetValue(lot.Zone, out var cursor) || index < cursor)
+            firstOpenIndexByZone[lot.Zone] = index;
+    }
+
+    /// <summary>
+    /// Rewinds every zone's cursor to the start. Used when the map cannot name the lot a freed
+    /// building sat in (a placement restored from a snapshot carries no lot id), so the safe
+    /// answer is "nothing is known to be full".
+    /// </summary>
+    private void RewindAllCursors() => firstOpenIndexByZone.Clear();
+
+    /// <summary>Whether every tile of the lot is occupied by a building, and so no footprint can fit it.</summary>
+    private bool IsFullyOccupied(MapLot lot)
+    {
+        foreach (var tile in Enumerate(lot.Bounds))
+        {
+            if (!occupiedBy.ContainsKey(tile))
+                return false;
+        }
+
+        return true;
     }
 
     public void ResetGeneration(GeneratedMap layout)
@@ -278,7 +349,17 @@ public sealed class WorldMap : IOccupancyLayer
         var placement = new Placement(anchor, footprint, entry, kind);
         AddPlacement(id, placement);
         if (lotId is { } lotKey)
+        {
+            placementLots[id] = lotKey;
             ReleaseLot(lotKey);
+
+            // The placement cursor may only skip a lot it can never be asked for again, so the
+            // check is the strong one: every tile of the lot occupied, not merely "the lot has
+            // been used once".
+            if (lots.TryGetValue(lotKey, out var placedLot) && IsFullyOccupied(placedLot))
+                AdvanceCursorPast(placedLot);
+        }
+
         Version++;
         return placement;
     }
@@ -399,12 +480,14 @@ public sealed class WorldMap : IOccupancyLayer
     }
 
     public bool Remove(NetworkId id)
-    {        if (!placements.Remove(id, out var placement))
+    {
+        if (!placements.Remove(id, out var placement))
             return false;
 
         foreach (var tile in placement.Tiles())
             occupiedBy.Remove(tile);
 
+        RewindCursorForFreed(id);
         Version++;
         return true;
     }
@@ -435,6 +518,10 @@ public sealed class WorldMap : IOccupancyLayer
             if (!occupiedBy.ContainsKey(tile))
                 SetReserved(tile, false);
         }
+
+        // Releasing a reservation frees the lot's tiles, so the placement cursor may no longer
+        // skip it.
+        RewindCursorFor(lot);
     }
 
     public MapLot? FindAvailableLot(BuildingKind kind, Footprint footprint)
@@ -560,6 +647,8 @@ public sealed class WorldMap : IOccupancyLayer
 
         placements.Clear();
         occupiedBy.Clear();
+        placementLots.Clear();
+        RewindAllCursors();
         foreach (var lot in lots.Values)
         {
             lot.IsReserved = false;
@@ -592,6 +681,26 @@ public sealed class WorldMap : IOccupancyLayer
 
         foreach (var tile in placement.Tiles())
             occupiedBy.Remove(tile);
+
+        RewindCursorForFreed(id);
+    }
+
+    /// <summary>
+    /// Moves the placement cursor back for a building whose tiles were just freed. A building
+    /// restored from a snapshot carries no lot id (nothing to name), so the conservative answer
+    /// is to forget every cursor: a cursor that is too low only costs a few lot reads, a cursor
+    /// that is too high would silently skip a placeable lot and change the world.
+    /// </summary>
+    private void RewindCursorForFreed(NetworkId id)
+    {
+        if (!placementLots.Remove(id, out var lotId))
+        {
+            RewindAllCursors();
+            return;
+        }
+
+        if (lots.TryGetValue(lotId, out var lot))
+            RewindCursorFor(lot);
     }
 
     /// <summary>
@@ -685,6 +794,7 @@ public sealed class WorldMap : IOccupancyLayer
             .OrderBy(lot => lot.Id.Value)
             .FirstOrDefault();
     }
+
 
     public static MapZone ZoneFor(BuildingKind kind) => kind switch
     {
