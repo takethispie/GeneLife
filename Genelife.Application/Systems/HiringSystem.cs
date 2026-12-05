@@ -130,6 +130,12 @@ public class HiringSystem : ISimulationSystem
         var seats = new Dictionary<Entity, List<Entity>>();
         world.Query(in openPositionsQuery, (Entity entity, ref OpenPosition seat) =>
         {
+            // GLF-86: a seat held for a player arrival is not a seat the town's own population may take —
+            // the same rule the housing reserve applies. It stays a real OpenPosition, so the player read
+            // still counts it as an opening; only this AI hire path is blind to it.
+            if (world.Has<HeldForArrival>(entity))
+                return;
+
             if (!seats.TryGetValue(seat.Posting, out var list))
             {
                 list = new List<Entity>();
@@ -345,7 +351,17 @@ public class HiringSystem : ISimulationSystem
     /// through the same seat, solvency, freeze, fee and index path as the NPC
     /// hiring pass.
     /// </summary>
-    public bool TryHireApplicant(Entity applicant, Entity postingEntity, long tick, out string? error)
+    /// <param name="mayTakeHeldSeat">
+    /// True when a PLAYER life is being hired (enrolment's grant, or the player's own apply verb): a seat in
+    /// the arrival reserve is exactly what they are meant to take. The simulation's own hires never pass it,
+    /// so the reserve is genuinely reserved and not silently consumed by the town (GLF-86).
+    /// </param>
+    public bool TryHireApplicant(
+        Entity applicant,
+        Entity postingEntity,
+        long tick,
+        out string? error,
+        bool mayTakeHeldSeat = false)
     {
         error = null;
 
@@ -373,11 +389,24 @@ public class HiringSystem : ISimulationSystem
         }
 
         var seat = Entity.Null;
+        var heldSeat = Entity.Null;
         world.Query(in openPositionsQuery, (Entity entity, ref OpenPosition open) =>
         {
-            if (seat == Entity.Null && open.Posting == postingEntity)
+            if (open.Posting != postingEntity)
+                return;
+            if (world.Has<HeldForArrival>(entity))
+            {
+                // GLF-86: remembered, but only taken by a player life — a simulation hire that quietly
+                // consumed a reserved seat would empty the reserve without anyone noticing.
+                if (heldSeat == Entity.Null)
+                    heldSeat = entity;
+                return;
+            }
+            if (seat == Entity.Null)
                 seat = entity;
         });
+        if (seat == Entity.Null && mayTakeHeldSeat)
+            seat = heldSeat;
         if (seat == Entity.Null)
         {
             error = "There are no open seats for that posting.";

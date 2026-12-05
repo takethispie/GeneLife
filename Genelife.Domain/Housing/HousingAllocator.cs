@@ -56,12 +56,18 @@ public sealed class HousingAllocator
         int members,
         bool includeShelter = true,
         bool requireAffordable = false,
-        HousingTier? maxTier = null)
+        HousingTier? maxTier = null,
+        bool includeHeldForArrival = false)
     {
         var candidates = new List<UnitCandidate>();
         foreach (var unit in registry.VacantUnits())
         {
             if (!world.IsAlive(unit) || !world.Has<HousingUnit>(unit))
+                continue;
+
+            // GLF-86: a unit in the arrival reserve is not a unit the town's own population may bid for.
+            // Only the enrolment grant asks for them (includeHeldForArrival), and it asks FIRST.
+            if (!includeHeldForArrival && world.Has<HeldForArrival>(unit))
                 continue;
 
             var data = world.Get<HousingUnit>(unit);
@@ -137,7 +143,8 @@ public sealed class HousingAllocator
         Entity excludeUnit,
         bool preferNeighbourhood,
         out UnitCandidate best,
-        HousingUnitIndex? index = null)
+        HousingUnitIndex? index = null,
+        bool includeHeldForArrival = false)
     {
         best = default;
         var found = false;
@@ -145,6 +152,10 @@ public sealed class HousingAllocator
         foreach (var unit in registry.VacantUnits())
         {
             if (unit == excludeUnit)
+                continue;
+
+            // GLF-86: the shared allocation path (moves, evictions, inflow) never takes a reserved unit.
+            if (!includeHeldForArrival && world.Has<HeldForArrival>(unit))
                 continue;
 
             if (index is not null)

@@ -764,7 +764,9 @@ public sealed partial class PlayerActionService
     private PlayerActionResult ApplyJobOffer(Entity genos, ActionEvaluation evaluation, long tick)
     {
         var offer = ((JobOfferPlan)evaluation.Plan!).Offer;
-        if (!hiring.TryHireApplicant(genos, offer.Posting, tick, out var hireError))
+        // GLF-86: a PLAYER life applying for work may take a seat in the arrival reserve — the reserve is
+        // reserved from the town's own population, not from the player.
+        if (!hiring.TryHireApplicant(genos, offer.Posting, tick, out var hireError, mayTakeHeldSeat: true))
             return PlayerActionResult.Reject(PlayerRefusal.NotAvailable, hireError ?? "The posting is no longer available.");
 
         world.Remove<PlayerJobOffer>(genos);

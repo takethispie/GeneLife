@@ -192,6 +192,11 @@ public sealed class PlayerOnboarding
                         else
                             world.Add(household, pantry);
                         foodUnits = StarterFoodUnits;
+
+                        // GLF-86 "topped up as it is used": the claimed unit keeps its mark (it is still the
+                        // reserve's unit), so the pool is one short — mark one more vacant unit for the next
+                        // arrival. Outside any query here, which is the only safe place to add components.
+                        HousingReserve.TopUp(world, economy);
                     }
                 }
             }
@@ -294,7 +299,7 @@ public sealed class PlayerOnboarding
 
         bool TryHirePosting(Entity postingEntity)
         {
-            if (!hiring.TryHireApplicant(genos, postingEntity, tick, out _))
+            if (!hiring.TryHireApplicant(genos, postingEntity, tick, out _, mayTakeHeldSeat: true))
                 return false;
 
             var posting = world.Get<JobPosting>(postingEntity);
@@ -391,16 +396,41 @@ public sealed class PlayerOnboarding
     /// </summary>
     private List<UnitCandidate> VacantTiers()
     {
+        // GLF-86: the arrival reserve is asked for FIRST. A player is the only caller that passes
+        // includeHeldForArrival, so these units cannot be taken by the town's own population in between —
+        // and taking one is what "top up as it is used" is measured on.
         var affordable = allocator.RankVacant(
-            StartingGrant, members: 1, includeShelter: false, requireAffordable: true);
+            StartingGrant, members: 1, includeShelter: false, requireAffordable: true,
+            includeHeldForArrival: true);
         if (affordable.Count > 0)
-            return affordable;
+            return HeldFirst(affordable);
 
-        var anyHome = allocator.RankVacant(StartingGrant, members: 1, includeShelter: false);
+        var anyHome = allocator.RankVacant(
+            StartingGrant, members: 1, includeShelter: false, includeHeldForArrival: true);
         if (anyHome.Count > 0)
-            return anyHome;
+            return HeldFirst(anyHome);
 
-        return allocator.RankVacant(StartingGrant, members: 1, includeShelter: true);
+        return HeldFirst(allocator.RankVacant(
+            StartingGrant, members: 1, includeShelter: true, includeHeldForArrival: true));
+    }
+
+    /// <summary>
+    /// The reserve's units first, the rest in the order they already had (GLF-86). A player claim on a
+    /// reserved unit is what keeps the town from eating the pool; everything after it is the old fallback.
+    /// </summary>
+    private List<UnitCandidate> HeldFirst(List<UnitCandidate> candidates)
+    {
+        if (candidates.Count == 0)
+            return candidates;
+        var held = new List<UnitCandidate>(candidates.Count);
+        var rest = new List<UnitCandidate>(candidates.Count);
+        foreach (var candidate in candidates)
+            (world.IsAlive(candidate.Unit) && world.Has<Genelife.Components.Housing.HeldForArrival>(candidate.Unit) ? held : rest)
+                .Add(candidate);
+        if (held.Count == 0)
+            return rest;
+        held.AddRange(rest);
+        return held;
     }
 
     /// <summary>

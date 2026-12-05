@@ -25,6 +25,22 @@ public sealed class HousingOptions
     public decimal ConstructionVacancyTrigger { get; set; } = 0.005m;
     public decimal HomelessConstructionTrigger { get; set; } = 0.07m;
     public decimal SeedVacancyRate { get; set; } = 0.01m;
+
+    /// <summary>
+    /// The <b>reserved pool</b> of homes kept vacant for player arrivals (GLF-86, PO ruling 2026-12-06):
+    /// <c>N</c> units the simulation's own population never bids for, so <i>the Kth player arrival on one
+    /// world is granted a home, for K = 1..N</i>.
+    ///
+    /// <para><b>Not a percentage, and that is the whole point.</b> <see cref="SeedVacancyRate"/> is a
+    /// <i>runway</i>: 1.00 % of 1,950 households is exactly 20 spare units, and each arriving life
+    /// permanently claimed one, so the margin was gone by arrival #20 (GLF-92's measurement). Doubling the
+    /// percentage only moves the wall from #20 to #40. A fixed pool is a promise instead of a runway, and
+    /// <see cref="HousingReserve.TopUp"/> refills it as it is used.</para>
+    ///
+    /// <para>0 disables the reserve. Kept small on purpose: this is a reservation of the town's own
+    /// housing stock, not extra capacity, so a large N would be a quiet reallocation of who lives where.</para>
+    /// </summary>
+    public int PlayerArrivalReserveUnits { get; set; } = 8;
     public Money DefaultPropertyUpkeep { get; set; } = Money.FromUnits(50m);
     public int DefaultDistrictCapacity { get; set; } = 2_000;
 
@@ -49,6 +65,7 @@ public sealed class HousingOptions
         ConstructionVacancyTrigger = ConstructionVacancyTrigger,
         HomelessConstructionTrigger = HomelessConstructionTrigger,
         SeedVacancyRate = SeedVacancyRate,
+        PlayerArrivalReserveUnits = PlayerArrivalReserveUnits,
         DefaultPropertyUpkeep = DefaultPropertyUpkeep,
         DefaultDistrictCapacity = DefaultDistrictCapacity
     };

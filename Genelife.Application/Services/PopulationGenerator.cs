@@ -48,6 +48,8 @@ public sealed class PopulationGenerator
     private readonly RelationshipService relationshipService;
     private readonly RelationshipOptions relationshipOptions;
     private int companiesSkipped;
+    private int seatsHeldForArrival;
+    private int unitsHeldForArrival;
     private int worldSeed = 1;
 
     public PopulationGenerator(
@@ -191,6 +193,11 @@ public sealed class PopulationGenerator
         // clock it is none at all when the test ticks less than a month. Created here, at generation.
         BootstrapUtilities();
 
+        // GLF-86: the reserved pool exists from the moment the town does. TopUp marks the cheapest vacant
+        // non-shelter units; it ADDS components, so it runs here — after every generation query has
+        // finished — and never from inside an allocation pass (the GLF-67 crash class).
+        unitsHeldForArrival = HousingReserve.TopUp(world, economy);
+
         var issues = LifecycleInvariants.Verify(world, economy.Life.Policy);
         if (issues.Count > 0)
             throw new InvalidOperationException("Generated population failed lifecycle validation: " +
@@ -220,7 +227,10 @@ public sealed class PopulationGenerator
             "Pass",
             $"{result.Total} genoses, {companyCount} companies" +
             (companiesSkipped > 0 ? $" ({companiesSkipped} could not be sited and were skipped)" : string.Empty) +
-            $", {result.Housed}/{result.Employed + result.Retirement + result.Elderly} adults housed"));
+            $", {result.Housed}/{result.Employed + result.Retirement + result.Elderly} adults housed" +
+            // GLF-86: the RESERVE this world was created with, quoted so a gate's header states the pool it
+            // saw instead of leaving the reader to infer it from a count that has since moved.
+            $", arrival reserve: {unitsHeldForArrival} homes and {seatsHeldForArrival} seats held"));
         return result;
     }
 
@@ -379,6 +389,15 @@ public sealed class PopulationGenerator
         world.Query(in new QueryDescription().WithAll<JobPosting>(),
             (Entity entity, ref JobPosting _) => postings.Add(entity));
 
+        // GLF-86 — THE SEAT RESERVE, and it is a subtraction from what the town's own population takes:
+        // the PO ruled N seats a player arrival can be hired into, "never consumed by the town's
+        // population". The generator sizes seats at workers x (1 - unemployment) and this method used to
+        // fill every one, so a life enrolling afterwards was honestly unemployed with 130 adverts and
+        // openings=0 (GLF-92's witness). The seats are still CREATED (they are real OpenPosition entities,
+        // so `openings` counts them); what stops here is hiring the town's own population into all of them.
+        var reserve = Math.Max(0, economy.Options.PlayerArrivalReserveSeats);
+        var hireBudget = Math.Max(0, workers.Count - reserve);
+
         var hired = 0;
         foreach (var postingEntity in postings)
         {
@@ -396,7 +415,7 @@ public sealed class PopulationGenerator
 
             foreach (var worker in workers.ToList())
             {
-                if (seats.Count == 0)
+                if (seats.Count == 0 || hired >= hireBudget)
                     break;
 
                 if (!world.IsAlive(worker) || world.Has<Employee>(worker))
@@ -431,7 +450,54 @@ public sealed class PopulationGenerator
             world.Get<JobPosting>(postingEntity) = posting;
         }
 
+        HoldSpareSeats(reserve);
+
         return hired;
+    }
+
+    /// <summary>
+    /// Mark the seats this pass deliberately left unfilled as the arrival reserve (GLF-86).
+    ///
+    /// <para><b>Outside any query.</b> This ADDS a component, so it runs after the posting loop has
+    /// finished — never from inside a <c>world.Query</c> callback (the structural-change-mid-iteration crash
+    /// class GLF-67 was bitten by).</para>
+    ///
+    /// <para><b>Which seats, and why that order.</b> The highest posting network id first, then the highest
+    /// seat entity id: deterministic (no RNG, no wall clock, so two runs of the same world reserve the same
+    /// seats) and it leaves the town's earliest offices fully staffed, which keeps the seed's own first-day
+    /// behaviour — the businesses that were already working — unchanged by this reserve.</para>
+    /// </summary>
+    private void HoldSpareSeats(int reserve)
+    {
+        if (reserve <= 0)
+            return;
+
+        var spare = new List<(ulong PostingId, Entity Seat)>();
+        world.Query(in new QueryDescription().WithAll<OpenPosition>(),
+            (Entity entity, ref OpenPosition seat) =>
+            {
+                if (world.Has<Components.Employment.HeldForArrival>(entity))
+                    return;
+                if (!world.TryGet<Components.Gen.NetworkId>(seat.Posting, out var postingId))
+                    return;
+                spare.Add((postingId.Value, entity));
+            });
+
+        spare.Sort((a, b) =>
+        {
+            var byPosting = b.PostingId.CompareTo(a.PostingId);
+            return byPosting != 0 ? byPosting : b.Seat.Id.CompareTo(a.Seat.Id);
+        });
+
+        var marked = 0;
+        foreach (var (_, seat) in spare)
+        {
+            if (marked >= reserve)
+                break;
+            world.Add(seat, new Components.Employment.HeldForArrival());
+            marked++;
+        }
+        seatsHeldForArrival = marked;
     }
 
     private int EnsureSchools(int childCount, long tick)
