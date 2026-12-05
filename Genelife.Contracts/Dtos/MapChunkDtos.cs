@@ -344,8 +344,8 @@ public sealed class MapOverviewRun
 }
 
 /// <summary>
-/// The coarse world <b>land-use</b> raster (Tier A ground colour): one land-use fill index
-/// per chunk, delivered by its own endpoint (<c>GET /api/map/landuse</c>) and fetched once
+/// The world <b>land-use</b> raster (Tier A ground colour): one land-use fill index per
+/// raster cell, delivered by its own endpoint (<c>GET /api/map/landuse</c>) and fetched once
 /// when the map opens.
 ///
 /// <para>
@@ -353,15 +353,18 @@ public sealed class MapOverviewRun
 /// publishes the generator's <b>land use</b> — <i>what the ground is</i> — so a client can
 /// colour the whole-world cartogram with the generator's own ~50-fill palette
 /// (<see cref="MapManifest.Palette"/>) instead of a handful of client-invented classes. One
-/// cell per chunk in row-major RLE, on the <b>same grid</b> as <see cref="MapOverview"/>, so a
-/// client indexes the two rasters identically.
+/// cell per <see cref="TilesPerPixel"/>-tile square in row-major RLE. The grid is anchored at
+/// the world's min corner and is NOT the chunk grid: <see cref="Columns"/> is
+/// <c>ceil(Width / TilesPerPixel)</c>, and a client places a chunk's ground by dividing the
+/// chunk's min corner by <see cref="TilesPerPixel"/> — it must never infer the pitch from
+/// <see cref="ChunkSize"/>.
 /// </para>
 ///
 /// <para>
-/// A cell's <see cref="MapLandUseRun.Fill"/> is the 0-based index into
+/// A cell's fill (the second integer of each run pair) is the 0-based index into
 /// <see cref="MapPalette.Fills"/>:
 /// <c>colour[cell] = palette.Fills[cell.Fill].Rgb</c>. The fill is the generator's own
-/// <c>LandUsePalette.FillAt</c> for the chunk's centre tile — the pass-7 zone, the terrain
+/// <c>LandUsePalette.FillAt</c> for the cell's centre tile — the pass-7 zone, the terrain
 /// model's biome and material, and the palette's own positional noise — so the client invents
 /// nothing and the coarse raster and the eventual per-tile ground cannot disagree.
 /// </para>
@@ -369,7 +372,7 @@ public sealed class MapOverviewRun
 /// <para>
 /// It is stable for a given <see cref="SpecHash"/> and derived from the static terrain and
 /// land-use model, not from building occupancy. Uncompressed it is
-/// <c>Columns x Rows</c> indices (about 62 KB at 16000²), 0.004% of the map.
+/// <c>Columns x Rows</c> indices (1e6 cells = 2 MB at 16 tiles/cell for the 16 000² world).
 /// </para>
 /// </summary>
 public sealed class MapLandUse
@@ -380,31 +383,32 @@ public sealed class MapLandUse
     public int LandUseEncodingVersion { get; set; } = MapChunkProtocol.LandUseEncodingVersion;
 
     public int ChunkSize { get; set; } = MapChunkProtocol.ChunkSize;
+
+    /// <summary>
+    /// World tiles per side of one raster cell — the raster's pitch, authoritative for the
+    /// client. Separate from <see cref="ChunkSize"/>: chunks stream at 64 tiles, the ground
+    /// raster is sampled finer (see <see cref="MapChunkProtocol.LandUseTilesPerPixel"/>).
+    /// </summary>
+    public int TilesPerPixel { get; set; } = MapChunkProtocol.LandUseTilesPerPixel;
+
     public int Width { get; set; }
     public int Height { get; set; }
     public int Columns { get; set; }
     public int Rows { get; set; }
 
-    /// <summary>The chunk-grid land-use raster in row-major RLE - one run per horizontal span of equal fill.</summary>
-    public List<MapLandUseRun> Cells { get; set; } = new();
-}
-
-/// <summary>One horizontal run of equal land-use fill on the chunk grid.</summary>
-public sealed class MapLandUseRun
-{
-    /// <summary>Chunk row (<c>cy</c>).</summary>
-    public int Row { get; set; }
-
-    /// <summary>Starting chunk column (<c>cx</c>).</summary>
-    public int Start { get; set; }
-
-    /// <summary>Number of chunks covered.</summary>
-    public int Length { get; set; }
-
     /// <summary>
-    /// The 0-based index into the manifest's <see cref="MapPalette.Fills"/> the whole span shares.
-    /// Resolve it to a colour with the manifest palette; the palette is the generator's, not the
-    /// protocol's.
+    /// The land-use raster in row-major RLE: a flat array of <c>(length, fill)</c> integer pairs —
+    /// <c>[length0, fill0, length1, fill1, …]</c> — read left to right, top to bottom.
+    ///
+    /// <para>
+    /// Runs never span a row: the lengths in each row sum exactly to <see cref="Columns"/>, so a
+    /// client that walks the stream and starts a new row every <see cref="Columns"/> cells rebuilds
+    /// the grid without a per-run row/start field. This is the SAME run-length encoding as v1, with
+    /// the per-run JSON object (<c>{"row":…,"start":…,"length":…,"fill":…}</c>, ~43 bytes) replaced
+    /// by two integers (~5 bytes): at 16 tiles per cell the raster is 1e6 cells and 351 541 runs,
+    /// which is 15.7 MB as objects — a one-time download nobody would wait for — against 1.7 MB
+    /// here (less than the 250×250 chunk raster's 1.8 MB was).
+    /// </para>
     /// </summary>
-    public int Fill { get; set; }
+    public List<int> Runs { get; set; } = new();
 }

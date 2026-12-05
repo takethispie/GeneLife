@@ -68,8 +68,41 @@ public static class MapChunkProtocol
     /// the built-density overview and the chunk payload are unchanged by this channel, so neither
     /// a client's chunk cache nor its cartogram is purged by a land-use version change.
     /// </para>
+    ///
+    /// <para>
+    /// v2 changes the per-cell SAMPLING RESOLUTION: a cell is now
+    /// <see cref="LandUseTilesPerPixel"/> tiles wide instead of one cell per
+    /// <see cref="ChunkSize"/>-tile chunk, so a zone boundary that meanders a few tiles at tile
+    /// scale lands between cells instead of being rounded to the chunk lattice. The cell MEANING
+    /// (a palette fill index, sampled at the cell's centre tile) is unchanged; only the grid is
+    /// finer. A client MUST read <see cref="MapLandUse.TilesPerPixel"/> rather than infer the
+    /// pitch from the chunk size, or it draws a raster it cannot place.
+    /// </para>
     /// </summary>
-    public const int LandUseEncodingVersion = 1;
+    public const int LandUseEncodingVersion = 2;
+
+    /// <summary>
+    /// Tiles per side of one <b>land-use</b> raster cell (<c>GET /api/map/landuse</c>).
+    ///
+    /// <para>
+    /// The ground colour must be fine enough that a tile-scale edge warp — the generator's zone
+    /// boundaries meander a few tiles — is VISIBLE. At one cell per <see cref="ChunkSize"/>-tile
+    /// chunk a 3–7-tile meander is rounded onto a 64-tile lattice and the screen shows
+    /// axis-aligned plates with dead-straight edges. 16 tiles per cell (1000×1000 for the
+    /// 16 000-tile product world, against 250×250 before) costs ~1e6 O(1) samples once per world
+    /// and keeps the RLE payload bounded by the palette's 64-tile variation wavelength.
+    /// </para>
+    ///
+    /// <para>Independent of <see cref="ChunkSize"/>: chunks still stream at 64 tiles.</para>
+    /// </summary>
+    public const int LandUseTilesPerPixel = 16;
+
+    /// <summary>
+    /// Land-use raster cells needed to cover a world <paramref name="extent"/> tiles wide at
+    /// <paramref name="tilesPerPixel"/> — the raster's <c>Columns</c>/<c>Rows</c>.
+    /// </summary>
+    public static int LandUseCellsPerSide(int extent, int tilesPerPixel = LandUseTilesPerPixel) =>
+        extent <= 0 || tilesPerPixel <= 0 ? 0 : (extent + tilesPerPixel - 1) / tilesPerPixel;
 
     /// <summary>
     /// Rendered size of one tile, in <b>pixels per tile</b>, at or above which a client

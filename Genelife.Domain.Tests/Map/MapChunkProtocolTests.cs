@@ -362,7 +362,7 @@ public class MapChunkProtocolTests
     // ── the land-use raster (whole-world ground colour) ──────────────────────
 
     [Fact]
-    public void LandUse_raster_covers_every_chunk_and_carries_the_manifest_spec_and_version()
+    public void LandUse_raster_covers_every_cell_at_16_tiles_per_pixel_and_carries_the_manifest_spec_and_version()
     {
         using var engine = NewEngine();
         var manifest = engine.BuildMapManifest();
@@ -371,31 +371,29 @@ public class MapChunkProtocolTests
         Assert.Equal(manifest.SpecHash, landUse.SpecHash);
         Assert.Equal(MapChunkProtocol.LandUseEncodingVersion, landUse.LandUseEncodingVersion);
         Assert.Equal(MapChunkProtocol.ChunkSize, landUse.ChunkSize);
-        Assert.Equal(manifest.ChunksPerSideX, landUse.Columns);
-        Assert.Equal(manifest.ChunksPerSideY, landUse.Rows);
 
-        var cells = new Dictionary<(int Cx, int Cy), int>();
-        foreach (var run in landUse.Cells)
-        {
-            Assert.InRange(run.Length, 1, landUse.Columns);
-            for (var offset = 0; offset < run.Length; offset++)
-                cells[(run.Start + offset, run.Row)] = run.Fill;
-        }
+        // The raster pitch is the SERVER's and is published; it is NOT the chunk size any more.
+        Assert.Equal(MapChunkProtocol.LandUseTilesPerPixel, landUse.TilesPerPixel);
+        Assert.Equal(MapChunkProtocol.LandUseCellsPerSide(manifest.Width), landUse.Columns);
+        Assert.Equal(MapChunkProtocol.LandUseCellsPerSide(manifest.Height), landUse.Rows);
+        Assert.Equal(
+            manifest.ChunksPerSideX * (MapChunkProtocol.ChunkSize / MapChunkProtocol.LandUseTilesPerPixel),
+            landUse.Columns);
 
-        // The raster covers the chunk grid exactly — every cell present, none twice.
-        Assert.Equal(landUse.Columns * landUse.Rows, cells.Count);
+        var grid = DecodeLandUseRuns(landUse);
 
         // Every fill is a valid index into the manifest's OWN palette table.
         var fillCount = manifest.Palette!.FillCount;
-        foreach (var fill in cells.Values)
+        foreach (var fill in grid)
             Assert.InRange(fill, 0, fillCount - 1);
     }
 
     /// <summary>
-    /// Every cell's published fill must be the generator's own palette fill for its chunk's
-    /// centre tile — recomputed here independently through <see cref="LandUsePalette.FillAt"/> +
-    /// <see cref="LandUsePalette.IndexOf"/>, so a client that resolves the index against the
-    /// manifest palette paints exactly the generator's ground.
+    /// Every cell's published fill must be the generator's own palette fill for its RASTER cell's
+    /// centre tile (16 tiles per cell, offset +8) — recomputed here independently through
+    /// <see cref="LandUsePalette.FillAt"/> + <see cref="LandUsePalette.IndexOf"/>, so a client that
+    /// resolves the index against the manifest palette paints exactly the generator's ground, with
+    /// the cell-scale edge warp intact.
     /// </summary>
     [Fact]
     public void LandUse_fill_matches_the_generators_palette_at_the_cell_centre()
@@ -406,19 +404,15 @@ public class MapChunkProtocolTests
         var field = layout.LandUse!;
         var landUse = engine.BuildMapLandUse()!;
 
-        var cells = new Dictionary<(int Cx, int Cy), int>();
-        foreach (var run in landUse.Cells)
-            for (var offset = 0; offset < run.Length; offset++)
-                cells[(run.Start + offset, run.Row)] = run.Fill;
+        var grid = DecodeLandUseRuns(landUse);
+        var pitch = landUse.TilesPerPixel;
 
         for (var cy = 0; cy < landUse.Rows; cy++)
         {
             for (var cx = 0; cx < landUse.Columns; cx++)
             {
-                var (minX, minY, maxX, maxY) = MapChunkProtocol.ChunkTileBounds(
-                    cx, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY);
-                var centreX = (minX + maxX) / 2;
-                var centreY = (minY + maxY) / 2;
+                var centreX = Math.Min(bounds.MinX + cx * pitch + pitch / 2, bounds.MaxX);
+                var centreY = Math.Min(bounds.MinY + cy * pitch + pitch / 2, bounds.MaxY);
 
                 var expected = LandUsePalette.IndexOf(LandUsePalette.FillAt(
                     field.Seed,
@@ -428,7 +422,7 @@ public class MapChunkProtocolTests
                     field.NaturalCoverAt(centreX, centreY),
                     field.MaterialAt(centreX, centreY)));
 
-                Assert.Equal(expected, cells[(cx, cy)]);
+                Assert.Equal(expected, grid[cy * landUse.Columns + cx]);
             }
         }
     }
@@ -445,13 +439,14 @@ public class MapChunkProtocolTests
         using var engine = NewEngine();
         var landUse = engine.BuildMapLandUse()!;
 
-        var distinct = landUse.Cells.Select(r => r.Fill).Distinct().Count();
+        var runs = landUse.Runs.Count / 2;
+        var distinct = landUse.Runs.Where((_, i) => i % 2 == 1).Distinct().Count();
         Assert.True(distinct >= 2,
             $"the whole-world ground collapsed to one flat colour ({distinct} distinct fill)");
 
         // More than one run per row — the ground is not one flat colour per row.
-        Assert.True(landUse.Cells.Count > landUse.Rows,
-            $"expected more than one run per row, got {landUse.Cells.Count} runs for {landUse.Rows} rows");
+        Assert.True(runs > landUse.Rows,
+            $"expected more than one run per row, got {runs} runs for {landUse.Rows} rows");
     }
 
     [Fact]
@@ -473,8 +468,41 @@ public class MapChunkProtocolTests
 
         // The client binds these exact camelCase keys; a rename breaks it silently.
         Assert.Contains("\"landUseEncodingVersion\":", json);
-        Assert.Contains("\"cells\":", json);
-        Assert.Contains("\"fill\":", json);
+        Assert.Contains("\"tilesPerPixel\":", json);
+        Assert.Contains("\"runs\":", json);
+        Assert.DoesNotContain("\"cells\":", json);
         Assert.Contains($"\"landUseEncodingVersion\":{MapChunkProtocol.LandUseEncodingVersion}", json);
+        Assert.Contains($"\"tilesPerPixel\":{MapChunkProtocol.LandUseTilesPerPixel}", json);
+    }
+
+    /// <summary>
+    /// Decode the wire RLE (<c>runs</c> = row-major <c>(length, fill)</c> integer pairs) into a
+    /// dense row-major grid, asserting every structural rule a client also relies on: pairs, no
+    /// empty run, no run crossing a row, and complete coverage of <c>Columns × Rows</c>.
+    /// </summary>
+    private static int[] DecodeLandUseRuns(MapLandUse landUse)
+    {
+        Assert.Equal(0, landUse.Runs.Count % 2);
+
+        var grid = new int[landUse.Columns * landUse.Rows];
+        var cursor = 0;
+        for (var i = 0; i < landUse.Runs.Count; i += 2)
+        {
+            var length = landUse.Runs[i];
+            var fill = landUse.Runs[i + 1];
+
+            Assert.InRange(length, 1, landUse.Columns);
+            Assert.True(cursor + length <= grid.Length,
+                $"run at index {i} overruns the raster ({cursor} + {length} > {grid.Length})");
+            Assert.True(cursor / landUse.Columns == (cursor + length - 1) / landUse.Columns,
+                $"run at index {i} crosses a row boundary");
+
+            for (var offset = 0; offset < length; offset++)
+                grid[cursor + offset] = fill;
+            cursor += length;
+        }
+
+        Assert.Equal(grid.Length, cursor);
+        return grid;
     }
 }
