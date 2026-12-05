@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Genelife.Api.Auth;
+using Genelife.Api.Services;
 using Genelife.Messages.Commands;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
@@ -244,14 +245,33 @@ public sealed class WolverineEndpointsTests : IClassFixture<TestApplicationFacto
     }
 
     [Fact]
-    public async Task Causes_endpoint_requires_admin_and_404s_unknown_genos()
+    public async Task Causes_endpoint_is_a_player_read_of_the_route_genos_and_404s_unknown_genos()
     {
+        // D-V8-2 reversed 2026-12-05: the causes of the genos in the route are a player read, whoever
+        // controls it. Before this the route was admin-only, so a player token was refused 403.
+        var admin = CreateClient(AdminToken());
+        await EnsureSimulationRunning(admin);
+
+        var engine = factory.Services.GetRequiredService<SimulationEngine>();
+        engine.EnsurePlayerGenos("causes-other");
+        var other = engine.GetPlayerGenosNetworkId("causes-other");
+        Assert.True(other != 0, "the fixture did not create a genos for the target player");
+
         var anonymous = CreateClient();
         var unauthenticated = await anonymous.GetAsync("/api/causes/1", CancellationToken);
         Assert.Equal(HttpStatusCode.Unauthorized, unauthenticated.StatusCode);
 
-        var admin = CreateClient(AdminToken());
-        var missing = await admin.GetAsync("/api/causes/999999999", CancellationToken);
+        // The caller controls nothing at all: what is read is the route's genos, not the caller's.
+        var player = CreateClient(PlayerToken("causes-caller"));
+        var response = await player.GetAsync($"/api/causes/{other}", CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var causes = await response.Content.ReadFromJsonAsync<Genelife.Api.DTOs.GenosCausesStatus>(
+            cancellationToken: CancellationToken);
+        Assert.NotNull(causes);
+        Assert.Equal(other, causes!.NetworkId);
+
+        var missing = await player.GetAsync("/api/causes/999999999", CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
 

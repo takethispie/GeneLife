@@ -10,14 +10,16 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Genelife.UnitTests.Endpoints.Wolverine;
 
 /// <summary>
-/// D-V8-2 as reversed on 2026-12-05: a player may read <b>any</b> genos's household — including the
-/// members' names and each member's cause lines — not only their own. The route names the genos it
-/// serves, and the caller's identity is not consulted; the only refusal left is that the genos (or its
-/// household) does not exist, which is a <c>404</c>. <c>403 not_owner</c> is gone from this path.
+/// D-V8-2 as reversed on 2026-12-05: a player may read <b>any</b> genos's published detail — the
+/// household (members' names and cause lines) and the one genos's traits and relationships — not only
+/// their own. The route names the genos it serves, and the caller's identity is not consulted; the only
+/// refusal left is that the genos (or its household) does not exist, which is a <c>404</c>.
+/// <c>403 not_owner</c> is gone from these paths.
 ///
 /// <para>
-/// The admin composition surface (<see cref="Genelife.Api.Endpoints.Wolverine.FamilyEndpoints"/>) is
-/// untouched and stays admin-only; this is a player-policy route, not a loosened one.
+/// The rest of the admin composition surface
+/// (<see cref="Genelife.Api.Endpoints.Wolverine.FamilyEndpoints"/>) — the paged list and the trait
+/// distribution — stays admin-only; these are player-policy routes, not loosened operator ones.
 /// </para>
 /// </summary>
 [Trait("Category", "Integration")]
@@ -115,6 +117,39 @@ public sealed class PlayerFamilyEndpointTests : IClassFixture<TestApplicationFac
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Contains("message", await response.Content.ReadAsStringAsync(CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_player_reads_another_players_genos_detail_and_its_traits()
+    {
+        // The second half of the reversal: GET /api/family/genoses/{genosId} was admin-only, so a player
+        // reading a genos they do not control was refused and the sheet could show neither traits nor
+        // relationships. It is now a player read of the route's genos.
+        await EnsureSimulationRunning(CreateClient(AdminToken()));
+
+        var engine = factory.Services.GetRequiredService<SimulationEngine>();
+
+        const string callerId = "family-detail-caller";
+        const string otherId = "family-detail-other";
+        engine.EnsurePlayerGenos(callerId);
+        engine.EnsurePlayerGenos(otherId);
+
+        var callerOwn = engine.GetPlayerGenosNetworkId(callerId);
+        var other = engine.GetPlayerGenosNetworkId(otherId);
+        Assert.True(callerOwn != 0, "the fixture did not create a genos for the caller");
+        Assert.True(other != 0, "the fixture did not create a genos for the other player");
+        Assert.NotEqual(callerOwn, other);
+
+        var client = CreateClient(PlayerToken(callerId));
+        var response = await client.GetAsync($"/api/family/genoses/{other}", CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var detail = await response.Content.ReadFromJsonAsync<FamilyGenosDetailStatus>(cancellationToken: CancellationToken);
+        Assert.NotNull(detail);
+        Assert.Equal(other, detail!.Genos.NetworkId);
+
+        var missing = await client.GetAsync($"/api/family/genoses/{other + 1_000_000UL}", CancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
 
     [Fact]

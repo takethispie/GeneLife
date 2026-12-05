@@ -9,8 +9,10 @@ using Wolverine.Http;
 namespace Genelife.Api.Endpoints.Wolverine;
 
 /// <summary>
-/// Family read model and controlled admin operations. Traits are admin-only in
-/// V4a: every route requires the admin policy and no route exposes a ranking.
+/// Family read model and controlled admin operations: this is the operator surface, and every route here
+/// requires the admin policy except <c>GET /api/family/genoses/{genosId}</c> — the one genos's published
+/// detail, which is a player read (D-V8-2 reversed 2026-12-05). The paged list and the trait distribution
+/// stay admin-only, and no route exposes a ranking.
 /// </summary>
 public static class FamilyEndpoints
 {
@@ -35,8 +37,10 @@ public static class FamilyEndpoints
         string? name = null) =>
         engine.BuildFamilyGenoses(take, skip, stage, partnered, hasChildren, householdId, name);
 
+    // A player read, not an operator one (D-V8-2 reversed 2026-12-05): the sheet needs another genos's
+    // traits and relationships. The paged list above and the trait distribution below stay admin-only.
     [WolverineGet("/api/family/genoses/{genosId}")]
-    [Authorize(Policy = AuthPolicies.Admin)]
+    [Authorize(Policy = AuthPolicies.Player)]
     public static IResult Genos(SimulationEngine engine, ulong genosId)
     {
         var genos = engine.BuildFamilyGenos(genosId);
