@@ -419,14 +419,18 @@ public static class MapEndpoints
     }
 
     /// <summary>
-    /// The coarse world land-use raster (one palette fill index per chunk) — the whole-world
+    /// The world land-use raster (one palette fill index per <see cref="MapChunkProtocol.LandUseTilesPerPixel"/>-tile
+    /// cell — 16 tiles/cell, so 1000×1000 on the product world) — the whole-world
     /// GROUND COLOUR, as opposed to the overview's built-density class. Fetched once when the
     /// map opens, on its own endpoint, and stable for a given spec hash.
     ///
     /// A cell's <c>fill</c> is the 0-based index into the manifest's palette
     /// (<c>MapManifest.palette.fills</c>), so a client colours the ground with the generator's
-    /// own ~50-fill palette instead of inventing classes. The built-density overview is
-    /// unchanged, so this new channel purges no client cache.
+    /// own ~50-fill palette instead of inventing classes. The cells ride as a row-major RLE of
+    /// <c>(length, fill)</c> integer pairs (<c>runs</c>) on a grid that is FINER than the chunk
+    /// grid; the pitch is published in <c>tilesPerPixel</c> and must not be inferred from the
+    /// chunk size. The built-density overview is unchanged, so this channel purges no chunk cache —
+    /// only the client's own land-use raster, which <c>landUseEncodingVersion</c> versions.
     /// </summary>
     [WolverineGet("/api/map/landuse")]
     [Authorize(Policy = AuthPolicies.Player)]

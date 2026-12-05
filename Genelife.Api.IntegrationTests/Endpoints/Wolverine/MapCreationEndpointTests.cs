@@ -255,20 +255,28 @@ public sealed class MapCreationEndpointTests : IClassFixture<TestApplicationFact
         Assert.NotNull(landUse);
         Assert.Equal(manifest!.SpecHash, landUse!.SpecHash);
         Assert.Equal(MapChunkProtocol.LandUseEncodingVersion, landUse.LandUseEncodingVersion);
-        Assert.Equal(manifest.ChunksPerSideX, landUse.Columns);
-        Assert.Equal(manifest.ChunksPerSideY, landUse.Rows);
+
+        // The ground raster is FINER than the chunk grid (16 tiles/cell, not 64), and says so.
+        Assert.Equal(MapChunkProtocol.LandUseTilesPerPixel, landUse.TilesPerPixel);
+        Assert.Equal(MapChunkProtocol.LandUseCellsPerSide(manifest.Width), landUse.Columns);
+        Assert.Equal(MapChunkProtocol.LandUseCellsPerSide(manifest.Height), landUse.Rows);
+        Assert.True(landUse.Columns > manifest.ChunksPerSideX,
+            $"the land-use raster ({landUse.Columns}) is not finer than the chunk grid ({manifest.ChunksPerSideX})");
         Assert.NotNull(manifest.Palette);
-        Assert.NotEmpty(landUse.Cells);
+        Assert.NotEmpty(landUse.Runs);
+        Assert.Equal(0, landUse.Runs.Count % 2);
 
         // Every run covers a valid span and carries an index into the manifest's own palette.
         long covered = 0;
-        foreach (var run in landUse.Cells)
+        for (var i = 0; i < landUse.Runs.Count; i += 2)
         {
-            Assert.InRange(run.Row, 0, landUse.Rows - 1);
-            Assert.InRange(run.Start, 0, landUse.Columns - 1);
-            Assert.InRange(run.Length, 1, landUse.Columns - run.Start);
-            Assert.InRange(run.Fill, 0, manifest.Palette!.FillCount - 1);
-            covered += run.Length;
+            var length = landUse.Runs[i];
+            var fill = landUse.Runs[i + 1];
+            Assert.InRange(length, 1, landUse.Columns);
+            Assert.InRange(fill, 0, manifest.Palette!.FillCount - 1);
+            Assert.True(covered % landUse.Columns + length <= landUse.Columns,
+                $"run {i / 2} crosses a row boundary");
+            covered += length;
         }
 
         Assert.Equal((long)landUse.Columns * landUse.Rows, covered);

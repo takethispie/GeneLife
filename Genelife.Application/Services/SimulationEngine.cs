@@ -3804,14 +3804,24 @@ private readonly NetworkIdRegistry networkIds = new();
     }
 
     /// <summary>
-    /// The coarse land-use raster: one land-use <b>fill index</b> per chunk, in row-major RLE —
-    /// the whole-world GROUND COLOUR, as opposed to the overview's built-density class. Derived
+    /// The world land-use raster: one land-use <b>fill index</b> per
+    /// <see cref="MapChunkProtocol.LandUseTilesPerPixel"/>-tile cell, in row-major RLE — the
+    /// whole-world GROUND COLOUR, as opposed to the overview's built-density class. Derived
     /// from the immutable generated terrain and the pass-7 land-use model, so it is stable for a
     /// given spec hash and computed once per world.
     ///
     /// <para>
+    /// <b>Why the raster is finer than a chunk.</b> One cell per 64-tile chunk rounded a
+    /// tile-scale edge warp (the generator warps land-use zone boundaries by a few tiles) onto
+    /// the chunk lattice, so the client drew axis-aligned plates with dead-straight edges even
+    /// though the per-tile field meandered. At 16 tiles per cell (1000×1000 for the 16 000-tile
+    /// product world) the same warp bends a boundary between cells, which is what the ground
+    /// colour has to show.
+    /// </para>
+    ///
+    /// <para>
     /// Like the overview it is built OUTSIDE the world write lock (it reads only static terrain),
-    /// so a map-open request never stalls the tick loop; each cell samples the fill of its chunk's
+    /// so a map-open request never stalls the tick loop; each cell samples the fill of its cell's
     /// centre tile through the generator's OWN palette
     /// (<see cref="Genelife.Map.Generation.Palette.LandUsePalette.FillAt"/>), so the client
     /// colours the world with the generator's colours and invents nothing.
@@ -3843,38 +3853,45 @@ private readonly NetworkIdRegistry networkIds = new();
             return null;
 
         var bounds = options.Bounds;
-        var columns = MapChunkProtocol.ChunksPerSide(options.Width);
-        var rows = MapChunkProtocol.ChunksPerSide(options.Height);
+        var tilesPerPixel = MapChunkProtocol.LandUseTilesPerPixel;
+        var columns = MapChunkProtocol.LandUseCellsPerSide(options.Width, tilesPerPixel);
+        var rows = MapChunkProtocol.LandUseCellsPerSide(options.Height, tilesPerPixel);
 
         var landUse = new MapLandUse
         {
             SpecHash = specHash,
             LandUseEncodingVersion = MapChunkProtocol.LandUseEncodingVersion,
             ChunkSize = MapChunkProtocol.ChunkSize,
+            TilesPerPixel = tilesPerPixel,
             Width = options.Width,
             Height = options.Height,
             Columns = columns,
             Rows = rows
         };
 
+        var runs = new List<int>(capacity: columns * rows);
         for (var cy = 0; cy < rows; cy++)
         {
             var runStart = 0;
-            var runFill = CellFill(field, MapChunkProtocol.ChunkTileBounds(0, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
+            var runFill = CellFill(field, 0, cy, bounds, tilesPerPixel);
 
             for (var cx = 1; cx < columns; cx++)
             {
-                var cellFill = CellFill(field, MapChunkProtocol.ChunkTileBounds(cx, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY));
+                var cellFill = CellFill(field, cx, cy, bounds, tilesPerPixel);
                 if (cellFill == runFill)
                     continue;
 
-                landUse.Cells.Add(new MapLandUseRun { Row = cy, Start = runStart, Length = cx - runStart, Fill = runFill });
+                runs.Add(cx - runStart);
+                runs.Add(runFill);
                 runStart = cx;
                 runFill = cellFill;
             }
 
-            landUse.Cells.Add(new MapLandUseRun { Row = cy, Start = runStart, Length = columns - runStart, Fill = runFill });
+            runs.Add(columns - runStart);
+            runs.Add(runFill);
         }
+
+        landUse.Runs = runs;
 
         using (WriteLock())
         {
@@ -3890,14 +3907,21 @@ private readonly NetworkIdRegistry networkIds = new();
     }
 
     /// <summary>
-    /// One chunk's land-use fill index — the generator's own fill for the chunk's centre tile
-    /// (O(1) per cell, so the whole raster is O(chunks)).
+    /// One land-use raster cell's fill index — the generator's own fill for the cell's CENTRE
+    /// tile (O(1) per cell, so the whole raster is O(cells)).
     /// </summary>
-    private static int CellFill(Genelife.Map.Generation.Palette.LandUseField field, (int MinX, int MinY, int MaxX, int MaxY) chunk)
+    private static int CellFill(
+        Genelife.Map.Generation.Palette.LandUseField field,
+        int cx,
+        int cy,
+        MapBounds bounds,
+        int tilesPerPixel)
     {
-        var centreX = (chunk.MinX + chunk.MaxX) / 2;
-        var centreY = (chunk.MinY + chunk.MaxY) / 2;
-        return field.FillIndexAt(centreX, centreY);
+        var centreX = bounds.MinX + cx * tilesPerPixel + tilesPerPixel / 2;
+        var centreY = bounds.MinY + cy * tilesPerPixel + tilesPerPixel / 2;
+        return field.FillIndexAt(
+            Math.Min(centreX, bounds.MaxX),
+            Math.Min(centreY, bounds.MaxY));
     }
 
 
