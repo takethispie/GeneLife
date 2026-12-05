@@ -117,18 +117,25 @@ public class EconomySystemTests
         companyAccount.InterestPaidThisCycle = Money.FromUnits(25m);
         var company = world.Create(new CompanyName("Shop"), companyAccount);
         var office = world.Create(new Office("HQ", company, 10, Money.FromUnits(100m)));
-        world.Create(new Employee(company, office, "Clerk", Money.FromUnits(1_000m)));
+        var employee = world.Create(new Employee(company, office, "Clerk", Money.FromUnits(1_000m)));
         world.Create(new GenName("Buyer"), new Wallet(Money.FromUnits(1_000m)));
 
         var registry = new SystemRegistry();
         registry.Register(new CompanyRevenueSystem(world, economy));
         registry.Register(new ConsumerSpendingSystem(world, economy));
-        registry.Register(new PayrollSystem(world, economy));
+        var payroll = new PayrollSystem(world, economy);
+        registry.Register(payroll);
         registry.Register(new CompanyCostsSystem(world, economy));
         registry.Register(new CorporateTaxSystem(world, economy));
 
         for (var tick = 1; tick <= economy.Clock.TicksPerPayCycle; tick++)
+        {
             registry.Update(new SimulationContext(tick, 1f / 20f, economy.Clock));
+            // GLF-67: wages post at SHIFT END, not on the pay-cycle cadence. A world without a work
+            // schedule pays when an attended shift ends — model that here, once per in-game day.
+            if (tick % economy.Clock.TicksPerDay == 0 && !economy.Clock.IsPayCycleBoundary(tick))
+                payroll.PayShift(employee, tick);
+        }
 
         var account = world.Get<CompanyAccount>(company);
 
@@ -165,10 +172,11 @@ public class EconomySystemTests
             new CompanyName("Doomed"),
             CompanyAccount.Create(Money.FromUnits(100m), 0));
         var office = world.Create(new Office("HQ", company, 10, Money.FromUnits(8_000m)));
-        world.Create(new Employee(company, office, "Clerk", Money.FromUnits(1_000m)));
+        var employee = world.Create(new Employee(company, office, "Clerk", Money.FromUnits(1_000m)));
 
         var registry = new SystemRegistry();
-        registry.Register(new PayrollSystem(world, economy));
+        var payroll = new PayrollSystem(world, economy);
+        registry.Register(payroll);
         registry.Register(new CompanyCostsSystem(world, economy));
         registry.Register(new CompanySolvencySystem(world, economy));
 
@@ -177,6 +185,9 @@ public class EconomySystemTests
         for (var tick = 1; tick <= cycles; tick++)
         {
             registry.Update(new SimulationContext(tick, 1f / 20f, economy.Clock));
+            // GLF-67: the drain is shift-end wages (a day's wage per attended day), not a cycle posting.
+            if (tick % economy.Clock.TicksPerDay == 0)
+                payroll.PayShift(employee, tick);
             if (economy.Clock.IsPayCycleBoundary(tick)
                 && world.Get<CompanyAccount>(company).State == CompanySolvency.Insolvent)
                 sawInsolvent = true;

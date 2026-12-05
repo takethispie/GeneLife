@@ -28,6 +28,7 @@ public class WorkScheduleSystem : ISimulationSystem
     private readonly MapContext? map;
     private readonly MovementIndex? movementIndex;
     private readonly CommuteOptions commute;
+    private readonly PayrollSystem payroll;
     private readonly QueryDescription query;
     private readonly int interval;
 
@@ -47,6 +48,7 @@ public class WorkScheduleSystem : ISimulationSystem
         this.map = map;
         this.movementIndex = movementIndex;
         this.commute = commute ?? CommuteOptions.Default;
+        payroll = new PayrollSystem(world, economy);
         this.interval = interval ?? 25;
         query = new QueryDescription()
             .WithAll<Employee, Lifecycle, Needs, CurrentAction>()
@@ -117,6 +119,9 @@ public class WorkScheduleSystem : ISimulationSystem
                         world.Get<EmploymentRecord>(entity) = record;
                     events.Add(new ShiftEnded(LifeSystemHelpers.NetworkIdOf(world, entity),
                         LifeSystemHelpers.NetworkIdOf(world, employee.Office), tick));
+                    // GLF-67: wages post at SHIFT END, once per in-game day per employee — a day is the
+                    // posting period, the shift is when the money moves inside it.
+                    PayAttendedShift(entity, tick);
                 }
                 else
                 {
@@ -175,6 +180,30 @@ public class WorkScheduleSystem : ISimulationSystem
             return;
         if (world.Has<Placement>(office))
             MoveTo(genos, world.Get<Placement>(office).Entry);
+    }
+
+    /// <summary>
+    /// Pay the day's wage for a completed shift, once per in-game day per employee (GLF-67). The day guard
+    /// is <see cref="Genelife.Components.Employment.ShiftPay"/>: a life works several short shifts a day,
+    /// and the wage is a DAY's wage, so only the first completed shift of the day pays.
+    /// </summary>
+    private void PayAttendedShift(Entity employee, long tick)
+    {
+        var day = tick / Math.Max(1, economy.Clock.TicksPerDay);
+        if (world.Has<ShiftPay>(employee))
+        {
+            var paid = world.Get<ShiftPay>(employee);
+            if (paid.LastPaidDay >= day)
+                return;
+            paid.LastPaidDay = day;
+            world.Get<ShiftPay>(employee) = paid;
+        }
+        else
+        {
+            world.Add(employee, new ShiftPay { LastPaidDay = day });
+        }
+
+        payroll.PayShift(employee, tick);
     }
 
     private void MoveHome(Entity genos)
