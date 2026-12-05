@@ -389,6 +389,27 @@ public sealed class PopulationGenerator
         world.Query(in new QueryDescription().WithAll<JobPosting>(),
             (Entity entity, ref JobPosting _) => postings.Add(entity));
 
+        // One pass over the seats, not one pass per posting. The previous shape ran
+        // `world.Query(OpenPosition)` inside the posting loop — O(postings x seats) — and the
+        // query callback compared `seat.Posting` against one posting each time. Seats are
+        // appended per posting in the order the world yields them, so the queue a posting gets
+        // is the same sequence the per-posting query produced, and the hiring order does not move.
+        var seatsByPosting = new Dictionary<Entity, Queue<Entity>>();
+        world.Query(in new QueryDescription().WithAll<OpenPosition>(),
+            (Entity entity, ref OpenPosition seat) =>
+            {
+                if (!seatsByPosting.TryGetValue(seat.Posting, out var queue))
+                {
+                    queue = new Queue<Entity>();
+                    seatsByPosting[seat.Posting] = queue;
+                }
+
+                queue.Enqueue(entity);
+            });
+
+        // And one queue of workers, filled once in list order, instead of `workers.ToList()` plus
+        // a `List.Remove` (an O(n) scan, and a copy of the whole list) per posting.
+
         // GLF-86 — THE SEAT RESERVE, and it is a subtraction from what the town's own population takes:
         // the PO ruled N seats a player arrival can be hired into, "never consumed by the town's
         // population". The generator sizes seats at workers x (1 - unemployment) and this method used to
@@ -397,6 +418,7 @@ public sealed class PopulationGenerator
         // so `openings` counts them); what stops here is hiring the town's own population into all of them.
         var reserve = Math.Max(0, economy.Options.PlayerArrivalReserveSeats);
         var hireBudget = Math.Max(0, workers.Count - reserve);
+        var workerQueue = new Queue<Entity>(workers);
 
         var hired = 0;
         foreach (var postingEntity in postings)
@@ -405,19 +427,11 @@ public sealed class PopulationGenerator
                 continue;
 
             var posting = world.Get<JobPosting>(postingEntity);
-            var seats = new List<Entity>();
-            world.Query(in new QueryDescription().WithAll<OpenPosition>(),
-                (Entity entity, ref OpenPosition seat) =>
-                {
-                    if (seat.Posting == postingEntity)
-                        seats.Add(entity);
-                });
+            var seats = seatsByPosting.TryGetValue(postingEntity, out var queued) ? queued : new Queue<Entity>();
 
-            foreach (var worker in workers.ToList())
+            while (seats.Count > 0 && hired < hireBudget && workerQueue.Count > 0)
             {
-                if (seats.Count == 0 || hired >= hireBudget)
-                    break;
-
+                var worker = workerQueue.Dequeue();
                 if (!world.IsAlive(worker) || world.Has<Employee>(worker))
                     continue;
 
@@ -437,12 +451,10 @@ public sealed class PopulationGenerator
                 employmentIndex.Add(posting.Company, worker);
                 OfficeSeatAccounting.RefreshUsedSeats(world, posting.Office);
 
-                var seat = seats[0];
-                seats.RemoveAt(0);
+                var seat = seats.Dequeue();
                 if (world.IsAlive(seat))
                     world.Destroy(seat);
                 hired++;
-                workers.Remove(worker);
             }
 
             posting.OpenSeats = seats.Count;
@@ -626,10 +638,12 @@ public sealed class PopulationGenerator
                 ? CompanyNames[i]
                 : $"{CompanyNames[i % CompanyNames.Length]} {i / CompanyNames.Length + 1}";
             NetworkId companyId;
+            Entity office;
             try
             {
                 companyId = companyRepository.Add(
                     companyName,
+                    out office,
                     capital: economy.Options.SeededCompanyCapital,
                     headquartersNear: homeAnchors.Count == 0
                         ? null
@@ -656,13 +670,8 @@ public sealed class PopulationGenerator
                 account.State = CompanySolvency.Healthy;
             }
 
-            var office = Entity.Null;
-            world.Query(in new QueryDescription().WithAll<Office, NetworkId>(),
-                (Entity entity, ref Office officeData, ref NetworkId _) =>
-                {
-                    if (office == Entity.Null && officeData.Company == company)
-                        office = entity;
-                });
+            // The office is the one CompanyRepository.Add just created and handed back: one lookup,
+            // not a query over every office in the world for each company.
             if (office == Entity.Null)
                 continue;
 
