@@ -39,8 +39,9 @@ gh pr merge <number> --squash --delete-branch
 ```
 
 Agents never merge their own PRs their own PR. After a merge, refresh your worktree with
-`git fetch origin && git rebase origin/master` (or re-create it) before starting the
-next branch — `master` moves often.
+`git fetch origin && git rebase origin/develop` (or re-create it) before starting the
+next branch — work is branched off `develop` and rebased on it; `master` is the owner's release
+line and does not move often.
 
 ### Rules
 
