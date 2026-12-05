@@ -148,6 +148,18 @@ public class EconomyInvariantGuardrailTests
     /// Measured 2026-11-27: rent burden 0.2917, Gini 0.5503 — inside 0.40 / 0.70.
     /// This is the per-push guard; the nightly perf tier asserts the same bands
     /// across 60/200/1k/2k.
+    ///
+    /// <para><b>What Gini means here (GLF-67): measured as the Gini of each life's MEAN (wallet + savings)
+    /// sampled across the snapshot window</b> — one sample per in-game day, up to
+    /// <c>DaysPerMonth × 12</c> points per living life (<c>WealthWindowSystem</c>) — <b>because rent and wages
+    /// post on different periods.</b> An end-of-year instant lands in the rent-day trough: rent has been
+    /// taken and the day's wages have not arrived, so the instant measures the payment calendar, not the
+    /// distribution. Read as an instant, the same world reported <b>0.9727</b> at the year-end tick while
+    /// 2,160 within-year samples ranged <b>0.0622–0.3602</b> (mean 0.1572), <b>0/2160</b> above this ceiling.</para>
+    ///
+    /// <para><b>If a future reader wants to assert the trough itself, that is a different metric and it needs
+    /// its own name</b> — the trough is real and it is designed (daily rent drains wallets between wage
+    /// postings); it is simply not the distribution this band is about.</para>
     /// </summary>
     [Fact]
     public void RentBurden_And_Gini_MeetV5Targets()
