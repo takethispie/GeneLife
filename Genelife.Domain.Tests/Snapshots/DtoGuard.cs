@@ -79,7 +79,7 @@ internal static class DtoGuard
         typeof(int), typeof(int?),
         typeof(long), typeof(long?),
         typeof(float), typeof(float?),
-        typeof(double), typeof(decimal),
+        typeof(double), typeof(decimal), typeof(decimal?),
         typeof(string),
         typeof(Guid), typeof(Guid?),
         typeof(DateTimeOffset), typeof(DateTimeOffset?),
@@ -96,6 +96,11 @@ internal static class DtoGuard
         if (type == typeof(bool)) return !(bool)value!;
         if (type == typeof(ulong)) return (ulong)value! + 1UL;
         if (type == typeof(ulong?)) return value is ulong id ? id + 1UL : 1UL;
+        // GLF-72: money fields became nullable so an ABSENT value is expressible on the wire. A nullable
+        // field must still be probed — otherwise "the money field participates in equality" is untested
+        // exactly where the redaction depends on it. A null baseline perturbs to a value, and a value to
+        // value + 1, so both states are distinguishable.
+        if (type == typeof(decimal?)) return value is decimal amount ? amount + 1m : 1m;
         if (type == typeof(AppearanceDto)) return new AppearanceDto { SkinTone = 99, AppearanceVersion = 2 };
 
         throw new InvalidOperationException(
