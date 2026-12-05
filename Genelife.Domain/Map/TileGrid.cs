@@ -27,6 +27,12 @@ public sealed class TileGrid : IReadOnlyList<TileFlags>
     private readonly Dictionary<long, TileFlags[]> chunks = new();
     private readonly object chunkLock = new();
 
+    // Prime cursor (row-major, chunk granularity) and how many chunks it has rendered so far.
+    // Only touched by PrimeAll, which its caller runs as one writer (the engine's write lock).
+    private int primeCx;
+    private int primeCy;
+    private int primedChunks;
+
     private TileGrid(
         MapBounds bounds,
         Func<TileCoord, TileFlags>? classify,
@@ -107,20 +113,106 @@ public sealed class TileGrid : IReadOnlyList<TileFlags>
     private TileFlags ChunkTile(TileCoord tile)
     {
         var chunk = ChunkBounds(tile);
-        var key = ((long)chunk.MinY << 32) ^ (uint)chunk.MinX;
+        var data = ChunkData(chunk);
 
-        TileFlags[] data;
+        var index = (tile.Y - chunk.MinY) * chunk.Width + (tile.X - chunk.MinX);
+        return index >= 0 && index < data.Length ? data[index] : TileFlags.None;
+    }
+
+    /// <summary>
+    /// The chunk's tiles, rendered through <c>chunkRenderer</c> on first access and cached from then on.
+    /// This is the ONE place a chunk is rendered, so <see cref="ChunkTile"/> (the request path) and
+    /// <see cref="PrimeAll"/> (the startup prime) cannot drift into two caches.
+    /// </summary>
+    private TileFlags[] ChunkData(MapBounds chunk)
+    {
+        var key = ChunkKey(chunk);
+
         lock (chunkLock)
         {
-            if (!chunks.TryGetValue(key, out data!))
+            if (!chunks.TryGetValue(key, out var data))
             {
                 data = chunkRenderer!(chunk);
                 chunks[key] = data;
             }
+
+            return data;
+        }
+    }
+
+    private static long ChunkKey(MapBounds chunk) => ((long)chunk.MinY << 32) ^ (uint)chunk.MinX;
+
+    /// <summary>
+    /// Renders up to <paramref name="maxChunks"/> more chunks of the world, row-major
+    /// (<c>y</c> outer from <see cref="MapBounds.MinY"/>, <c>x</c> inner), into the same cache
+    /// <see cref="ChunkTile"/> reads, and resumes where the previous call stopped.
+    ///
+    /// <para>
+    /// The prime exists so a viewport request never pays the cold per-chunk render cost: a chunk is
+    /// ~11–20 ms cold and ~0.5 ms once cached, and 1 640 chunks are ~33 s cold against a whole-map
+    /// world (see <c>docs/tickets/0005-prime-the-tile-cache-at-startup.md</c>). It goes through
+    /// <see cref="ChunkData"/>, i.e. the same <c>chunkRenderer</c> and dictionary as the request path,
+    /// and it only reads — a primed tile is the tile the request path would have rendered itself.
+    /// </para>
+    ///
+    /// <para>
+    /// The slice is the caller's: the engine takes its world write lock around each call and drops it
+    /// between calls, so slicing is what keeps a running tick loop inside its 50 ms budget. Memory is
+    /// not a constraint (4 KB of flags per chunk, ~250 MB for a 62 500-chunk world), so there is no cap
+    /// on how much is cached — the whole map is the target.
+    /// </para>
+    /// </summary>
+    public TilePrimeStep PrimeAll(int maxChunks)
+    {
+        if (maxChunks <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxChunks), "A prime slice must render at least one chunk.");
+
+        // Nothing to prime: a materialised (restored) world has no renderer, and a lazy grid renders
+        // a tile, not a chunk, so neither has a chunk cache for a request to read.
+        if (chunkRenderer is null || chunkSize <= 0)
+            return new TilePrimeStep(0, 0, 0, true);
+
+        var perSideX = ChunksPerSideX;
+        var perSideY = ChunksPerSideY;
+        var total = perSideX * perSideY;
+
+        var primed = 0;
+        while (primed < maxChunks && primedChunks < total)
+        {
+            var minX = Bounds.MinX + primeCx * chunkSize;
+            var minY = Bounds.MinY + primeCy * chunkSize;
+            ChunkData(new MapBounds(
+                minX,
+                minY,
+                Math.Min(minX + chunkSize - 1, Bounds.MaxX),
+                Math.Min(minY + chunkSize - 1, Bounds.MaxY)));
+
+            primed++;
+            primedChunks++;
+            if (++primeCx >= perSideX)
+            {
+                primeCx = 0;
+                primeCy++;
+            }
         }
 
-        var index = (tile.Y - chunk.MinY) * chunk.Width + (tile.X - chunk.MinX);
-        return index >= 0 && index < data.Length ? data[index] : TileFlags.None;
+        return new TilePrimeStep(primed, primedChunks, total, primedChunks >= total);
+    }
+
+    /// <summary>Chunks across the world's width, at this grid's chunk size. 0 without a chunk renderer.</summary>
+    public int ChunksPerSideX => chunkRenderer is null || chunkSize <= 0 ? 0 : (Bounds.Width + chunkSize - 1) / chunkSize;
+
+    /// <summary>Chunks across the world's height, at this grid's chunk size. 0 without a chunk renderer.</summary>
+    public int ChunksPerSideY => chunkRenderer is null || chunkSize <= 0 ? 0 : (Bounds.Height + chunkSize - 1) / chunkSize;
+
+    /// <summary>How many chunks the cache holds right now — the cache the request path reads.</summary>
+    public int CachedChunks
+    {
+        get
+        {
+            lock (chunkLock)
+                return chunks.Count;
+        }
     }
 
     /// <summary>
@@ -135,7 +227,7 @@ public sealed class TileGrid : IReadOnlyList<TileFlags>
     /// </summary>
     public bool InvalidateChunk(MapBounds chunk)
     {
-        var key = ((long)chunk.MinY << 32) ^ (uint)chunk.MinX;
+        var key = ChunkKey(chunk);
         lock (chunkLock)
             return chunks.Remove(key);
     }
@@ -156,6 +248,11 @@ public sealed class TileGrid : IReadOnlyList<TileFlags>
         {
             var dropped = chunks.Count;
             chunks.Clear();
+            // The cache is gone, so the prime's progress is too: restart the cursor at chunk (0,0)
+            // rather than resuming past chunks that are no longer cached.
+            primeCx = 0;
+            primeCy = 0;
+            primedChunks = 0;
             return dropped;
         }
     }
@@ -195,3 +292,10 @@ public sealed class TileGrid : IReadOnlyList<TileFlags>
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
+
+/// <summary>
+/// One bounded step of a tile-cache prime (<see cref="TileGrid.PrimeAll"/>): how many chunks this step
+/// rendered, how many the cache now holds of the world's total, and whether the prime is finished.
+/// The prime renders the whole map, so the total is every chunk — there is no budget to reach.
+/// </summary>
+public readonly record struct TilePrimeStep(int Primed, int PrimedTotal, int TotalChunks, bool Complete);

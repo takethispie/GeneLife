@@ -22,6 +22,23 @@ public class SimulationManager : IHostedService, IDisposable
     private readonly SemaphoreSlim lifecycleGate = new(1, 1);
     private PeriodicTimer? saveTimer;
     private CancellationTokenSource? saveCts;
+    private CancellationTokenSource? tilePrimeCts;
+    private Task? tilePrimeTask;
+
+    /// <summary>
+    /// How long one tile-cache prime slice may hold the engine's world write lock. The lock is the one
+    /// <c>SimulationLoop</c>'s tick takes, so this is the only thing that keeps priming out of a tick's
+    /// 50 ms budget: one cold chunk is ~11–20 ms, so the slice is sized to stop after roughly one chunk
+    /// and the loop drops the lock before the next tick is due.
+    /// </summary>
+    private const int PrimeSliceBudgetMilliseconds = 12;
+
+    /// <summary>
+    /// The gap the prime leaves between slices so the tick loop can always take the write lock. Ticks run
+    /// at 20 Hz (50 ms); a ~10 ms gap every slice keeps every tick deadline reachable even though the
+    /// prime is a long-running writer.
+    /// </summary>
+    private const int PrimeSlicePauseMilliseconds = 10;
 
     public SimulationManager(SimulationEngine engine, ISnapshotStore store, IReadModelStore? readModelStore = null, IWorldPersistence? worldPersistence = null, ILogger<SimulationManager>? logger = null, IWorldResetNotifier? worldResetNotifier = null)
     {
@@ -133,6 +150,7 @@ public class SimulationManager : IHostedService, IDisposable
                 // served loudly (warning log + counter), never silently and never refused.
                 WarnIfNoPopulation("boot");
                 StartPeriodicSave();
+                StartTileCachePrime("boot");
             }
             else
             {
@@ -148,6 +166,7 @@ public class SimulationManager : IHostedService, IDisposable
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        StopTileCachePrime();
         StopPeriodicSave();
 
         if (engine.IsRunning)
@@ -228,6 +247,7 @@ public class SimulationManager : IHostedService, IDisposable
 
             WarnIfNoPopulation("start");
             StartPeriodicSave();
+            StartTileCachePrime("start");
         }
         finally
         {
@@ -243,6 +263,7 @@ public class SimulationManager : IHostedService, IDisposable
             if (!engine.IsRunning)
                 return;
 
+            StopTileCachePrime();
             StopPeriodicSave();
             engine.Shutdown();
             networkIds.Clear();
@@ -291,6 +312,7 @@ public class SimulationManager : IHostedService, IDisposable
             // than refused (t_2f5f2dff); see SimulationManager.StartAsync.
             WarnIfNoPopulation("restore");
             StartPeriodicSave();
+            StartTileCachePrime("restore");
         }
         finally
         {
@@ -348,6 +370,7 @@ public class SimulationManager : IHostedService, IDisposable
                 playerIds.Count,
                 SimulationEngine.WorldEpoch);
 
+            StopTileCachePrime();
             StopPeriodicSave();
             if (engine.IsRunning)
                 engine.Shutdown();
@@ -427,6 +450,10 @@ public class SimulationManager : IHostedService, IDisposable
             store.Clear();
             SaveSnapshot();
             await SaveWorldDocumentsAsync();
+
+            // The new world exists and is live: start filling its tile cache now, in slices,
+            // so a viewport request for any rect is served warm once the prime has finished.
+            StartTileCachePrime("create");
 
             var mapStatus = engine.BuildMapStatus();
             var result = new CreateMapResult(
@@ -803,8 +830,137 @@ public class SimulationManager : IHostedService, IDisposable
         }
     }
 
+    /// <summary>
+    /// Starts priming the whole map's tile cache in the background, in bounded slices (see
+    /// <see cref="PrimeMapChunks"/>) so the tick loop keeps running while it works.
+    ///
+    /// <para>
+    /// The cache exists to make a viewport request warm, so it is filled through the SAME renderer the
+    /// request path uses — <c>TileGrid.PrimeAll</c> over <c>GeneratedMap.Tiles</c>, behind the same
+    /// <c>ChunkStore</c> — and it walks every chunk of the world row-major. On a 16 000² world that is
+    /// 62 500 chunks: ~250 MB of flags (no eviction, no cap — memory is not the constraint) and, at the
+    /// measured ~11–20 ms cold chunk, 12–20 minutes of render work split into slices.
+    /// </para>
+    ///
+    /// <para>
+    /// Called from every path that materialises a world (boot restore, start, restore, create); each call
+    /// cancels the previous prime, so a replaced world is never primed into the new world's cache. A world
+    /// with no chunk renderer (restored from bytes) has nothing to prime and says so once.
+    /// </para>
+    /// </summary>
+    private void StartTileCachePrime(string context)
+    {
+        StopTileCachePrime();
+
+        if (!engine.IsRunning)
+            return;
+
+        var cts = new CancellationTokenSource();
+        tilePrimeCts = cts;
+        tilePrimeTask = Task.Run(() => PrimeTileCacheAsync(context, cts.Token));
+    }
+
+    /// <summary>Cancels a running prime. The slice in flight finishes; no later slice is taken.</summary>
+    private void StopTileCachePrime()
+    {
+        var cts = tilePrimeCts;
+        tilePrimeCts = null;
+        tilePrimeTask = null;
+        cts?.Cancel();
+        cts?.Dispose();
+    }
+
+    private async Task PrimeTileCacheAsync(string context, CancellationToken ct)
+    {
+        var elapsed = Stopwatch.StartNew();
+        var primed = 0;
+        var total = 0;
+        var reported = 0;
+
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                var step = engine.PrimeMapChunks(TimeSpan.FromMilliseconds(PrimeSliceBudgetMilliseconds));
+
+                if (step.TotalChunks == 0)
+                {
+                    // No chunk renderer behind this world (a world restored from bytes): nothing to prime.
+                    logger?.LogInformation(
+                        "Tile cache prime ({Context}): nothing to prime — the world has no chunk renderer",
+                        context);
+                    return;
+                }
+
+                total = step.TotalChunks;
+                primed = step.PrimedTotal;
+
+                // A log line per ~10 % of the world, so the prime is visible while it runs without
+                // flooding the log for ~30 minutes of slices.
+                var every = Math.Max(1, total / 10);
+                if (step.Primed > 0 && (primed - reported >= every || step.Complete))
+                {
+                    reported = primed;
+                    logger?.LogInformation(
+                        "Tile cache prime ({Context}): {Primed}/{Total} chunks ({Percent:F0} %), {Elapsed:F1}s elapsed",
+                        context,
+                        primed,
+                        total,
+                        total == 0 ? 100d : 100d * primed / total,
+                        elapsed.Elapsed.TotalSeconds);
+                }
+
+                if (step.Complete)
+                {
+                    logger?.LogInformation(
+                        "Tile cache prime ({Context}) complete: {Primed} chunks primed in {Elapsed:F1}s ({PerChunk:F1} ms/chunk); every chunk of the map is in the tile cache",
+                        context,
+                        primed,
+                        elapsed.Elapsed.TotalSeconds,
+                        primed == 0 ? 0d : elapsed.Elapsed.TotalMilliseconds / primed);
+                    return;
+                }
+
+                // Release the world for a tick: the slice above held the write lock that Tick needs.
+                await Task.Delay(PrimeSlicePauseMilliseconds, ct).ConfigureAwait(false);
+            }
+
+            logger?.LogInformation(
+                "Tile cache prime ({Context}) cancelled after {Primed}/{Total} chunks ({Elapsed:F1}s)",
+                context,
+                primed,
+                total,
+                elapsed.Elapsed.TotalSeconds);
+        }
+        catch (OperationCanceledException)
+        {
+            logger?.LogInformation(
+                "Tile cache prime ({Context}) cancelled after {Primed}/{Total} chunks ({Elapsed:F1}s)",
+                context,
+                primed,
+                total,
+                elapsed.Elapsed.TotalSeconds);
+        }
+        catch (Exception ex)
+        {
+            // A shutdown/dispose racing the slice in flight is not a prime failure.
+            if (ct.IsCancellationRequested)
+                return;
+
+            // The prime is an optimisation. A world that cannot be primed is still served (cold, as
+            // before this existed), so this is logged and never taken down with the world.
+            logger?.LogError(
+                ex,
+                "Tile cache prime ({Context}) failed after {Primed}/{Total} chunks; the world is served cold",
+                context,
+                primed,
+                total);
+        }
+    }
+
     public void Dispose()
     {
+        StopTileCachePrime();
         StopPeriodicSave();
         (store as IDisposable)?.Dispose();
         engine.Dispose();

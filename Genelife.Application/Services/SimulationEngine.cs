@@ -3619,6 +3619,53 @@ private readonly NetworkIdRegistry networkIds = new();
     }
 
     /// <summary>
+    /// Renders a bounded slice of the served world's chunks into the tile cache the request path reads
+    /// (<see cref="TileGrid.PrimeAll"/> through <see cref="GeneratedMap.Tiles"/>, i.e. the same
+    /// <c>chunkRenderer</c> <see cref="BuildMapChunks"/> goes through), holding the world write lock for
+    /// exactly this slice.
+    ///
+    /// <para>
+    /// The caller drives it in slices, releasing the lock between them, because the lock is the one
+    /// <see cref="Tick(float) "/> takes: a monolithic prime of a 62 500-chunk world would hold it for the
+    /// whole cold render (~12–20 min measured) and freeze the tick loop exactly as a 1 640-chunk viewport
+    /// request did before this existed. A slice stops at <paramref name="sliceBudget"/> or after
+    /// <paramref name="maxChunks"/> chunks, whichever comes first, and never renders zero chunks — one
+    /// chunk is the smallest useful unit (a partially rendered chunk is not a cache hit).
+    /// </para>
+    ///
+    /// <para>
+    /// Read-only: priming fills a cache, it does not move a tile, so the pinned map and population
+    /// digests do not care whether or how far it has got. Returns an all-zero, complete step when no
+    /// world is loaded, so a prime racing a world reset shuts itself down instead of rendering a
+    /// replaced world.
+    /// </para>
+    /// </summary>
+    public TilePrimeStep PrimeMapChunks(TimeSpan sliceBudget, int maxChunks = 32)
+    {
+        using (WriteLock())
+        {
+            var tiles = mapContext?.Map.Layout?.Tiles;
+            if (tiles is null)
+                return new TilePrimeStep(0, 0, 0, true);
+
+            var started = Stopwatch.GetTimestamp();
+            var primed = 0;
+            TilePrimeStep step = default;
+            while (primed < maxChunks)
+            {
+                step = tiles.PrimeAll(1);
+                primed += step.Primed;
+                if (step.Complete || step.Primed == 0)
+                    break;
+                if (Stopwatch.GetElapsedTime(started) >= sliceBudget)
+                    break;
+            }
+
+            return step with { Primed = primed };
+        }
+    }
+
+    /// <summary>
     /// The per-chunk revisions of one chunk rectangle, as the dense grid (cold client) or the deltas
     /// since a revision the client already holds — <c>GET /api/map/chunks/versions</c>.
     ///

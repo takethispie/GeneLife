@@ -9,3 +9,4 @@ the status is one of `open`, `in-progress`, `blocked`, `done`, and the PR is `#<
 | fresh-client-asks-for-thousands-of-chunks | open | — |
 | snapshot-store-grows-without-bound | open | — |
 | land-use-zone-edges-still-rectangular | open | — |
+| prime-the-tile-cache-at-startup | in-progress | — |
