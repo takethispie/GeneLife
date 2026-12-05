@@ -1,5 +1,8 @@
-# Ticket index
+# Tickets
 
-| Ticket | Title | Status | PR |
-|---|---|---|---|
-| 0001 | [A fresh town has no jobs: no office can be sited at the product extent](0001-a-fresh-town-has-no-jobs.md) | open | #330 |
+One line per ticket: `name | status | PR`. The name is the ticket file's slug (without the number),
+the status is one of `open`, `in-progress`, `blocked`, `done`, and the PR is `#<number>` or `—`.
+
+| Ticket | Status | PR |
+|---|---|---|
+| a-fresh-town-has-no-jobs | open | #330 |
