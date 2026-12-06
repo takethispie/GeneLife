@@ -12,7 +12,10 @@ namespace Genelife.Api.Projections;
 /// aggregate would be a second copy of a document that exists, produced by a second implementation of the
 /// same projection. What this type records instead is the one fact the compaction mechanism needs and the
 /// documents cannot express: that the events through <see cref="RetiredThroughVersion"/> are no longer in
-/// the stream, because their state is durable in that document.
+/// the stream, because their state is durable in that document — or, for the streams that have no document
+/// (§4.0a: the pre-P1b per-type streams, and an entity's stream after the terminal fact deleted its
+/// document), because nothing reads a stream at all: the loader reads documents, so that history is history
+/// nobody can load.
 /// </para>
 ///
 /// <para>

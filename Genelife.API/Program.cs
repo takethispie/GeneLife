@@ -316,8 +316,10 @@ builder.Services.AddSingleton<IMapPlaneStore>(provider => new PostgresMapPlaneSt
 // CompactStreamAsync<StreamRetirement> folds the covered events into one marker, deletes them and stamps the
 // stream's compaction watermark in the same unit of work — and reads what it needs from the stream-state
 // query. No statement of ours touches mt_events, mt_streams or mt_doc_*: that is Marten's schema, and it
-// moves between versions. It refuses any stream whose document is missing or not current, and its pass line
-// is the alarm that replaces P0c's growth guard.
+// moves between versions. A stream with no document is retired by the same call once the pass can prove that
+// nothing appends to it (§4.0a: the 54 pre-P1b per-type streams, and an entity's stream after the terminal
+// fact deleted its document), within a per-pass budget; the one thing it refuses is a document-less stream
+// that is still receiving events. Its pass line is the alarm that replaces P0c's growth guard.
 builder.Services.AddSingleton<Genelife.Api.Services.StreamCompactionHealth>();
 builder.Services.AddHostedService(provider => new Genelife.Api.Services.StreamCompactionService(
     provider.GetRequiredService<SimulationEngine>(),
