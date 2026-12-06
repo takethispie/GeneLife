@@ -22,7 +22,7 @@ public class MapChunkProtocolTests
         return engine;
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Chunk_size_divides_the_product_world_cleanly()
     {
         var extent = MapOptions.Default.Width;
@@ -32,7 +32,7 @@ public class MapChunkProtocolTests
         Assert.Equal(64, MapChunkProtocol.ChunkSize);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Chunk_transform_anchors_at_the_world_min_corner()
     {
         // Origin-centred world: the min corner is -16000, so chunk (0,0) starts
@@ -46,14 +46,14 @@ public class MapChunkProtocolTests
         Assert.Equal((0, 0), MapChunkProtocol.TileToChunk(-16000, -16000, -16000, -16000));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Chunk_bounds_are_clamped_to_the_world()
     {
         var (minX, minY, maxX, maxY) = MapChunkProtocol.ChunkTileBounds(499, 499, -16000, -16000, 15999, 15999);
         Assert.Equal((15936, 15936, 15999, 15999), (minX, minY, maxX, maxY));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Manifest_describes_extent_chunk_grid_and_encoding_version()
     {
         using var engine = NewEngine();
@@ -75,7 +75,7 @@ public class MapChunkProtocolTests
         Assert.Equal(engine.MapContext.Generated.CanonicalSignature, manifest.SpecHash);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Manifest_publishes_the_generators_land_use_palette()
     {
         using var engine = NewEngine();
@@ -107,7 +107,7 @@ public class MapChunkProtocolTests
         Assert.Equal(49, palette.FillCount);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Manifest_serialises_the_palette_with_its_wire_names()
     {
         using var engine = NewEngine();
@@ -123,7 +123,7 @@ public class MapChunkProtocolTests
         Assert.Contains("\"rgb\":", json);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Manifest_still_carries_the_palette_before_a_world_exists()
     {
         // The client renders its own placeholder city before (or without) a world; it still needs
@@ -135,7 +135,7 @@ public class MapChunkProtocolTests
         Assert.Equal(49, manifest.Palette!.FillCount);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Manifest_publishes_the_zoom_tier_thresholds()
     {
         using var engine = NewEngine();
@@ -149,7 +149,7 @@ public class MapChunkProtocolTests
         Assert.True(manifest.ZoomTiers.TilesToBlocksPixelsPerTile >= manifest.ZoomTiers.BlocksToCartogramPixelsPerTile);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Manifest_serialises_the_zoom_tiers_with_their_wire_names()
     {
         using var engine = NewEngine();
@@ -163,7 +163,7 @@ public class MapChunkProtocolTests
         Assert.Contains("\"blocksToCartogramPixelsPerTile\":6", json);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Manifest_reports_no_map_before_generation()
     {
         using var engine = new SimulationEngine();
@@ -174,7 +174,7 @@ public class MapChunkProtocolTests
         Assert.Null(engine.BuildMapLandUse());
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Chunk_runs_cover_the_chunk_exactly_and_match_the_layout()
     {
         using var engine = NewEngine();
@@ -210,7 +210,7 @@ public class MapChunkProtocolTests
         }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_multi_chunk_batch_contains_one_entry_per_address()
     {
         using var engine = NewEngine();
@@ -223,7 +223,7 @@ public class MapChunkProtocolTests
         Assert.Contains(batch.Chunks, chunk => chunk.Cx == 2 && chunk.Cy == 2);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Chunk_payload_is_byte_stable_for_a_spec_and_address()
     {
         using var engine = NewEngine();
@@ -232,7 +232,7 @@ public class MapChunkProtocolTests
         Assert.Equal(first, second);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Out_of_range_chunk_address_is_rejected()
     {
         using var engine = NewEngine();
@@ -248,7 +248,7 @@ public class MapChunkProtocolTests
             engine.BuildMapChunks(1, 0, 0, 0));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Chunk_batch_scopes_tiles_and_buildings_to_one_rect()
     {
         using var engine = NewEngine();
@@ -274,7 +274,7 @@ public class MapChunkProtocolTests
         }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Overview_raster_covers_every_chunk_and_carries_the_manifest_spec()
     {
         using var engine = NewEngine();
@@ -300,7 +300,7 @@ public class MapChunkProtocolTests
             Assert.Contains(cellClass, new[] { "None", "Wild", "Sparse", "Settled", "Dense" });
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Overview_is_stable_across_calls()
     {
         using var engine = NewEngine();
@@ -314,7 +314,7 @@ public class MapChunkProtocolTests
     /// the property the old dominant-terrain raster could not hold, because at the
     /// generator's densities roads are ~3.5% of tiles and can never dominate a 4096-tile cell.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Overview_class_matches_the_built_fraction_of_each_chunk()
     {
         using var engine = NewEngine();
@@ -346,7 +346,7 @@ public class MapChunkProtocolTests
     /// one run per row and cells that are not empty country, so the far zoom carries
     /// information instead of one flat rectangle.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Overview_carries_structure_not_one_run_per_row()
     {
         using var engine = NewEngine();
@@ -361,7 +361,7 @@ public class MapChunkProtocolTests
 
     // ── the land-use raster (whole-world ground colour) ──────────────────────
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void LandUse_raster_covers_every_cell_at_16_tiles_per_pixel_and_carries_the_manifest_spec_and_version()
     {
         using var engine = NewEngine();
@@ -395,7 +395,7 @@ public class MapChunkProtocolTests
     /// resolves the index against the manifest palette paints exactly the generator's ground, with
     /// the cell-scale edge warp intact.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void LandUse_fill_matches_the_generators_palette_at_the_cell_centre()
     {
         using var engine = NewEngine();
@@ -433,7 +433,7 @@ public class MapChunkProtocolTests
     /// across the palette — is measured by the harness <c>tools/measure-t_ec774323</c>, which
     /// drives the 16000² world this suite's 256² scaffold cannot represent.)
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void LandUse_carries_palette_variety_not_one_flat_colour()
     {
         using var engine = NewEngine();
@@ -449,7 +449,7 @@ public class MapChunkProtocolTests
             $"expected more than one run per row, got {runs} runs for {landUse.Rows} rows");
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void LandUse_is_stable_across_calls()
     {
         using var engine = NewEngine();
@@ -458,7 +458,7 @@ public class MapChunkProtocolTests
         Assert.Equal(first, second);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void LandUse_serialises_with_its_wire_names()
     {
         using var engine = NewEngine();

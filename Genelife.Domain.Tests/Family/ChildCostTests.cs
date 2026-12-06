@@ -14,7 +14,7 @@ namespace Genelife.UnitTests.Family;
 
 public class ChildCostTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void DependentChildSpendingIsPaidByTheGuardian()
     {
         var world = World.Create();

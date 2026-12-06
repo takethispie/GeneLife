@@ -16,7 +16,7 @@ public class GenosActionLedgerSettlementTests
 {
     private const long Day = 2880;
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_ledger_whose_genos_vanished_is_settled_at_the_tick_it_is_last_seen()
     {
         var ledger = new GenosActionLedger();
@@ -38,7 +38,7 @@ public class GenosActionLedgerSettlementTests
         Assert.Single(ledger.Closed);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Settling_a_span_after_its_declared_end_closes_it_at_that_end()
     {
         var ledger = new GenosActionLedger();
@@ -51,7 +51,7 @@ public class GenosActionLedgerSettlementTests
         Assert.Equal(260, entry.EndTick);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_span_that_ended_before_the_new_day_is_dropped_instead_of_carried_over()
     {
         var ledger = new GenosActionLedger();
@@ -64,7 +64,7 @@ public class GenosActionLedgerSettlementTests
         Assert.Empty(ledger.Closed);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_span_still_running_across_the_boundary_stays_the_current_action()
     {
         var ledger = new GenosActionLedger();
@@ -79,7 +79,7 @@ public class GenosActionLedgerSettlementTests
         Assert.Empty(ledger.Closed);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_store_sweep_settles_only_the_genoses_it_did_not_observe()
     {
         var store = new GenosActionLedgerStore();
@@ -95,7 +95,7 @@ public class GenosActionLedgerSettlementTests
         Assert.Single(store.For(2).Closed);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_live_world_never_reports_a_current_span_whose_declared_end_has_passed()
     {
         using var engine = new SimulationEngine
@@ -143,7 +143,7 @@ public class GenosActionLedgerSettlementTests
         Assert.True(phantoms.Count == 0, string.Join("; ", phantoms));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_genos_who_dies_mid_action_leaves_no_phantom_current_in_the_live_world()
     {
         using var engine = new SimulationEngine

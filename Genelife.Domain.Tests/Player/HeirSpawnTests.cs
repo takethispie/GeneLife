@@ -20,7 +20,7 @@ namespace Genelife.UnitTests.Players;
 /// </summary>
 public sealed class HeirSpawnTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void An_heir_is_not_enrolled_so_it_is_neither_re_placed_nor_re_granted()
     {
         using var engine = new SimulationEngine();

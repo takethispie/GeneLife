@@ -20,7 +20,7 @@ namespace Genelife.UnitTests.Housing;
 /// </summary>
 public class HousingScenarioTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Stable_income_keeps_most_households_housed()
     {
         using var scenario = ScenarioHarness.Create();
@@ -42,7 +42,7 @@ public class HousingScenarioTests
         Assert.Empty(scenario.Economy.Housing.Verify());
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Income_shock_raises_arrears_evictions_and_shelter_use()
     {
         using var scenario = ScenarioHarness.Create();
@@ -63,7 +63,7 @@ public class HousingScenarioTests
         Assert.Empty(scenario.Economy.Housing.Verify());
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Low_vacancy_triggers_company_construction()
     {
         using var scenario = ScenarioHarness.Create();
@@ -86,7 +86,7 @@ public class HousingScenarioTests
         Assert.Empty(scenario.Economy.Housing.Verify());
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Shelter_absorbs_households_with_no_stock_and_remains_consistent()
     {
         using var scenario = ScenarioHarness.Create();

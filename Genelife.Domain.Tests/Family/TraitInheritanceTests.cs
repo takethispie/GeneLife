@@ -29,7 +29,7 @@ public class TraitInheritanceTests
         Temperament = Temperament.Neutral
     };
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ZeroMutationEachTraitEqualsOneParent()
     {
         var options = new GeneticsOptions { MutationRate = 0m };
@@ -51,7 +51,7 @@ public class TraitInheritanceTests
         }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void MutationRateIsObservedWithinTolerance()
     {
         const int children = 10_000;
@@ -71,7 +71,7 @@ public class TraitInheritanceTests
         Assert.InRange(rate, 0.025m, 0.055m);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SameChildReplaysIdentically()
     {
         var options = new GeneticsOptions { MutationRate = 0.5m };
@@ -82,7 +82,7 @@ public class TraitInheritanceTests
         Assert.Equal(first.Mutations, second.Mutations);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ParentOrderDoesNotChangeTheCanonicalResult()
     {
         var options = new GeneticsOptions { MutationRate = 0.2m };
@@ -93,7 +93,7 @@ public class TraitInheritanceTests
         Assert.Equal(forward.Mutations, reversed.Mutations);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void MissingParentFallsBackToAvailableParent()
     {
         var options = new GeneticsOptions { MutationRate = 0m };
@@ -104,7 +104,7 @@ public class TraitInheritanceTests
         Assert.Equal(0, result.Mutations);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void NoParentsGenerateDeterministicSeedTraits()
     {
         var options = new GeneticsOptions();

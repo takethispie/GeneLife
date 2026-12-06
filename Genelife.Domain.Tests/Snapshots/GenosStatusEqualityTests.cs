@@ -11,7 +11,7 @@ namespace Genelife.UnitTests.Snapshots;
 /// </summary>
 public class GenosStatusEqualityTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void IdenticalCopies_CompareEqual()
     {
         var baseline = Baseline();
@@ -19,7 +19,7 @@ public class GenosStatusEqualityTests
         Assert.True(WorldSnapshotDelta.GenosesEqual(baseline, DtoGuard.Clone(baseline)));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void EveryProperty_ParticipatesInEquality()
     {
         var ignored = DtoGuard.IgnoredProperties(Baseline(), WorldSnapshotDelta.GenosesEqual);

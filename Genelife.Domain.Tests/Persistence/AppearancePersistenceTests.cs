@@ -7,7 +7,7 @@ namespace Genelife.UnitTests.Persistence;
 
 public class AppearancePersistenceTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void AppearanceGenesRoundTripAndDoubleRestoreIsIdentical()
     {
         using var engine = new SimulationEngine();
@@ -72,7 +72,7 @@ public class AppearancePersistenceTests
         Assert.Equal(saved.AppearanceVersion, secondSaved.AppearanceVersion);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SchemaTwelveTraitsBackfillDeterministicallyAndKeepExistingTraits()
     {
         using var engine = new SimulationEngine();
@@ -123,7 +123,7 @@ public class AppearancePersistenceTests
         Assert.Equal(firstDescriptor, secondDescriptor);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void FutureAppearanceVersionFailsLoudly()
     {
         using var engine = new SimulationEngine();

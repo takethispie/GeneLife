@@ -29,7 +29,7 @@ public class HouseholdGatePoolingPropertyTests
 {
     private const int Cases = 400;
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void NoGenosIsGateBlocked_WhileItsHouseholdStillHoldsCash()
     {
         var rng = new Random(20261126);

@@ -24,11 +24,11 @@ public sealed class HomeColocationInvariantTests
 {
     private const int Budget = 512;
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     [Trait("Category", "Scenario")]
     public void Every_home_is_within_the_walk_budget_of_an_office_and_a_shop()
     {
-        var engine = new SimulationEngine { MapOptions = MapOptions.Default };
+        var engine = new SimulationEngine { MapOptions = MapOptions.Default, AllowProductExtent = true };
         engine.Initialize();
         engine.GeneratePopulation(2500);
         var map = engine.MapContext!.Map;

@@ -11,7 +11,7 @@ namespace Genelife.UnitTests.Map;
 /// </summary>
 public class ChunkTerrainTests
 {
-    [Theory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(256, 256, 24, 0.02f)]   // whole 4x4 chunk grid, default pitch
     [InlineData(257, 257, 24, 0.02f)]   // +1 -> 1-tile slivers on the far edge
     [InlineData(300, 180, 24, 0.02f)]   // partial edges on both axes
@@ -49,7 +49,7 @@ public class ChunkTerrainTests
     /// is the road grid, so the O(1) shortcut must decline and scan), a rect inside
     /// the dry centre, and a rect poking outside the world (out-of-bounds "None").
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Dominant_falls_back_to_the_scan_for_shapes_the_shortcut_cannot_decide()
     {
         var options = new MapOptions { MapId = "w", Version = 1, Seed = 3, Width = 256, Height = 256 };
@@ -78,7 +78,7 @@ public class ChunkTerrainTests
         Assert.Equal("Road", ChunkTerrain.Dominant(layout, roadCell));
     }
 
-    [Theory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(256, 256, 24, 0.02f)]   // whole 4x4 chunk grid, default pitch
     [InlineData(257, 257, 24, 0.02f)]   // +1 -> 1-tile slivers on the far edge
     [InlineData(300, 180, 24, 0.02f)]   // partial edges on both axes
@@ -133,7 +133,7 @@ public class ChunkTerrainTests
     /// core's arterials/rings (which push a chunk past the dense grid's own footprint) are
     /// <c>Dense</c>.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Classify_separates_empty_country_from_settlement()
     {
         Assert.Equal("None", ChunkTerrain.Classify(0, 0));

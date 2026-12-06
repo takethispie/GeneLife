@@ -8,7 +8,7 @@ namespace Genelife.UnitTests.Persistence;
 
 public class ConsumptionPersistenceTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void NetworksLinksMetersAndStockRoundTripExactly()
     {
         using var engine = new SimulationEngine();

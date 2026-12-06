@@ -22,7 +22,7 @@ public class PopulationContinuityTests
 {
     // ----- Part 1: the continuity floor on ImmigrationPolicy -----
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Continuity_floor_defaults_clearly_below_the_seeded_target()
     {
         var policy = new ImmigrationPolicy { TargetPopulation = 5000 };
@@ -33,7 +33,7 @@ public class PopulationContinuityTests
         Assert.True(policy.EffectiveContinuityFloor() < policy.TargetPopulation);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Continuity_floor_is_configurable_and_can_be_disabled()
     {
         var policy = new ImmigrationPolicy { TargetPopulation = 5000 };
@@ -46,7 +46,7 @@ public class PopulationContinuityTests
         Assert.Equal(0, policy.EffectiveContinuityFloor());
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Immigration_stays_paused_above_the_floor_when_unemployment_is_high()
     {
         var (world, economy) = BuildTownOfJobSeekers(seekers: 5);
@@ -64,7 +64,7 @@ public class PopulationContinuityTests
         Assert.Equal(5, economy.Life.Index.TotalLiving); // no arrivals while paused
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Immigration_resumes_below_the_floor_despite_the_unemployment_pause()
     {
         var (world, economy) = BuildTownOfJobSeekers(seekers: 5);
@@ -93,7 +93,7 @@ public class PopulationContinuityTests
 
     // ----- Part 2: the extinction guardrail -----
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Guardrail_fails_loudly_when_a_run_reaches_extinction()
     {
         // The measured die-off trajectory (card t_a8ceb6ea) continued to zero.
@@ -105,7 +105,7 @@ public class PopulationContinuityTests
         Assert.Contains("reached extinction", error.Message);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Guardrail_passes_when_the_run_persists()
     {
         var persists = new[] { 5000, 4854, 3119, 1833, 983, 445, 255, 159 };

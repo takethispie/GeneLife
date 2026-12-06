@@ -10,6 +10,12 @@ namespace Genelife.UnitTests.Map.Generation.Settlement;
 /// (<c>docs/archive/world-generation/02-settlements-and-zoning/README.md</c> §3). The measured
 /// properties are the §3.2 ladder, the rank-dependent spacing, and the §3.3 footprint descriptor.
 /// </summary>
+/// <para>
+/// <b>Scenario, not fast loop.</b> Settlement siting is measured on the product extent
+/// (<c>Extent = 16000</c>): the siting rule reads the whole world's terrain and road model, so these are
+/// world-generation tests, not unit tests.
+/// </para>
+[Trait("Category", "Scenario")]
 public class SettlementSitingTests
 {
     private const int Extent = 16000;
@@ -24,7 +30,7 @@ public class SettlementSitingTests
         return SettlementSitingBuilder.Build(terrain, seed);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void The_siting_ladder_is_placed_in_rank_order()
     {
         var model = Build();
@@ -41,7 +47,7 @@ public class SettlementSitingTests
         Assert.Equal(0, counts[Rank.Metropolis]);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void The_siting_order_is_high_rank_first()
     {
         var model = Build();
@@ -51,7 +57,7 @@ public class SettlementSitingTests
             Assert.True(model.Settlements[i].Rank <= model.Settlements[i - 1].Rank);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void Every_pair_respects_the_minimum_spacing_and_the_separation_belt()
     {
         var model = Build();
@@ -80,7 +86,7 @@ public class SettlementSitingTests
         }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void Built_up_areas_never_touch()
     {
         var model = Build();
@@ -96,7 +102,7 @@ public class SettlementSitingTests
         }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void The_footprint_descriptor_is_not_a_disc()
     {
         var model = Build();
@@ -108,7 +114,7 @@ public class SettlementSitingTests
         Assert.All(model.Settlements, s => Assert.True(s.Nuclei.Length >= 1 && s.Aspect >= 1f && s.Radius > 0));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void Siting_is_deterministic()
     {
         var a = Build();

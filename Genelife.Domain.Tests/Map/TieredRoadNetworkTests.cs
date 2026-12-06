@@ -46,7 +46,7 @@ public class TieredRoadNetworkTests
         return false;
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void All_four_road_regions_are_present()
     {
         var map = Generate(seed: 1, size: 4096);
@@ -62,7 +62,7 @@ public class TieredRoadNetworkTests
             Assert.Contains(region, present);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void All_segment_classes_are_present()
     {
         var map = Generate(seed: 1, size: 4096);
@@ -75,7 +75,7 @@ public class TieredRoadNetworkTests
             Assert.Contains(cls, classes);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Same_seed_produces_the_same_segments()
     {
         var first = Generate(seed: 3, size: 2048);
@@ -86,7 +86,7 @@ public class TieredRoadNetworkTests
         Assert.NotEmpty(first.RoadNetwork.Segments);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_different_seed_produces_different_segments()
     {
         var a = Generate(seed: 4, size: 2048).RoadNetwork!.Segments;
@@ -102,7 +102,7 @@ public class TieredRoadNetworkTests
     /// not water, water only on the lattice, plain land everywhere else — so the
     /// RLE and the overview keep the regular structure they like.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Residential_band_keeps_the_historic_lattice()
     {
         var map = Generate(seed: 1, size: 4096);
@@ -132,7 +132,7 @@ public class TieredRoadNetworkTests
     /// a nature window is a routed lane (a stored segment) — and the region's own
     /// lattice predicate is false there.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Nature_band_has_no_lattice_roads()
     {
         var map = Generate(seed: 1, size: 4096);
@@ -155,7 +155,7 @@ public class TieredRoadNetworkTests
     /// <summary>Acceptance 1 (industrial): the industrial band's lattice is coarser
     /// than residential — a road iff on the industrial pitch (and not water), apart
     /// from the routing-driven links.</summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Industrial_band_uses_a_coarser_lattice()
     {
         var map = Generate(seed: 1, size: 4096);

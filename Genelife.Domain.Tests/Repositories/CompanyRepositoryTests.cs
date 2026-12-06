@@ -12,7 +12,7 @@ namespace Genelife.UnitTests.Repositories;
 
 public class CompanyRepositoryTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Delete_RemovesTargetCompanyAfterQuery()
     {
         var world = World.Create();
@@ -32,7 +32,7 @@ public class CompanyRepositoryTests
         Assert.False(registry.TryGetEntity(networkId, out _));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Delete_LeavesOtherCompaniesAndArchetypesIntact()
     {
         var world = World.Create();
@@ -56,7 +56,7 @@ public class CompanyRepositoryTests
         Assert.Equal("Globex", globex.Name);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Delete_ReturnsFalseForUnknownCompany()
     {
         var world = World.Create();
@@ -72,7 +72,7 @@ public class CompanyRepositoryTests
         Assert.Single(repository.GetAll());
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Delete_ClearsEmployeesAndIndexAfterHire()
     {
         var world = World.Create();
@@ -102,7 +102,7 @@ public class CompanyRepositoryTests
         Assert.True(repository.DebugInvariantPasses());
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void DebugInvariant_PassesWithCleanWorld()
     {
         var world = World.Create();

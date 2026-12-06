@@ -21,7 +21,7 @@ namespace Genelife.UnitTests.Economy;
 /// </summary>
 public class ConsumerSpendingHealthTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BasicTierRenter_OnAFullWallet_BuysHealthCare()
     {
         // A Basic-tier renter at a market rent near the tier's $120 base, holding more
@@ -40,7 +40,7 @@ public class ConsumerSpendingHealthTests
             "a Basic-tier renter with a discretionary pool must be able to buy care");
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ComfortableTierRenter_OnAFullWallet_BuysHealthCare()
     {
         // The defect was "a Comfortable renter with a full wallet can never buy care";
@@ -55,7 +55,7 @@ public class ConsumerSpendingHealthTests
         Assert.True(world.Get<ConsumptionState>(genos).HealthPurchased);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void TinyPool_IsSplitAcrossEveryDiscretionaryShare()
     {
         // Rent $120 leaves a $32 pool once essentials and rent are set aside — far
@@ -75,7 +75,7 @@ public class ConsumerSpendingHealthTests
         Assert.True(state.DurablePurchased, "Durable must still be funded");
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void OwnerWithNoRent_StillGetsEachDeclaredShare()
     {
         // No rent: the pool ($92) covers every declared share, so the pre-existing

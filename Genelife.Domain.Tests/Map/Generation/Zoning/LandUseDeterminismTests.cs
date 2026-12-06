@@ -22,7 +22,7 @@ public class LandUseDeterminismTests
     private static PassContext Context() =>
         PassContext.ForZonedWorld(new MapOptions { Seed = 20261130, Width = Extent, Height = Extent });
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_zoned_world_is_identical_however_the_context_is_built()
     {
         var a = Context();
@@ -32,7 +32,7 @@ public class LandUseDeterminismTests
         Assert.Equal(a.LandUse!.Blocks, b.LandUse!.Blocks);
     }
 
-    [Theory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(16)]
     [InlineData(32)]
     [InlineData(64)]
@@ -45,7 +45,7 @@ public class LandUseDeterminismTests
         Assert.Equal(whole, chunked);
     }
 
-    [Theory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(ChunkOrder.ColumnMajor, 0UL)]
     [InlineData(ChunkOrder.Shuffled, 1UL)]
     [InlineData(ChunkOrder.Shuffled, 42UL)]
@@ -59,7 +59,7 @@ public class LandUseDeterminismTests
             $"{order} (seed {shuffleSeed}) produced a different world: {difference}");
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_zone_layer_is_the_land_use_block_map()
     {
         var context = Context();

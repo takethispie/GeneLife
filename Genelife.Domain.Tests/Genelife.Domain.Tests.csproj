@@ -8,17 +8,31 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+    <!-- xUnit1069 asks every test with a Timeout to also poll TestContext.Current.CancellationToken so it
+         can stop promptly. These tests are synchronous world loops (Arch ECS + the simulation tick): none
+         of them can observe a token mid-loop without rewriting the code under test, and the bound is not
+         meant to be prompt — it is meant to end the RUN. xunit marks the test failed when the timeout is
+         exceeded and moves on, which is exactly the behaviour this suite needs. -->
+    <NoWarn>$(NoWarn);xUnit1069</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.3" />
-    <!-- ReadModelStalenessTests parses the projection/save producers to prove every read-model
-         field is written by a producer; see ProjectionGuard. Test-only, no runtime impact. -->
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+    <!-- Microsoft.CodeAnalysis.CSharp was here for ProjectionGuard and WorldScaleGuardTests, which
+         parsed production sources to assert on them. Both are deleted (no test scans source files),
+         so the package went with them. -->
   </ItemGroup>
 
   <ItemGroup>
     <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- longRunningTestSeconds: report a test that has run this long, so a slow one is visible in the
+         log instead of silently eating the run. diagnosticMessages must be on for that report to be
+         printed at all (which is why the runner's own -longRunning flag implies -diagnostics).
+         The file is named after the assembly on purpose: xunit.v3 4.0.3's in-process console runner
+         ignores a plain "xunit.runner.json" here (measured), and reads "<assembly>.xunit.runner.json".
+         The hard per-test bound is [Fact(Timeout = TestTimeouts.…)] on the test itself -
+         xunit.v3 4.0.3 has no assembly-level timeout. -->
+    <None Update="Genelife.Domain.Tests.xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

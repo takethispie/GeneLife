@@ -22,7 +22,7 @@ public class PlayerCommandTests
             CommandId = commandId
         };
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void StaleSequence_IsSupersededWithoutApplying()
     {
         var queue = new CommandQueue();
@@ -47,7 +47,7 @@ public class PlayerCommandTests
         Assert.Equal(Genelife.Player.PlayerContinuationPolicy.Observer, profile.ContinuationPolicy);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void DuplicateCommandId_AppliesOnlyOnce()
     {
         var queue = new CommandQueue();
@@ -66,7 +66,7 @@ public class PlayerCommandTests
         Assert.Equal(Genelife.Player.PlayerContinuationPolicy.Observer, profile.ContinuationPolicy);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Disconnect_DropsQueuedCommandWithoutApplying()
     {
         var queue = new CommandQueue();
@@ -87,7 +87,7 @@ public class PlayerCommandTests
         Assert.Equal(Genelife.Player.PlayerContinuationPolicy.Respawn, profile.ContinuationPolicy);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Admission_RejectsOverPerPlayerBudget()
     {
         var queue = new CommandQueue();
@@ -110,7 +110,7 @@ public class PlayerCommandTests
         Assert.Equal("rate_limited", rejected.Code);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Admission_RejectsMalformedPayloadWithoutThrowing()
     {
         var queue = new CommandQueue();
@@ -132,7 +132,7 @@ public class PlayerCommandTests
         Assert.Equal("malformed_payload", result.Code);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void TryReservePlayerCommand_EnforcesBudgetAndRelease()
     {
         using var engine = new SimulationEngine();

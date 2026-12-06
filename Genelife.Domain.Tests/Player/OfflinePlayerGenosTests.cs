@@ -19,7 +19,7 @@ public class OfflinePlayerGenosTests
 {
     private const float DeltaTime = 1f / 20f;
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void FreshStart_UnconnectedPlayersGenosDoesNotDecay()
     {
         // Item 1b: a fresh engine has nobody connected, so a player-owned genos is
@@ -42,7 +42,7 @@ public class OfflinePlayerGenosTests
         Assert.Equal(80f, needs.Bladder, 3);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void LoadedPlayerGenosStartsAbsentAndDoesNotDecay()
     {
         // Item 1b, load path: after a world load nothing is connected, so the marker
@@ -73,7 +73,7 @@ public class OfflinePlayerGenosTests
         restored.Shutdown();
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void AbsentGenosEatsOnceThenGoesQuiet()
     {
         // Item 4: the AI acts only below CriticalThreshold, the action restores the
@@ -99,7 +99,7 @@ public class OfflinePlayerGenosTests
         Assert.Equal(ActionType.Idle, ReadAction(engine, genosId).Type);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void OnlinePlayerGenosIsNotManagedByTheAiButDoesDecay()
     {
         // Item 7's other half: an online player's genos is intent-driven. The AI must
@@ -121,7 +121,7 @@ public class OfflinePlayerGenosTests
         Assert.True(ReadNeeds(engine, genosId).Hunger < 10f);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ReconnectResumesDecayAndLetsTheInFlightActionComplete()
     {
         // Item 7, the high-risk one: a player reconnecting while the AI has an action

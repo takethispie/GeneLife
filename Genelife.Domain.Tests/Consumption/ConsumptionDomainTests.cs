@@ -8,7 +8,7 @@ namespace Genelife.UnitTests.Consumption;
 
 public class ConsumptionDomainTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void UtilityEnumsAndComponentsRoundTrip()
     {
         var network = new UtilityNetwork
@@ -40,7 +40,7 @@ public class ConsumptionDomainTests
         Assert.Empty(ConsumptionValidation.Validate(meter));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ValidationRejectsNegativeUsageStockAndArrears()
     {
         var meter = new HouseholdMeter
@@ -68,7 +68,7 @@ public class ConsumptionDomainTests
             error => error.Contains("ItemIndex"));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void CatalogIsDeterministicVersionedAndSizedForStructs()
     {
         Assert.Equal(1, GroceryCatalog.Version);
@@ -87,7 +87,7 @@ public class ConsumptionDomainTests
             field => field.FieldType == typeof(float) || field.FieldType == typeof(decimal));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void TariffAndBillsAreNonNegativeAndDeterministic()
     {
         var tariff = UtilityTariff.FromOptions(UtilityOptions.Default);

@@ -30,7 +30,7 @@ public class ConsumerSpendingSupplierDrawTests
     private const string ExpectedDigest =
         "revenue[0:165600|1:37950|2:95450|3:10350|4:205850|5:36800] wallets[77000|77000|77000|77000|77000|77000|77000|77000|77000|77000|77000|77000|77000|77000|77000|77000|77000|77000|77000|77000|77000|77000|77000|77000]";
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void MonthlyPass_DrawsTheSameSuppliersAsTheLinearScan()
     {
         var world = World.Create();

@@ -58,7 +58,7 @@ public sealed class ModerationTests : IDisposable
         venue = created;
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task MuteAndSuspendChatAreReverseableAndBlockChat()
     {
         var mute = await moderation.ApplyAsync(
@@ -95,7 +95,7 @@ public sealed class ModerationTests : IDisposable
         Assert.False(social.AreInvitationsBlocked("bob", 13));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task BlockAndRemoveMessageActionsAreAuditedAndReverseable()
     {
         var message = await chat.SendAsync("alice", new ChatSendRequest
@@ -146,7 +146,7 @@ public sealed class ModerationTests : IDisposable
         Assert.False(moderation.Reverse(remove.Action.Id, "moderator", "undo", tick: 6).Applied);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task CloseVenueAndReopenIsAudited()
     {
         var close = await moderation.ApplyAsync(
@@ -166,7 +166,7 @@ public sealed class ModerationTests : IDisposable
         Assert.True(engine.Venues.TryEnter("alice", venue, tick: 11, out _, out _));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void DuplicateReportsCreateOneQueueItemAndRepeatOffenders()
     {
         var first = social.Report("bob", "alice", ReportReason.Spam, null, null, tick: 1);
@@ -185,7 +185,7 @@ public sealed class ModerationTests : IDisposable
         Assert.Equal(3, offender.DistinctReporters);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void WarningsAreAuditedAndRetentionPurgesReportsAfterTheWindow()
     {
         var report = social.Report("bob", "alice", ReportReason.Other, null, null, tick: 1);
@@ -202,7 +202,7 @@ public sealed class ModerationTests : IDisposable
         Assert.Empty(moderation.Actions());
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BlocksSurviveSnapshotRoundTripDespiteReconnect()
     {
         social.Block("alice", "bob", tick: 1, SocialEdgeSource.Player);
@@ -212,7 +212,7 @@ public sealed class ModerationTests : IDisposable
         Assert.True(restored.IsBlocked("bob", "alice"));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ModerationDoesNotEnterTheSimulationTickLoop()
     {
         var fields = typeof(SimulationEngine)

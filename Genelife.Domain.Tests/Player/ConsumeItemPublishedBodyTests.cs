@@ -20,7 +20,7 @@ public sealed class ConsumeItemPublishedBodyTests
 {
     private const string PlayerId = "glf94-player";
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void An_available_ConsumeItem_publishes_a_body_that_is_accepted()
     {
         using var world = new Fixture();
@@ -34,7 +34,7 @@ public sealed class ConsumeItemPublishedBodyTests
         Assert.Equal(PlayerCommandStatus.Applied, result.Status);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void A_body_with_no_item_is_not_blamed_on_the_pantry()
     {
         // The gate's own line: `Rejected not_available (That item is not in the pantry.)`. An empty body
@@ -48,7 +48,7 @@ public sealed class ConsumeItemPublishedBodyTests
         Assert.NotEqual(PlayerRefusal.NotAvailable.ToString(), result.Code);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void An_id_no_catalogue_knows_does_not_blame_the_pantry()
     {
         using var world = new Fixture();
@@ -66,11 +66,11 @@ public sealed class ConsumeItemPublishedBodyTests
     /// The same promise on the PRODUCT world (16,000², 2,500 lives): a fresh life whose pantry was stocked
     /// by the grant eats the body the catalogue published. Scenario category — the fast loop skips it.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     [Trait("Category", "Scenario")]
     public void An_available_ConsumeItem_is_accepted_on_the_product_world()
     {
-        using var world = new Fixture(MapOptions.Default, population: 2500);
+        using var world = new Fixture(MapOptions.Default, population: 2500, allowProductExtent: true);
         var entry = world.ConsumeItemEntry();
 
         Assert.True(entry.Available, "a fresh life on the product world must be able to eat (GLF-92: iff a home was granted)");
@@ -86,9 +86,13 @@ public sealed class ConsumeItemPublishedBodyTests
         private readonly TestQueue queue = new();
         private readonly ulong networkId;
 
-        public Fixture(MapOptions? mapOptions = null, int population = 20)
+        public Fixture(MapOptions? mapOptions = null, int population = 20, bool allowProductExtent = false)
         {
-            engine = new SimulationEngine(commandQueue: queue) { MapOptions = mapOptions ?? MapOptions.Scaffold };
+            engine = new SimulationEngine(commandQueue: queue)
+            {
+                MapOptions = mapOptions ?? MapOptions.Scaffold,
+                AllowProductExtent = allowProductExtent
+            };
             engine.Initialize();
             engine.GeneratePopulation(population);
             networkId = engine.EnsurePlayerGenos(PlayerId);

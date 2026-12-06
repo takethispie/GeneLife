@@ -18,7 +18,7 @@ public class AoiViewportDeltaTests
         Y = y
     };
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BuildViewportDelta_Includes_genos_that_entered_the_viewport()
     {
         var previous = Snapshot(1, Genos(1, 100, 100));
@@ -31,7 +31,7 @@ public class AoiViewportDeltaTests
         Assert.Empty(delta.RemovedGenoses);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BuildViewportDelta_Removes_genos_that_left_the_viewport()
     {
         var previous = Snapshot(1, Genos(1, 2, 2));
@@ -43,7 +43,7 @@ public class AoiViewportDeltaTests
         Assert.Contains(1UL, delta.RemovedGenoses);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BuildViewportDelta_Always_includes_the_players_own_genos()
     {
         var previous = Snapshot(1, Genos(1, 0, 0), Genos(2, 100, 100));
@@ -55,7 +55,7 @@ public class AoiViewportDeltaTests
         Assert.DoesNotContain(2UL, delta.RemovedGenoses);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BuildViewportDelta_Uses_exit_margin_for_hysteresis()
     {
         var viewport = new Viewport(0, 0, 5) { ExitMargin = 2 };
@@ -72,7 +72,7 @@ public class AoiViewportDeltaTests
         Assert.Contains(1UL, leaving.RemovedGenoses);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BuildViewportDelta_Falls_back_to_a_filtered_full_snapshot_when_history_is_missing()
     {
         var current = Snapshot(2, Genos(1, 0, 0), Genos(2, 100, 100));

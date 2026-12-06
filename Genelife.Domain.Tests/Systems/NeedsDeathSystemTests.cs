@@ -15,7 +15,7 @@ public class NeedsDeathSystemTests
 {
     private const int Ticks = 500;
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Update_NeverStarvesAnAbsentGenos()
     {
         var world = World.Create();
@@ -30,7 +30,7 @@ public class NeedsDeathSystemTests
         Assert.False(economy.Life.CriticalSince.ContainsKey(absent));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Update_StillStarvesAPresentGenos()
     {
         // Control arm: the identical genos without the marker dies of starvation,

@@ -10,7 +10,7 @@ namespace Genelife.UnitTests.Persistence;
 
 public class RelationshipPersistenceTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void RelationshipEdgesRoundTripAndRebuildTheIndex()
     {
         var created = CreateEngine();
@@ -43,7 +43,7 @@ public class RelationshipPersistenceTests
         Assert.Equal(6, restoredAgain.Relationships.ComponentCount);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SchemaSixSavesMigrateWithNoRelationships()
     {
         var created = CreateEngine();

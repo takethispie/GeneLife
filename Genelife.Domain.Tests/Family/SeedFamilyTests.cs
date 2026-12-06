@@ -8,7 +8,7 @@ namespace Genelife.UnitTests.Family;
 
 public class SeedFamilyTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SeededPopulationHasOppositeSexPartnersAndParentEdges()
     {
         using var engine = new SimulationEngine();
@@ -59,7 +59,7 @@ public class SeedFamilyTests
         Assert.Equal(partners, paired);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ZeroSeedPartnershipShareCreatesNoPartners()
     {
         using var engine = new SimulationEngine();
@@ -69,7 +69,7 @@ public class SeedFamilyTests
         Assert.Equal(0, CountKind(engine.World!, RelationshipKind.Partner));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void FullSeedPartnershipSharePairsMostEligibleAdults()
     {
         using var engine = new SimulationEngine();
@@ -94,7 +94,7 @@ public class SeedFamilyTests
             $"paired {paired}/{adults} adults at full seed share");
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SameSeedProducesTheSamePartnerPairs()
     {
         var first = PartnerPairs(seed: 13);

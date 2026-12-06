@@ -37,7 +37,7 @@ public class PassFrameworkTests
         return Convert.ToHexString(SHA256.HashData(bytes));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Pipeline_output_is_byte_identical_to_the_pinned_world()
     {
         var render = DeterminismHarness.Render(Context256(), PinnedPipeline, 32, ChunkOrder.RowMajor);
@@ -45,7 +45,14 @@ public class PassFrameworkTests
         Assert.Equal(Pinned256Digest, render.Surface.Sha256Hex());
     }
 
-    [Fact]
+    /// <summary>
+    /// <b>Scenario, not fast loop.</b> The assertion is "at the product extent the pipeline world IS the
+    /// world", so it must build the product extent (16,000²) — minutes of CPU since generation became
+    /// eager — and shrinking it would make <see cref="MapGenerator.UsesLotContract"/> true, i.e. change
+    /// what is asserted.
+    /// </summary>
+    [Fact(Timeout = TestTimeouts.Scenario)]
+    [Trait("Category", "Scenario")]
     public void Production_product_extent_tiles_are_the_pipeline_composition()
     {
         // At the product extent the pipeline world IS the world: the legacy lot contract is
@@ -81,7 +88,7 @@ public class PassFrameworkTests
         }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Below_the_product_extent_the_world_carries_the_legacy_lot_contract()
     {
         // Below the product extent the 16 km-calibrated pipeline cannot give the legacy lot
@@ -118,7 +125,7 @@ public class PassFrameworkTests
         return false;
     }
 
-    [Theory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(16)]
     [InlineData(32)]
     [InlineData(64)]
@@ -130,7 +137,7 @@ public class PassFrameworkTests
         Assert.Equal(Pinned256Digest, render.Surface.Sha256Hex());
     }
 
-    [Theory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(ChunkOrder.ColumnMajor, 0UL)]
     [InlineData(ChunkOrder.Shuffled, 1UL)]
     [InlineData(ChunkOrder.Shuffled, 2UL)]
@@ -147,7 +154,7 @@ public class PassFrameworkTests
         Assert.Equal(Pinned256Digest, other.Surface.Sha256Hex());
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Chunk_buffer_rejects_a_write_outside_the_chunk()
     {
         var buffer = new ChunkBuffer(LayerIds.Tiles, new MapBounds(0, 0, 31, 31));
@@ -162,7 +169,7 @@ public class PassFrameworkTests
         Assert.Equal(1, buffer[31, 31]);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_pass_that_writes_outside_its_chunk_fails_at_the_write()
     {
         var pipeline = new PassPipeline([new OutOfChunkWritePass()]);
@@ -173,7 +180,7 @@ public class PassFrameworkTests
         Assert.Contains("Cross-chunk content must be emitted as a feature record", exception.Message);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Pipeline_rejects_out_of_order_pass_ids()
     {
         var exception = Assert.Throws<ArgumentException>(() =>
@@ -182,7 +189,7 @@ public class PassFrameworkTests
         Assert.Contains("strictly ascending", exception.Message);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Pipeline_rejects_two_writers_for_one_layer()
     {
         var exception = Assert.Throws<ArgumentException>(() =>
@@ -191,13 +198,13 @@ public class PassFrameworkTests
         Assert.Contains("more than one writer", exception.Message);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Pipeline_rejects_an_empty_pass_list()
     {
         Assert.Throws<ArgumentException>(() => new PassPipeline([]));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Pipeline_runs_passes_in_declared_order_and_shares_layers_within_the_chunk()
     {
         var first = new RecordingPass(new PassId(3), new LayerId(2), fill: 7);

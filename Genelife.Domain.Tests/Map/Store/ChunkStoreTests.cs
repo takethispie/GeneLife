@@ -88,7 +88,10 @@ public class ChunkStoreTests
     /// leaked state between chunks would move the digest.
     /// </para>
     /// </summary>
-    [Fact]
+    // Deliberately heavy (a thousand full renders of a 256² world, ~90 s measured), so it carries the
+    // heavy bound rather than the 60 s fast-loop one. It is still bounded: a spin fails here instead of
+    // eating the run.
+    [Fact(Timeout = TestTimeouts.Heavy)]
     public void Regeneration_is_identical_over_a_thousand_chunk_order_shuffles()
     {
         // Below the product extent the historical classifier is the world (the engine's scaffold), so this
@@ -191,7 +194,7 @@ public class ChunkStoreTests
     /// must be empty, every record must survive an encode → bytes → decode round trip, and the store must
     /// still produce the oracle's tiles.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Fuzz_edits_random_compactions_and_a_full_round_trip_are_bit_identical()
     {
         var bounds = new MapBounds(-64, -64, 63, 63); // 2x2 chunks, origin-centred like a real world
@@ -266,7 +269,7 @@ public class ChunkStoreTests
     /// bytes; the delta count drops to zero exactly once; and the decoded baked record equals the tiles the
     /// store served immediately before compaction.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Compaction_is_idempotent_lossless_and_drops_the_deltas()
     {
         var bounds = new MapBounds(0, 0, 63, 63); // one chunk
@@ -315,7 +318,7 @@ public class ChunkStoreTests
     /// The threshold is the design's number — the smaller of 512 entries or 20 % of the chunk (819), i.e.
     /// 512 — and a write that reaches it bakes the chunk automatically and drops its deltas.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Threshold_is_512_and_crossing_it_bakes_the_chunk()
     {
         Assert.Equal(512, ChunkStore.CompactionThreshold);
@@ -342,7 +345,7 @@ public class ChunkStoreTests
     /// the baked record and applies the deltas appended since. (The fuzz test found this by baking at
     /// random points — a read that stopped at the baked record served stale ground.)
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void An_edit_after_a_bake_is_visible_on_the_read_path()
     {
         var store = NewStore(new MapBounds(0, 0, 63, 63));
@@ -370,7 +373,7 @@ public class ChunkStoreTests
     /// world returns <see cref="TileFlags.None"/> and never throws, so a pass may sample a halo across the
     /// world edge without a special case.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Out_of_bounds_neighbour_sampling_is_silent_on_every_edge_and_corner()
     {
         // An odd, non-chunk-aligned extent on purpose: the world's min corner is (-50,-30), so the chunk
@@ -444,7 +447,7 @@ public class ChunkStoreTests
     /// <c>((y - MinY) &amp; 63) * 64 + ((x - MinX) &amp; 63)</c>, never <c>y * WorldWidth + x</c>, so a
     /// world grow cannot renumber a stored delta.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Addressing_is_chunk_local_not_world_wide()
     {
         var bounds = new MapBounds(-16000, -16000, -15937, -15937); // one product-world chunk
@@ -473,7 +476,7 @@ public class ChunkStoreTests
     /// One int per chunk plus one global counter (plan §4 P1 item 5): a write bumps only its chunk's
     /// revision to the new global value, an untouched chunk stays at 0, and revisions never go backwards.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Revisions_are_one_int_per_chunk_fed_by_the_global_counter()
     {
         var bounds = new MapBounds(0, 0, 127, 127); // 2x2 chunks
@@ -506,7 +509,7 @@ public class ChunkStoreTests
     /// parameters and the edit revision, from the first record — one field and a discriminator, no
     /// behaviour.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Journal_records_the_intent_beside_the_delta()
     {
         var store = NewStore(new MapBounds(0, 0, 63, 63));
@@ -527,7 +530,7 @@ public class ChunkStoreTests
     /// The record is a palette + bit-packed indices with the design's widths: 4-bit floor for a small
     /// palette, 8-bit once the palette passes 16 values, and the same tiles either way.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Palette_width_floors_at_four_bits_and_widens_to_eight()
     {
         var small = new TileFlags[ChunkStore.TilesPerChunk];
@@ -566,7 +569,7 @@ public class ChunkStoreTests
     /// a padded palette and a wider index width decodes to the same tiles, because the reader takes both
     /// from the record instead of assuming today's writer's choice.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Reader_tolerates_a_palette_larger_than_the_writer_produced()
     {
         // Two distinct values — what today's writer emits at 4 bits with a 2-entry palette.
@@ -617,7 +620,7 @@ public class ChunkStoreTests
     }
 
     /// <summary>A corrupt record is refused, never decoded into a plausible world.</summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_corrupt_record_is_refused()
     {
         var tiles = new TileFlags[ChunkStore.TilesPerChunk];
@@ -670,7 +673,7 @@ public class ChunkStoreTests
     /// An edge chunk is a smaller rectangle, not a padded one: a world whose extent is not a multiple of
     /// 64 stores the clipped chunk and decodes with the same values the base returned.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Partial_edge_chunks_are_clipped_and_round_trip()
     {
         var bounds = new MapBounds(0, 0, 69, 40); // 2 chunks wide (64 + 6), 1 chunk tall (41)
@@ -702,7 +705,7 @@ public class ChunkStoreTests
     /// produces. Printed so the PR body can quote the run, and asserted loosely (single-digit MB) so a
     /// regression that breaks the design's budget fails CI rather than being noticed later.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Save_size_at_one_million_edits_and_ten_percent_touched_chunks()
     {
         const int columns = 250; // 16000 / 64 — the product extent's chunk grid

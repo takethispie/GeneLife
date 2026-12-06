@@ -208,16 +208,57 @@ public sealed class MapContext
         Map.Load(generated, version);
     }
 
+    /// <summary>
+    /// Builds a world's map. Since PR #339 the whole tile plane is materialised here, so the cost is
+    /// the extent: the product extent (<see cref="MapOptions.Default"/>, 16,000²) is minutes of CPU.
+    /// <para>
+    /// Building that extent is therefore an explicit act — <paramref name="allowProductExtent"/> —
+    /// and not something a caller can do by accident. A unit test that only needs a world to stand
+    /// on passes <see cref="MapOptions.Scaffold"/>; a test that genuinely asserts product-extent
+    /// behaviour is a <c>Scenario</c> test and opts in; the API host opts in once, in <c>Program.cs</c>.
+    /// </para>
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The options describe the product extent (or larger) and <paramref name="allowProductExtent"/> is
+    /// <see langword="false"/>. The message says what to do instead.
+    /// </exception>
     public static MapContext Generate(
         World world,
         MapOptions? options = null,
-        MapGenerationOptions? generationOptions = null)
+        MapGenerationOptions? generationOptions = null,
+        bool allowProductExtent = false)
     {
         options ??= MapOptions.Default;
         generationOptions ??= MapGenerationOptions.Default;
+
+        if (!allowProductExtent && IsAtProductExtent(options))
+            throw new InvalidOperationException(ProductExtentRefusal(options));
+
         var generated = new MapGenerator().Generate(options, generationOptions);
         var map = new WorldMap();
         map.Load(generated, options.Version);
         return new MapContext(world, options, generationOptions, generated, map);
     }
+
+    /// <summary>
+    /// Whether these options ask for a world as large as (or larger than) the product's own extent in
+    /// either dimension. The product extent is read from <see cref="MapOptions.Default"/> and never
+    /// restated (the V3 rule), so a future resize moves this gate with it.
+    /// </summary>
+    public static bool IsAtProductExtent(MapOptions options) =>
+        options.Width >= MapOptions.Default.Width || options.Height >= MapOptions.Default.Height;
+
+    /// <summary>
+    /// The refusal, worded as an instruction: the three ways to get a world are a scaffold extent, a
+    /// <c>Scenario</c> tag with the opt-in, or the opt-in itself where a real world is the point.
+    /// </summary>
+    private static string ProductExtentRefusal(MapOptions options) =>
+        $"Refusing to generate a {options.Width}x{options.Height} world: that is the product extent " +
+        $"({MapOptions.Default.Width}x{MapOptions.Default.Height}) or larger, and building it is the " +
+        "deliberate act of creating a real world (minutes of CPU since generation became eager). " +
+        "Do one of: use MapOptions.Scaffold (256x256) if the test only needs a world to stand on; " +
+        "tag the test [Trait(\"Category\", \"Scenario\")] and opt in, if it genuinely asserts " +
+        "product-extent behaviour; or opt in with allowProductExtent: true " +
+        "(SimulationEngine.AllowProductExtent) where a real world is the point - the API host opts in " +
+        "once, in Program.cs.";
 }

@@ -5,7 +5,7 @@ namespace Genelife.UnitTests.Family;
 
 public class TraitGenerationTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SameSeedAndNetworkIdProduceIdenticalTraits()
     {
         var options = new GeneticsOptions();
@@ -16,7 +16,7 @@ public class TraitGenerationTests
         Assert.NotEqual(first, TraitsGenerator.Create(1234, 100, TraitSource.Seed, options));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void DifferentSourcesProduceDifferentSeeds()
     {
         var a = TraitsGenerator.Create(7, 42, TraitSource.Seed);
@@ -25,7 +25,7 @@ public class TraitGenerationTests
         Assert.NotEqual(a, b);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void DistributionRespectsConfiguredWeights()
     {
         const int samples = 10_000;
@@ -48,14 +48,14 @@ public class TraitGenerationTests
         Assert.InRange(Share(counts, "Handedness", "Right", samples), 0.85m, 0.91m);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void DefaultTraitsAreValid()
     {
         Assert.True(TraitValidation.IsValid(default(Traits)));
         Assert.Empty(TraitValidation.Validate(TraitsGenerator.Create(1, 1, TraitSource.Seed)));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void OptionsRejectInvalidWeights()
     {
         var negative = new GeneticsOptions { AptitudeWeights = [1, -1, 1, 1, 1] };

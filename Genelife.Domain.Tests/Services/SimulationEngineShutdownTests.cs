@@ -12,7 +12,7 @@ namespace Genelife.UnitTests.Services;
 /// </summary>
 public class SimulationEngineShutdownTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Shutdown_swallows_a_failing_store_save()
     {
         var persistence = new ThrowingPersistence();

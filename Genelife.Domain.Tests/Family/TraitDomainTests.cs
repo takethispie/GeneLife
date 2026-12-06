@@ -7,7 +7,7 @@ namespace Genelife.UnitTests.Family;
 
 public class TraitDomainTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Traits_IsTenBytesAndContainsNoAgeField()
     {
         Assert.Equal(10, Marshal.SizeOf<Traits>());
@@ -16,7 +16,7 @@ public class TraitDomainTests
             field => field.Name.Equals("Age", StringComparison.OrdinalIgnoreCase));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void EveryEnumValueRoundTripsThroughItsNumericValue()
     {
         AssertRoundTrip<EyeColor>();
@@ -31,7 +31,7 @@ public class TraitDomainTests
         AssertRoundTrip<FaceShape>();
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ValidationAcceptsEveryDefinedCombination()
     {
         foreach (var eye in Enum.GetValues<EyeColor>())
@@ -55,7 +55,7 @@ public class TraitDomainTests
         Assert.Empty(TraitValidation.Validate(all));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ValidationRejectsUndefinedEnumValues()
     {
         var invalid = new Traits { EyeColor = (EyeColor)200 };
@@ -65,7 +65,7 @@ public class TraitDomainTests
         Assert.Throws<InvalidOperationException>(() => TraitValidation.EnsureValid(invalid, 42UL));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void PrototypeMappingCoversEveryInputColumn()
     {
         var traits = new Traits
@@ -92,7 +92,7 @@ public class TraitDomainTests
         Assert.Equal(79f, row[TraitMapping.AgeColumn]);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void PrefixedMappingProducesPrototypePairColumns()
     {
         var traits = new Traits { EyeColor = EyeColor.Blue };

@@ -22,7 +22,7 @@ public sealed class WorldDataRedactionTests
 {
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_player_view_has_no_money_and_the_admin_payload_is_untouched()
     {
         var source = Town();
@@ -49,7 +49,7 @@ public sealed class WorldDataRedactionTests
         Assert.Single(source.RecentLedger);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Absence_hides_a_real_zero_as_well_as_a_fortune()
     {
         // A genos with a true 0 and a genos with 400 are indistinguishable to a player: both money fields
@@ -63,7 +63,7 @@ public sealed class WorldDataRedactionTests
         Assert.Equal(player.Genoses[1].Hunger, 42f);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_field_is_absent_on_the_wire_for_a_player_and_present_for_an_operator()
     {
         var source = Town();
@@ -80,7 +80,7 @@ public sealed class WorldDataRedactionTests
         Assert.Contains("\"recentLedger\":[", adminJson.Replace(" ", ""), StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_ledger_section_is_absent_for_a_player_because_an_entry_is_somebody_s_money()
     {
         var player = Town().WithoutPerGenosMoney();

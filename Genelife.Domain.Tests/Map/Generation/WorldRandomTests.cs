@@ -19,8 +19,9 @@ namespace Genelife.UnitTests.Map.Generation;
 /// <para>
 /// This is the actual guarantee behind "same seed ⇒ same world": no
 /// <c>System.Random</c>, no <c>string.GetHashCode</c>, no floating point inside a
-/// decision. See also <c>GeneratorDeterminismGuardTests</c>, which fails if an
-/// unstable source becomes reachable from the generator again.
+/// decision. The generator's own use of an unstable source is not guarded by a source
+/// scan any more — that guard was deleted under the no-test-scans-source ruling; what
+/// remains is this behaviour: the same seed reproduces the same sequence, twice.
 /// </para>
 /// </summary>
 public class WorldRandomTests
@@ -85,7 +86,7 @@ public class WorldRandomTests
         0xA34A8F605F735431UL
     ];
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SplitMix64_reproduces_the_published_vectors_for_seed_zero()
     {
         var generator = new SplitMix64(0);
@@ -94,7 +95,7 @@ public class WorldRandomTests
             Assert.Equal(SplitMix64SeedZero[i], generator.Next());
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Xoshiro256StarStar_reproduces_its_vectors_for_seed_zero()
     {
         var generator = new Xoshiro256StarStar(0);
@@ -103,7 +104,7 @@ public class WorldRandomTests
             Assert.Equal(XoshiroSeedZero[i], generator.Next());
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Xoshiro256StarStar_reproduces_its_vectors_for_a_full_width_seed()
     {
         var generator = new Xoshiro256StarStar(0x0123456789ABCDEFUL);
@@ -112,7 +113,7 @@ public class WorldRandomTests
             Assert.Equal(XoshiroSeedAbcd[i], generator.Next());
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Xoshiro256StarStar_next_double_is_the_top_53_bits_in_the_unit_interval()
     {
         var generator = new Xoshiro256StarStar(0);
@@ -126,7 +127,7 @@ public class WorldRandomTests
         }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Xoshiro256StarStar_next_int_stays_inside_the_bound()
     {
         var generator = new Xoshiro256StarStar(0xDEADBEEFUL);
@@ -135,7 +136,7 @@ public class WorldRandomTests
             Assert.InRange(generator.NextInt(37), 0, 36);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Xoshiro256StarStar_rejects_a_non_positive_bound()
     {
         var generator = new Xoshiro256StarStar(1);
@@ -144,7 +145,7 @@ public class WorldRandomTests
         Assert.Throws<ArgumentOutOfRangeException>(() => generator.NextInt(-1));
     }
 
-    [Theory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(0UL, 8, (ushort)0, 0, 0, 0x11DA141D0CB163F3UL)]
     [InlineData(42UL, 8, (ushort)0, 0, 0, 0x6602EF7FF1C0DB64UL)]
     [InlineData(42UL, 8, (ushort)0, 1, 0, 0xAB9BE6A433355DDDUL)]
@@ -161,7 +162,7 @@ public class WorldRandomTests
         Assert.Equal(expected, WorldRandom.Positional(seed, new PassId(pass), purpose, x, y));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Positional_hash_is_keyed_by_every_input()
     {
         var baseline = WorldRandom.Positional(1, PassIds.Finish, 0, 10, 10);
@@ -173,7 +174,7 @@ public class WorldRandomTests
         Assert.NotEqual(baseline, WorldRandom.Positional(1, PassIds.Finish, 0, 10, 11));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Positional_hash_does_not_collide_across_a_small_neighbourhood()
     {
         // The positional hash exists so neighbouring tiles are uncorrelated; a
@@ -186,7 +187,7 @@ public class WorldRandomTests
             Assert.True(seen.Add(WorldRandom.Positional(7, PassIds.Finish, 3, x, y)), $"collision at ({x},{y})");
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Positional01_stays_in_the_unit_interval()
     {
         for (var x = -50; x <= 50; x++)

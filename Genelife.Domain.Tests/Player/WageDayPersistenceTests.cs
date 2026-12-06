@@ -11,7 +11,7 @@ namespace Genelife.UnitTests.Players;
 /// </summary>
 public sealed class WageDayPersistenceTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_last_paid_day_survives_a_snapshot_and_a_restore()
     {
         using var engine = new SimulationEngine();

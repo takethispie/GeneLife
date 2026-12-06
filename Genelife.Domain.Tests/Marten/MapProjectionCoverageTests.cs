@@ -10,7 +10,7 @@ namespace Genelife.UnitTests.Marten;
 /// </summary>
 public class MapProjectionCoverageTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void EveryDurableMapEventHasAProjectionHandler()
     {
         var handled = typeof(MapProjection).Assembly.GetTypes()

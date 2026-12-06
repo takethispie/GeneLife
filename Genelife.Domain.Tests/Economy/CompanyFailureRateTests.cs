@@ -15,7 +15,7 @@ namespace Genelife.UnitTests.Economy;
 /// </summary>
 public class CompanyFailureRateTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Health_EmitsTheSameLevelForTheSameRateAt60And2kCompanies()
     {
         // 3 failures among 60 firms and 100 among 2000 are both 5% a year.
@@ -30,7 +30,7 @@ public class CompanyFailureRateTests
         Assert.Equal(HealthLevel.Pass, small.Level);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Health_IgnoresTheBankruptCompanyCount()
     {
         // The retired absolute-count branch failed on >2 bankrupt companies. A hundred
@@ -42,7 +42,7 @@ public class CompanyFailureRateTests
         Assert.Contains("per year", check.Detail);
     }
 
-    [Theory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(0.0, HealthLevel.Pass)]
     [InlineData(0.02, HealthLevel.Pass)]
     [InlineData(0.15, HealthLevel.Pass)]
@@ -54,7 +54,7 @@ public class CompanyFailureRateTests
         Assert.Equal(expected, FailureCheck((decimal)rate).Level);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void MetricsSystem_ReportsTheYearlyFlow_NotTheCumulativeStock()
     {
         var world = World.Create();
@@ -83,7 +83,7 @@ public class CompanyFailureRateTests
         Assert.Equal(0m, nextYear.CompanyFailureRate);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SolvencySystem_LiquidationIsTheYearlyFlow()
     {
         var world = World.Create();
@@ -103,7 +103,7 @@ public class CompanyFailureRateTests
         Assert.Equal(CompanySolvency.Bankrupt, world.Get<CompanyAccount>(doomedCompany).State);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void FlowCounter_IsResetWithTheOtherYearlyCounters()
     {
         var world = World.Create();

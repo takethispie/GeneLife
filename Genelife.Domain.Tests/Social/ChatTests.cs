@@ -7,7 +7,7 @@ namespace Genelife.UnitTests.Social;
 
 public class ChatTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task SayReachesNearbyAndSameVenueOnly()
     {
         var fixture = new ChatFixture(sayRadius: 5);
@@ -42,7 +42,7 @@ public class ChatTests
         Assert.DoesNotContain("carol", venue.Recipients);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task VenueChannelRequiresAVenue()
     {
         var fixture = new ChatFixture();
@@ -58,7 +58,7 @@ public class ChatTests
         Assert.Equal("not_in_venue", result.Code);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task WhisperRequiresFriendshipAndBlockingStopsDelivery()
     {
         var fixture = new ChatFixture();
@@ -99,7 +99,7 @@ public class ChatTests
         Assert.Equal("blocked", blocked.Code);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task MuteHidesMessagesWithoutDeletingThem()
     {
         var fixture = new ChatFixture(sayRadius: 20);
@@ -126,7 +126,7 @@ public class ChatTests
         Assert.NotNull(await fixture.Store.GetAsync(sent.Message!.Id));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task RateLimitDropsExcessMessagesWithNotice()
     {
         var fixture = new ChatFixture(options: new ChatOptions
@@ -165,7 +165,7 @@ public class ChatTests
         Assert.True(recovered.Accepted);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task GlobalChatBudgetAppliesAcrossPlayers()
     {
         var fixture = new ChatFixture(options: new ChatOptions
@@ -204,7 +204,7 @@ public class ChatTests
         Assert.Contains("world", limited.Notice);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task RetentionRemovesMessagesFromReadsAndStorage()
     {
         var fixture = new ChatFixture();
@@ -225,7 +225,7 @@ public class ChatTests
         Assert.Null(await fixture.Store.GetAsync(sent.Message!.Id));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task ReportCapturesEvidenceAndRemovalHidesMessage()
     {
         var fixture = new ChatFixture();
@@ -258,7 +258,7 @@ public class ChatTests
         Assert.Equal("evidence text", reports[0].Evidence);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void EmotesArePredefinedCooldownLimitedAndPublic()
     {
         var fixture = new ChatFixture(sayRadius: 20);
@@ -286,7 +286,7 @@ public class ChatTests
         Assert.True(fixture.Emotes.Send("alice", EmoteKind.Wave, tick: 5).Accepted);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void EmotesShareAPerVenueBudget()
     {
         var fixture = new ChatFixture(options: new ChatOptions
@@ -304,7 +304,7 @@ public class ChatTests
         Assert.Equal("emote_budget", overBudget.Code);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ChatDoesNotEnterTheSimulationTickLoop()
     {
         var chatFieldTypes = new[]

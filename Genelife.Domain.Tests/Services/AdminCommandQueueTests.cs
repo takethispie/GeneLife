@@ -11,7 +11,7 @@ namespace Genelife.UnitTests.Services;
 /// </summary>
 public class AdminCommandQueueTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void AdminMutations_AreAppliedOnTheTickThread_AndReturnResults()
     {
         using var engine = new SimulationEngine();

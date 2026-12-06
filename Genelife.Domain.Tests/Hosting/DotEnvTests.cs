@@ -5,7 +5,7 @@ namespace Genelife.UnitTests.Hosting;
 
 public sealed class DotEnvTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Load_maps_dotenv_keys_to_configuration()
     {
         var directory = Directory.CreateTempSubdirectory();
@@ -30,7 +30,7 @@ public sealed class DotEnvTests
         }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Load_does_not_override_existing_configuration()
     {
         var directory = Directory.CreateTempSubdirectory();

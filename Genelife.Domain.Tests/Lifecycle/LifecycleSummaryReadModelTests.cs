@@ -13,7 +13,7 @@ namespace Genelife.UnitTests.LifeStages;
 /// </summary>
 public class LifecycleSummaryReadModelTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Summary_DoesNotServeSnapshotAges_WhenNoLivingGenoses()
     {
         using var engine = new SimulationEngine { MapOptions = MapOptions.Scaffold };

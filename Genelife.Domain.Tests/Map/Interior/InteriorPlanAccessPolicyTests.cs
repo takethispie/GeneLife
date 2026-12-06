@@ -14,7 +14,7 @@ namespace Genelife.UnitTests.Map.Interior;
 /// </summary>
 public class InteriorPlanAccessPolicyTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_renting_household_reads_its_own_dwelling()
     {
         var access = InteriorPlanAccessPolicy.Decide(
@@ -23,7 +23,7 @@ public class InteriorPlanAccessPolicyTests
         Assert.Equal(InteriorPlanAccess.Allowed, access);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Another_dwelling_is_not_owner_not_a_missing_building()
     {
         // The distinction is the card: 403 not_owner (not_yours) is the answer. A 404 lets a caller probe
@@ -35,7 +35,7 @@ public class InteriorPlanAccessPolicyTests
         Assert.NotEqual(InteriorPlanAccess.NoGenos, access);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_non_dwelling_is_public_and_needs_no_claim()
     {
         // A shop or office is not someone's home: the caller needs no claim, so not_owner stays specific to
@@ -46,7 +46,7 @@ public class InteriorPlanAccessPolicyTests
         Assert.Equal(InteriorPlanAccess.Allowed, access);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_caller_without_a_genos_gets_no_genos_and_never_data()
     {
         // id 0 never means "serve my own" — not for a dwelling, not for a public building.
@@ -58,7 +58,7 @@ public class InteriorPlanAccessPolicyTests
             InteriorPlanAccessPolicy.Decide(0, isDwelling: false, callerRentsThisProperty: false));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Only_a_dwelling_the_caller_rents_or_a_non_dwelling_is_allowed()
     {
         // Walks the whole input space: for every own id in 0..15 and every (isDwelling, rents) pair, the
@@ -77,7 +77,7 @@ public class InteriorPlanAccessPolicyTests
             allowed);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Renting_another_dwelling_never_makes_this_one_allowed()
     {
         // `callerRentsThisProperty` is about THIS property. If it were ever "the caller rents somewhere",

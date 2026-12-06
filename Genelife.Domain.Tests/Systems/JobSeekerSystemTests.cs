@@ -8,7 +8,7 @@ namespace Genelife.UnitTests.Systems;
 
 public class JobSeekerSystemTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Update_MakesAdultAJobSeeker()
     {
         var world = World.Create();
@@ -22,7 +22,7 @@ public class JobSeekerSystemTests
         Assert.True(seeker.IsLookingForWork);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Update_DoesNotMakeMinorAJobSeeker()
     {
         var world = World.Create();
@@ -34,7 +34,7 @@ public class JobSeekerSystemTests
         Assert.False(world.Has<JobSeeker>(entity));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Update_DoesNotMakeEmployedGenosAJobSeeker()
     {
         var world = World.Create();
@@ -51,7 +51,7 @@ public class JobSeekerSystemTests
         Assert.False(world.Has<JobSeeker>(entity));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Update_DoesNotDuplicateJobSeeker()
     {
         var world = World.Create();
@@ -64,7 +64,7 @@ public class JobSeekerSystemTests
         Assert.True(world.Has<JobSeeker>(entity));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Update_AddsJobSeekerToAllEligibleGenosesAfterQuery()
     {
         var world = World.Create();
@@ -86,7 +86,7 @@ public class JobSeekerSystemTests
         Assert.Equal(18, world.Get<Alive>(adult).Age);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Update_MakesAnAbsentPlayerAdultASeekerButNotAnOnlineOne()
     {
         var world = World.Create();

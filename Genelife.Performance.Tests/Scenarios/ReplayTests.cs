@@ -75,24 +75,12 @@ public class ReplayTests
         AssertSame(firstCapture, secondCapture);
     }
 
-    [Fact]
-    public void FamilyCodeHasNoRandomSharedOrWallClockDependency()
-    {
-        var root = FindRepositoryRoot();
-        var files = Directory.GetFiles(Path.Combine(root, "Genelife.Domain", "Family"), "*.cs")
-            .Concat(Directory.GetFiles(Path.Combine(root, "Genelife.Domain", "Components", "Family"), "*.cs"))
-            .ToList();
-
-        Assert.NotEmpty(files);
-        foreach (var file in files)
-        {
-            var text = File.ReadAllText(file);
-            Assert.DoesNotContain("Random.Shared", text, StringComparison.Ordinal);
-            Assert.DoesNotContain("DateTime.Now", text, StringComparison.Ordinal);
-            Assert.DoesNotContain("DateTime.UtcNow", text, StringComparison.Ordinal);
-            Assert.DoesNotContain("Stopwatch", text, StringComparison.Ordinal);
-        }
-    }
+    // FamilyCodeHasNoRandomSharedOrWallClockDependency used to walk Genelife.Domain/Family and
+    // Genelife.Domain/Components/Family and grep the .cs files for Random.Shared / DateTime.Now /
+    // Stopwatch. That is a test scanning source files to assert on code, which the owner's ruling
+    // forbids: deleted, not repointed. The determinism it was reaching for is asserted behaviourally
+    // by the replay tests above — same save, same world, twice — which is what a dependency on
+    // ambient state would break.
 
     private static ReplayCapture RunAndCapture(int genoses, int seed, int years)
     {
@@ -135,18 +123,5 @@ public class ReplayTests
         Assert.Equal(expected.MoneyCents, actual.MoneyCents);
         Assert.Equal(expected.LedgerSourceCents, actual.LedgerSourceCents);
         Assert.Equal(expected.LedgerSinkCents, actual.LedgerSinkCents);
-    }
-
-    private static string FindRepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "GeneLife.sln")))
-                return directory.FullName;
-            directory = directory.Parent;
-        }
-
-        throw new InvalidOperationException("Repository root not found.");
     }
 }

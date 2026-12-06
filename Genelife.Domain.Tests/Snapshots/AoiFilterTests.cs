@@ -27,7 +27,7 @@ public class AoiFilterTests
         return genoses;
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void FilterByRadius_IncludesEntitiesWithinRadius()
     {
         var genoses = CreateGenoses(5, spacing: 5f);
@@ -41,7 +41,7 @@ public class AoiFilterTests
         Assert.Equal("Genos_2", results[2].Name);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void FilterByRadius_ExcludesEntitiesOutsideRadius()
     {
         var genoses = CreateGenoses(10, spacing: 10f, startX: -50f);
@@ -52,7 +52,7 @@ public class AoiFilterTests
         Assert.Equal(3, results.Count);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void FilterByRadius_EmptyResult_WhenNothingNearby()
     {
         var genoses = CreateGenoses(3, spacing: 5f, startX: 100f, startY: 100f);
@@ -63,7 +63,7 @@ public class AoiFilterTests
         Assert.Empty(results);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void FilterByRadius_AllIncluded_WhenRadiusCoversAll()
     {
         var genoses = CreateGenoses(5, spacing: 5f);
@@ -74,7 +74,7 @@ public class AoiFilterTests
         Assert.Equal(5, results.Count);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void FilterByRadius_ReturnsAll_WhenEmptySnapshot()
     {
         var snapshot = new WorldSnapshot(1, 1, new List<GenosStatus>(), new List<CompanyStatus>());
@@ -82,7 +82,7 @@ public class AoiFilterTests
         Assert.Empty(results);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void FilterByRadius_IncludesEntityAtExactlyRadius()
     {
         var genoses = new List<GenosStatus>
@@ -98,7 +98,7 @@ public class AoiFilterTests
         Assert.Equal("edge", results[0].Name);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void FilterSnapshotByRadius_ReturnsFilteredSnapshot()
     {
         var genoses = CreateGenoses(10, spacing: 10f);
@@ -112,7 +112,7 @@ public class AoiFilterTests
         Assert.Same(snapshot.Companies, filtered.Companies);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void FilterByRadius_DiagonalPositions()
     {
         var genoses = new List<GenosStatus>

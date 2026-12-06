@@ -17,7 +17,7 @@ public class WorldSnapshotTests
             engine.Tick(1f / 20f);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void WorldSnapshot_Construction_StoresAllProperties()
     {
         var genoses = new List<GenosStatus> { new() { Name = "Alice", Hunger = 50, Energy = 80 } };
@@ -29,14 +29,14 @@ public class WorldSnapshotTests
         Assert.Same(companies, snapshot.Companies);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void GetLatestSnapshot_ReturnsNull_BeforeEngineStarted()
     {
         using var engine = new SimulationEngine();
         Assert.Null(engine.GetLatestSnapshot());
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void GetLatestSnapshot_ReturnsNonNull_AfterTick()
     {
         using var engine = new SimulationEngine();
@@ -53,7 +53,7 @@ public class WorldSnapshotTests
         finally { engine.Shutdown(); }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SnapshotGenoses_ReflectsWorldEntities()
     {
         using var engine = new SimulationEngine();
@@ -78,7 +78,7 @@ public class WorldSnapshotTests
         finally { engine.Shutdown(); }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SnapshotCompanies_ReflectsWorldEntities()
     {
         using var engine = new SimulationEngine();
@@ -96,7 +96,7 @@ public class WorldSnapshotTests
         finally { engine.Shutdown(); }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ConcurrentReaders_SeeCompleteSnapshot()
     {
         using var engine = new SimulationEngine();
@@ -119,7 +119,7 @@ public class WorldSnapshotTests
         finally { engine.Shutdown(); }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SnapshotBuildTime_IsMeasured()
     {
         using var engine = new SimulationEngine();
@@ -128,7 +128,7 @@ public class WorldSnapshotTests
         finally { engine.Shutdown(); }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SnapshotTicks_IncrementAcrossTicks()
     {
         using var engine = new SimulationEngine();
@@ -144,7 +144,7 @@ public class WorldSnapshotTests
         finally { engine.Shutdown(); }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SnapshotAfterStop_ReturnsNull()
     {
         using var engine = new SimulationEngine();
@@ -154,7 +154,7 @@ public class WorldSnapshotTests
         Assert.Null(engine.GetLatestSnapshot());
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void GetCompany_ReadsFromSnapshot()
     {
         using var engine = new SimulationEngine();
@@ -171,7 +171,7 @@ public class WorldSnapshotTests
         finally { engine.Shutdown(); }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SnapshotGenoses_IncludeLocationAndTickForInterpolation()
     {
         using var engine = new SimulationEngine();
@@ -203,7 +203,7 @@ public class WorldSnapshotTests
         finally { engine.Shutdown(); }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SnapshotHistory_RecordsEachPublishedTick()
     {
         using var engine = new SimulationEngine();
@@ -219,7 +219,7 @@ public class WorldSnapshotTests
         finally { engine.Shutdown(); }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void DeltaPayload_IsSmallerThanFullSnapshot_ForStableNeeds()
     {
         using var engine = new SimulationEngine();

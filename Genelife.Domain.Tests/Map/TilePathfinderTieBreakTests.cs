@@ -21,7 +21,7 @@ public sealed class TilePathfinderTieBreakTests
 {
     private static readonly int Cap = MovementOptions.Default.MaxPathLength;
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_200_tile_open_ground_route_routes_within_the_production_call()
     {
         var map = OpenMap(1024);
@@ -34,7 +34,7 @@ public sealed class TilePathfinderTieBreakTests
         // Before the fix this same call returned null after 4,097 expansions.
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_long_straight_route_pins_its_expansion_count_as_a_number()
     {
         var map = OpenMap(2048);
@@ -46,7 +46,7 @@ public sealed class TilePathfinderTieBreakTests
         Assert.Equal(1_001, iterations);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_route_longer_than_the_old_plateau_ceiling_now_routes()
     {
         // 2,000 Manhattan tiles: the old order needed ~2M expansions and returned null at the cap.
@@ -60,7 +60,7 @@ public sealed class TilePathfinderTieBreakTests
         Assert.True(iterations <= Cap);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_walled_off_target_still_returns_null_and_stops()
     {
         // A full wall at x = 0 splits the map; the target beyond it can never be reached. The search
@@ -75,7 +75,7 @@ public sealed class TilePathfinderTieBreakTests
         Assert.True(iterations <= Cap);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_short_budget_refuses_and_reports_the_one_extra_expansion()
     {
         var map = OpenMap(1024);

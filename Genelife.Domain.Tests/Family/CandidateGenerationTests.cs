@@ -11,7 +11,7 @@ namespace Genelife.UnitTests.Family;
 
 public class CandidateGenerationTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void CandidateSourcesAreLocalAndIneligibleNeighboursAreExplained()
     {
         var world = World.Create();
@@ -51,7 +51,7 @@ public class CandidateGenerationTests
             rejection => rejection.Genos == sameSexNeighbour && rejection.Reason == "same-sex-not-allowed");
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void CandidateListIsCappedDeterministically()
     {
         var world = World.Create();

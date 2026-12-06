@@ -21,7 +21,7 @@ public class AppearanceDomainTests
         FaceShape = FaceShape.Oval
     };
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Descriptor_IsDeterministicFixedSizeAndStringFree()
     {
         var first = AppearanceDerivation.Derive(Sample, 30, 42);
@@ -37,7 +37,7 @@ public class AppearanceDomainTests
         Assert.True(System.Runtime.InteropServices.Marshal.SizeOf<AppearanceDescriptor>() <= 16);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Hash_ChangesWhenAnyVisualFieldChanges()
     {
         var baseline = AppearanceDerivation.Derive(Sample, 30, 42);
@@ -45,7 +45,7 @@ public class AppearanceDomainTests
         Assert.NotEqual(baseline.StableHash(), changed.StableHash());
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Derivation_NeverMutatesTraits()
     {
         var traits = Sample;
@@ -57,7 +57,7 @@ public class AppearanceDomainTests
         Assert.Equal(Sample.Temperament, traits.Temperament);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void StableDraw_ChangesDerivedFieldsButNeverInheritedGenes()
     {
         var a = AppearanceDerivation.Derive(Sample, 30, 1);
@@ -69,7 +69,7 @@ public class AppearanceDomainTests
         Assert.True(a.HairStyle != b.HairStyle || a.Expression != b.Expression);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Aging_ChangesBandAndAppearanceWithoutChangingTraits()
     {
         var child = AppearanceDerivation.Derive(Sample, 5, 10);
@@ -88,7 +88,7 @@ public class AppearanceDomainTests
         Assert.Equal(Sample.HairColor, HairColor.Brown);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Inheritance_CopiesSkinAndFaceWithoutMutation()
     {
         var parentA = Sample;
@@ -105,7 +105,7 @@ public class AppearanceDomainTests
         Assert.True(traits.FaceShape == parentA.FaceShape || traits.FaceShape == parentB.FaceShape);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ParentChildAndSibling_ShareInheritedFields()
     {
         var parent = AppearanceDerivation.Derive(Sample, 30, 1);
@@ -122,7 +122,7 @@ public class AppearanceDomainTests
         Assert.Equal(4, siblings.SharedFields);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Validation_RejectsUndefinedHeightsAndFutureVersions()
     {
         var descriptor = AppearanceDerivation.Derive(Sample, 30, 1);
@@ -134,7 +134,7 @@ public class AppearanceDomainTests
             error => error.Contains("newer", StringComparison.Ordinal));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Composer_ProducesKnownPartsForEveryBandAndFrame()
     {
         foreach (var age in new[] { 5, 15, 25, 45, 70 })

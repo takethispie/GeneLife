@@ -145,7 +145,7 @@ public sealed class WalkRefusalTests
 
     private static JsonElement EmptyPayload() => JsonSerializer.SerializeToElement(new { });
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_walled_off_home_is_refused_in_the_catalogue_and_at_submission()
     {
         var (_, _, _, actions, movement, genos) = Build(walled: true);
@@ -162,7 +162,7 @@ public sealed class WalkRefusalTests
         Assert.False(movement.HasPending(genos));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_reachable_home_is_offered_and_the_walk_actually_starts()
     {
         var (_, _, _, actions, movement, genos) = Build(walled: false);

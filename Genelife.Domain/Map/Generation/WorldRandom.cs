@@ -10,8 +10,9 @@ namespace Genelife.Map.Generation;
 /// failure this pipeline cannot absorb, because by then every cached chunk and
 /// every player's map is derived from the old sequence. <c>string.GetHashCode</c>
 /// is randomised per process and <c>Guid.NewGuid</c>/<c>object.GetHashCode</c>
-/// are equally unusable. All of them are banned in the generator and guarded by
-/// <c>GeneratorDeterminismGuardTests</c>.
+/// are equally unusable. All of them are banned in the generator by review, not by a
+/// test: the source-scanning guard that used to grep this folder was deleted under the
+/// no-test-scans-source ruling.
 /// </para>
 ///
 /// <para>

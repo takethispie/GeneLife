@@ -14,7 +14,7 @@ namespace Genelife.UnitTests.Family;
 
 public class FamilyAdminCommandTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ForcePartnershipAndEndPartnershipApplyOnTheNextTick()
     {
         using var engine = new SimulationEngine();
@@ -43,7 +43,7 @@ public class FamilyAdminCommandTests
         Assert.Equal(1, engine.BuildFamilyStatus().ExPartnerships);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ForcePartnershipRejectsAnIneligiblePairWithoutOverride()
     {
         using var engine = new SimulationEngine();
@@ -61,7 +61,7 @@ public class FamilyAdminCommandTests
         Assert.Contains("not eligible", result.Error);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void StartAndCancelPregnancyAreAudited()
     {
         using var engine = new SimulationEngine();
@@ -91,7 +91,7 @@ public class FamilyAdminCommandTests
         Assert.Equal("Cancelled", engine.BuildPregnancyPage().Pregnancies[0].Status);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void AssignGuardianClearsStateCare()
     {
         using var engine = new SimulationEngine();
@@ -130,7 +130,7 @@ public class FamilyAdminCommandTests
     }
 
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void AssignGuardianRejectsADeadGuardian()
     {
         using var engine = new SimulationEngine();
@@ -157,7 +157,7 @@ public class FamilyAdminCommandTests
         Assert.Contains("not found", result.Error, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void AssignGuardianRejectsAMinorGuardian()
     {
         using var engine = new SimulationEngine();
@@ -182,7 +182,7 @@ public class FamilyAdminCommandTests
         Assert.Contains("guardian-minor", result.Error);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void AssignGuardianReplacesAnExistingGuardian()
     {
         using var engine = new SimulationEngine();
@@ -222,7 +222,7 @@ public class FamilyAdminCommandTests
         Assert.Equal(secondGuardianId, guardian.GuardianNetworkId);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ReleaseTrustPaysTheBeneficiaryAndRemovesTheTrust()
     {
         using var engine = new SimulationEngine();

@@ -9,7 +9,7 @@ namespace Genelife.UnitTests.Family;
 
 public class ReproductionAcceptanceTests
 {
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SeededWorldProducesBirthsWithCompleteChildrenAndNoInvariantFailures()
     {
         using var engine = new SimulationEngine();
@@ -51,7 +51,7 @@ public class ReproductionAcceptanceTests
             issue => issue.Level == "Fail");
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ChildCostsAndBirthsKeepMoneySupplyStable()
     {
         using var engine = new SimulationEngine();

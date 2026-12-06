@@ -23,7 +23,7 @@ public class RoadDeterminismTests
     private static PassContext Context() =>
         PassContext.ForRoadWorld(new MapOptions { Seed = 20261130, Width = Extent, Height = Extent });
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.Heavy)]
     public void The_road_layer_matches_the_model_classifier()
     {
         var context = Context();
@@ -40,7 +40,7 @@ public class RoadDeterminismTests
         }
     }
 
-    [Theory]
+    [Theory(Timeout = TestTimeouts.Heavy)]
     [InlineData(16)]
     [InlineData(32)]
     [InlineData(64)]
@@ -53,7 +53,7 @@ public class RoadDeterminismTests
         Assert.Equal(whole, chunked);
     }
 
-    [Theory]
+    [Theory(Timeout = TestTimeouts.Heavy)]
     [InlineData(ChunkOrder.ColumnMajor, 0UL)]
     [InlineData(ChunkOrder.Shuffled, 1UL)]
     [InlineData(ChunkOrder.Shuffled, 42UL)]
@@ -67,7 +67,7 @@ public class RoadDeterminismTests
             $"{order} (seed {shuffleSeed}) produced a different road layer: {difference}");
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.Heavy)]
     public void The_same_seed_produces_the_same_road_layer_digest()
     {
         var digest = DeterminismHarness.Render(Context(), Pipeline, 64, ChunkOrder.RowMajor).Surface.Sha256Hex();

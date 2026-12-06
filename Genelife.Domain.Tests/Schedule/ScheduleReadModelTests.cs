@@ -17,7 +17,7 @@ public class ScheduleReadModelTests
     private const int Extent = 1024;
     private const int Population = 200;
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Schedule_carries_the_three_lanes_on_a_running_world()
     {
         var schedule = Run(ticks: 300);
@@ -34,7 +34,7 @@ public class ScheduleReadModelTests
             $"unexpected scheduled code '{b.Code}'"));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Committed_scheduled_and_recorded_are_all_reachable_in_one_world()
     {
         var schedule = Run(ticks: 300);
@@ -47,7 +47,7 @@ public class ScheduleReadModelTests
         Assert.Contains(ScheduleStates.Recorded, states);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void No_fourth_state_exists_anywhere_in_the_path()
     {
         var schedule = Run(ticks: 300);
@@ -58,7 +58,7 @@ public class ScheduleReadModelTests
                 $"a fourth state is forbidden; saw '{block.State}'");
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Same_seed_produces_the_same_schedule_for_the_same_window()
     {
         var a = Run(ticks: 300);
@@ -67,7 +67,7 @@ public class ScheduleReadModelTests
         Assert.Equal(JsonSerializer.Serialize(a), JsonSerializer.Serialize(b));
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Schedule_is_stamped_with_the_world_tick_and_a_one_day_window()
     {
         var schedule = Run(ticks: 300);
@@ -77,7 +77,7 @@ public class ScheduleReadModelTests
         Assert.InRange(schedule.AsOfTick, schedule.FromTick, schedule.ToTick - 1);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_world_with_nothing_scheduled_yields_three_empty_lanes()
     {
         using var engine = NewEngine(seed: 7, extent: 256);
@@ -92,7 +92,7 @@ public class ScheduleReadModelTests
         Assert.Equal(0, schedule.RecordedCount);
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_stopped_engine_still_returns_a_stamped_but_empty_schedule()
     {
         using var engine = NewEngine(seed: 1, extent: 256);
