@@ -31,6 +31,18 @@ namespace Genelife.Api.Persistence;
 /// stops appearing, and a table that stopped growing is not mistaken for one that never grew. <c>Keep: 0</c> is the
 /// documented escape hatch that keeps every row.
 /// </para>
+///
+/// <para>
+/// <b>Postgres maintenance</b> (P4's (b), <see cref="PostgresAutovacuum"/>): this store is where the policy is
+/// applied, because it is the store created first and the one whose table is rewritten every checkpoint cycle.
+/// <c>snapshots</c> gets a threshold-driven autovacuum policy (five live rows of ~0.15 MB each, so a dead row is
+/// 0.15 MB and the default's ~51-dead-tuple trigger would hold ~7 MB of dead captures), re-applied on <b>every</b>
+/// start so a database that predates it is brought up to date without a migration. The projection documents are a
+/// different case and are <b>not</b> covered here: they are Marten's <c>mt_doc_*</c> tables, which nothing of ours
+/// may touch, and the autovacuum GUCs cannot be set at database or role level either (they are SIGHUP context), so
+/// they keep the server default unless an operator sets it in the server configuration — stated in the plan (§5,
+/// P4 (3)) rather than claimed as applied.
+/// </para>
 /// </summary>
 public sealed partial class PostgresSnapshotStore : ISnapshotStore, IDisposable
 {
@@ -90,17 +102,26 @@ public sealed partial class PostgresSnapshotStore : ISnapshotStore, IDisposable
 
         var table = QualifiedTable();
         await using var connection = await dataSource.OpenConnectionAsync(ct);
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"""
-            CREATE TABLE IF NOT EXISTS {table} (
-                tick bigint NOT NULL,
-                schema_version integer NOT NULL,
-                snapshot_json text NOT NULL,
-                created_at timestamptz NOT NULL DEFAULT now()
-            );
-            CREATE INDEX IF NOT EXISTS {TickIndexName} ON {table} (tick DESC);
-            """;
-        await command.ExecuteNonQueryAsync(ct);
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = $"""
+                CREATE TABLE IF NOT EXISTS {table} (
+                    tick bigint NOT NULL,
+                    schema_version integer NOT NULL,
+                    snapshot_json text NOT NULL,
+                    created_at timestamptz NOT NULL DEFAULT now()
+                );
+                CREATE INDEX IF NOT EXISTS {TickIndexName} ON {table} (tick DESC);
+                """;
+            await command.ExecuteNonQueryAsync(ct);
+        }
+
+        // Postgres maintenance (P4). This runs on every start, not only when the table is created, so an existing
+        // database gets the policy on the next boot; it is idempotent and it moves no schema version. It covers the
+        // table this store owns and nothing else: the projection documents are Marten's tables, which no statement
+        // of ours may touch, and the autovacuum GUCs cannot be set at database level either — see the plan (§5,
+        // P4 (3)) for the server-configuration step an operator takes instead.
+        await PostgresAutovacuum.ApplyToTableAsync(connection, table, PostgresAutovacuum.Snapshots, logger, ct);
 
         initialized = true;
     }

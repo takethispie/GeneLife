@@ -305,10 +305,17 @@ builder.Services.AddSingleton<ISnapshotStore>(provider => new PostgresSnapshotSt
 // The world's tile plane is the other table in that database (P1, docs/plans/event-sourced-world-state.md
 // §3.2 and §5): `map_planes`, one row per world identity, beside `snapshots`. It is written when the ground
 // is created or changes and read only at boot, where the loader decodes it instead of generating the plane
-// — generation was 265.5 s of a 3 m 59 s boot.
+// — generation was 265.5 s of a 3 m 59 s boot. Retention (P4): every world identity used to leave a full
+// ~10-20 MB plane behind that nothing read again; each plane write now keeps the newest
+// Persistence:MapPlanes:Keep rows (2 by default) and prunes the rest in its own transaction, never the plane
+// the newest save points at. 0 keeps every plane.
+builder.Services.Configure<MapPlaneRetentionOptions>(
+    builder.Configuration.GetSection(MapPlaneRetentionOptions.SectionName));
 builder.Services.AddSingleton<IMapPlaneStore>(provider => new PostgresMapPlaneStore(
     provider.GetRequiredService<IDocumentStore>(),
-    connectionString));
+    connectionString,
+    provider.GetRequiredService<IOptions<MapPlaneRetentionOptions>>().Value,
+    provider.GetRequiredService<ILogger<PostgresMapPlaneStore>>()));
 
 // Stream compaction (P3, docs/plans/event-sourced-world-state.md §4): once per in-game month, at the
 // month boundary and off the tick thread, retire the events a projection document already holds. The

@@ -328,7 +328,11 @@ when it runs and proves plane and journal consistent after it, with sampled chun
 
 **Postgres maintenance** is the third, unglamorous item: the event table is append-only between
 compactions and does not bloat much, but the projection/snapshot documents are rewritten every cycle and
-leave dead tuples, so autovacuum thresholds (or a scheduled `VACUUM (ANALYZE)`) need setting.
+leave dead tuples, so autovacuum thresholds (or a scheduled `VACUUM (ANALYZE)`) need setting. **That is now
+set for the two tables this application owns** — §5, P4 (3): per-table thresholds on `snapshots` and
+`map_planes`, applied at startup. The projection documents are Marten's tables, which no statement of ours may
+touch, and the autovacuum GUCs cannot be set at database level either, so they keep the server default unless an
+operator sets it in the server configuration — the exact step is in §5, P4 (3).
 
 ## 5. Phases
 
@@ -611,6 +615,101 @@ autovacuum/VACUUM policy for the snapshot and projection documents, which are re
 cycle — a setting, not a measurement. **Snapshot retention landed here:** the `snapshots` table keeps the
 newest **N = 5** rows (`Persistence:Snapshots:Keep`, 5 by default, `0` keeps everything), pruned in each
 save's own transaction, so the table is N × payload rather than N rows per 30 s forever.
+
+**P4 — landed, in three parts.**
+
+**(1) `map_planes` no longer accumulates dead planes.** Every world identity — a spec hash, a generator version and a
+pass manifest — writes a full plane row, and nothing pruned one, so each regenerated or replaced world left a
+~10–20 MB plane behind that nobody reads again: `Load` returns only the rows claiming the spec hash a save names, and
+the loader decodes only the one whose identity the pointer matches. The table now keeps the newest **N = 2** rows
+(`Persistence:MapPlanes:Keep`, 2 by default, `0` keeps every plane), pruned in the transaction that writes the plane
+and in the same shape as snapshot retention: the rows to keep are chosen with `LIMIT @keep`, the cut is the oldest
+*kept* `created_at` rather than a row position, and two identities are excluded unconditionally — the row just
+written and the row the newest save still points at, because the pointer moves to the new row only after the write
+succeeds and the next capture is what records it. A concurrent or out-of-order write therefore makes the pruner
+delete fewer rows, never more. Every write that prunes logs one line with the rows removed, the keep bound, the
+oldest `created_at` kept and the two identities it protected, because a pruner that stops is indistinguishable from
+a table that stopped growing. **Why two:** a plane is read once per boot, not once per capture, and the only plane a
+boot can use is the one the newest save names — plus the identity it replaced, which is the only other plane a
+surviving snapshot could name (a generator-version bump that kept the spec hash, or a world replacement that failed
+between the plane write and the snapshot write). Beyond that an older plane is not rollback depth — the snapshot
+journal is — it is bytes nothing can resolve. The bound is the newest two planes plus, at most, the one the newest
+save still points at — three rows, ~30–60 MB — instead of one plane per world, forever.
+
+**(2) When the plane is rewritten, and what proves it.** The row is rewritten in place on three paths, and only
+those: world creation, an accepted `POST /api/map/edits` commit whose `TilesChanged` is non-zero, and the belt in
+`SaveSnapshot` for a world that reaches a capture with no pointer. A chunk-store bake is not a fourth path —
+`ChunkStore.Write` bakes inside the edit commit, so the same write covers it. A rewrite re-encodes the **whole**
+plane (`MapPlaneCodec.Encode` walks every chunk of the world) and recomputes the payload's SHA-256, so **an
+edit-heavy run pays one full encode, one full payload write and one full digest per accepted edit commit** —
+O(plane) per commit, not O(tiles changed). That is bounded by the edit rate, not by the tick rate: a capture never
+rewrites the plane.
+
+After a rewrite the plane is proved by three checks in `MapPlaneCodec.Resolve`, all of them refusals rather than
+repairs: **identity** — the row whose spec hash, generator version and pass manifest equal the pointer's
+(`MapPlaneRefusedException.WrongIdentity`); the **digest** — SHA-256 over the payload, recomputed at boot and
+compared with the pointer's (`BadDigest`); and the **dimensions** — the payload's own header restates the extent the
+save names (`WrongDimensions`). Together they prove the stored payload is intact and is *this* world's plane.
+
+**What they do not prove, stated rather than implied: plane/journal consistency after a rewrite is not checked.**
+Nothing compares the decoded plane with a replay of the chunk store's journal, and the "sampled chunk digests after
+an edit-heavy run" this phase asked for is evidence nobody has produced. Consistency holds by construction instead:
+the plane is encoded from the same dense array the journal's writes patch in place, and a journal delta carries a
+tile's *absolute* value, so replaying the journal onto a plane that already contains the edit is idempotent — and a
+plane one edit behind is brought forward by the same replay. A plane encoded from the wrong array would still match
+its own digest, and that is the gap: it is recorded here, and in the comment beside the plane store, rather than
+covered by a check that does not exist. The sampled-digest evidence is the follow-up that would close it.
+
+**(3) Postgres maintenance: a setting where we own the table, and an operator step where we do not.** Two shapes of
+churn leave dead tuples: the projection documents are upserted every checkpoint cycle (a few thousand rows every
+~30 s), and retention *deletes* rows from `snapshots` and `map_planes`, whose rows are large (~0.15 MB a capture,
+~10–20 MB a plane). Autovacuum's default trigger is `50 + 0.2 × live_rows`, which is tuned for many small rows: on a
+five-row `snapshots` table it waits for ~51 dead captures (~7 MB), and on a two-row `map_planes` table for ~51 dead
+planes (~750 MB). So both of our tables are **threshold-driven with the scale factor at or near zero** — collect
+after 20 dead rows on `snapshots`, after 2 on `map_planes` — set by `PostgresAutovacuum` from the stores'
+`InitializeAsync`, on **every** start rather than only when a table is created, so a database that predates the
+policy gets it on the next boot with no migration and no schema version moving. A table we own that we cannot alter
+(the application's role is not its owner) is logged as a warning with the exact `ALTER TABLE … SET (…)` to run, and
+startup continues; that instruction is reachable, because a storage parameter is not a SIGHUP GUC.
+
+**The projection documents are not covered by that, and this plan does not claim they are.** They are Marten's
+`mt_doc_*` tables, which nothing of ours reads or writes — not even a read — because the schema moves between
+versions, so a per-table `ALTER TABLE` on them is exactly the access the ruling forbids. The other obvious route does
+not exist either: the autovacuum GUCs are **SIGHUP context**, so Postgres refuses them at database and role level
+outright — `ALTER DATABASE … SET autovacuum_vacuum_threshold = 100` fails with `parameter
+"autovacuum_vacuum_threshold" cannot be changed now`, and the same for `autovacuum_vacuum_scale_factor` and
+`autovacuum_naptime` — so there is no privilege an operator could grant to make it work, and no such statement ships
+in the code. **The document tables therefore keep the server default.** The one place the setting can live is the
+server configuration, and for the compose file this plan ships with that is the container command — the added lines
+are this `command:` block in the `postgres:` service of `docker-compose.yml`, nothing else in the file changes:
+
+    services:
+      postgres:
+        image: postgres:16
+        command:
+          - postgres
+          - -c
+          - autovacuum_vacuum_scale_factor=0.05
+          - -c
+          - autovacuum_vacuum_threshold=100
+          - -c
+          - autovacuum_analyze_scale_factor=0.1
+          - -c
+          - autovacuum_analyze_threshold=100
+
+(equivalently, the same four keys in `postgresql.conf`). It is **not applied here**: `docker-compose.yml` is the dev
+environment's own file and editing it is a separate decision, so this is stated as the operator step rather than
+taken. The values are deliberately looser than our two tables' — the document tables hold thousands of rows, so a
+scale factor does the work there — and leaving them at the server default is defensible for a store of this size;
+what must not happen is this plan asserting they were set.
+
+**The honest operator story for bloat that already exists.** Autovacuum reclaims space for *reuse*, not for the
+filesystem: a table that has already bloated stays that size on disk. Reclaiming it is a one-off `VACUUM FULL` or
+`pg_repack`, and both are decisions with a cost rather than a maintenance step: `VACUUM FULL` rewrites the table
+under an **ACCESS EXCLUSIVE lock**, so every read and write of it blocks for the duration, and it needs free space
+equal to the table's size; `pg_repack` does the same job online, needs the extension installed and the same free
+space, and still takes a brief exclusive lock at the end. Neither is prescribed here — the policy above stops the
+growth, and whether an existing database is worth that lock is the operator's call.
 
 ## 6. Acceptance — by hand, for this work only
 
