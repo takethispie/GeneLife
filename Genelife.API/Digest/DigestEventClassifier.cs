@@ -50,6 +50,14 @@ public static class DigestEventClassifier
         typeof(UnitConditionAssessed),
         typeof(UnitsHeldForArrival),
         typeof(UtilityMeterRead),
+        // P1n's state folds: a pregnancy's monthly care and risk are the state the loader reads (one row per
+        // pregnancy per month, and a generated world has dozens), and a trust's guardian pointer and the player's
+        // respawn pointer are internal identifiers, not changes anyone is told about. A trust opening, a trust
+        // releasing, a state-care placement and an estate's settlement stay in the digest — those are real events
+        // in a family's life.
+        typeof(PregnancyProgressed),
+        typeof(TrustGuardianReassigned),
+        typeof(PlayerRespawnChildCreated),
         typeof(EconomySnapshotTaken),
         typeof(HousingSnapshotTaken),
         typeof(ConsumptionMetricsRecorded),
