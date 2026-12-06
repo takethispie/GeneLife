@@ -43,26 +43,6 @@ public class RelationshipPersistenceTests
         Assert.Equal(6, restoredAgain.Relationships.ComponentCount);
     }
 
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void SchemaSixSavesMigrateWithNoRelationships()
-    {
-        var created = CreateEngine();
-        using var engine = created.Engine;
-        var state = engine.CaptureState(engine.NetworkIds);
-        engine.Shutdown();
-
-        state.SchemaVersion = 6;
-        state.Relationships.Clear();
-        state.RelationshipOptions = null;
-        SnapshotMigrations.Upgrade(state, 6);
-
-        using var restored = new SimulationEngine();
-        restored.Restore(state, restored.NetworkIds);
-
-        Assert.Equal(0, restored.Relationships.ComponentCount);
-        Assert.NotNull(state.RelationshipOptions);
-    }
-
     private static (SimulationEngine Engine, ulong FirstId, ulong SecondId, ulong ChildId) CreateEngine()
     {
         var engine = new SimulationEngine();

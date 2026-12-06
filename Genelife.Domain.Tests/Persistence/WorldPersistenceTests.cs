@@ -9,8 +9,9 @@ namespace Genelife.UnitTests.Persistence;
 
 /// <summary>
 /// P4's acceptance gates for the world save (<c>docs/plans/worldgen-rewrite/README.md</c> §4): the
-/// mutable world survives a reload, an old spec-only save still restores, the spec is explicit and
-/// verifies itself by name, a different generator is refused, and persistence does not sit on the tick.
+/// mutable world survives a reload, the spec is explicit and verifies itself by name, a different
+/// generator is refused, and persistence does not sit on the tick. (Schema upgrades are gone: P0 removed
+/// the migration ladder, so there is no old-save path left to assert.)
 /// </summary>
 public class WorldPersistenceTests
 {
@@ -104,72 +105,6 @@ public class WorldPersistenceTests
         var storeAfter = restored.MapContext!.Generated.ChunkStore!;
         Assert.Equal(bytesBefore, storeAfter.BakedRecord(chunk)!.Bytes.ToArray());
         Assert.Equal(storeBefore.Materialise(chunk), storeAfter.Materialise(chunk));
-    }
-
-    /// <summary>
-    /// Schema 18 compatibility: an old spec-only save (no chunks, no spec object) upgrades to 19 and
-    /// restores with no edits and no error — exactly today's regenerate-from-spec behaviour. The payload
-    /// is round-tripped through the real SQLite snapshot store, whose LoadLatest runs the migration.
-    /// </summary>
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void Schema_18_spec_only_save_restores_with_no_edits()
-    {
-        using var original = NewEngine(seed: 5);
-        original.Initialize();
-        var current = original.CaptureState(original.NetworkIds);
-
-        var legacy = JsonRoundTrip(current);
-        legacy.SchemaVersion = 18;
-        legacy.Map.Spec = null;
-        legacy.Map.GeneratorVersion = 0;
-        legacy.Map.PassManifest = string.Empty;
-        legacy.Map.SpecFieldDigests = [];
-        legacy.Map.EditRevision = 0;
-        legacy.Map.ChunkRevisions = [];
-        legacy.Map.BakedChunks = [];
-        legacy.Map.Journal = [];
-        legacy.Tick = 3;
-
-        var path = Path.Combine(Path.GetTempPath(), $"genelife-p4-v18-{Guid.NewGuid():N}.db");
-        try
-        {
-            using (var snapshots = new SnapshotStore(
-                Microsoft.Extensions.Options.Options.Create(new SnapshotStoreOptions { DatabasePath = path })))
-            {
-                snapshots.InitializeAsync().GetAwaiter().GetResult();
-                snapshots.Save(legacy);
-
-                var migrated = snapshots.LoadLatest();
-                Assert.NotNull(migrated);
-                Assert.Equal(PersistedWorldState.CurrentSchemaVersion, migrated!.SchemaVersion);
-                Assert.Equal(18, migrated.MigratedFromVersion);
-                Assert.NotNull(migrated.Map.Spec);
-                Assert.Equal(0, migrated.Map.EditRevision);
-                Assert.Empty(migrated.Map.BakedChunks);
-                Assert.Empty(migrated.Map.Journal);
-
-                using var restored = new SimulationEngine();
-                restored.Restore(migrated, restored.NetworkIds);
-
-                var store = restored.MapContext!.Generated.ChunkStore!;
-                Assert.Equal(0, store.EditRevision);
-                Assert.Equal(0, store.BakedChunkCount);
-                Assert.Equal(0, store.Journal.Count);
-
-                // And the regenerated world is the same world the v18 save described.
-                Assert.Equal(
-                    MapGenerator.ComputeSignature(
-                        new MapOptions { MapId = legacy.Map.MapId, Version = legacy.Map.Version, Seed = legacy.Map.Seed, Width = legacy.Map.Width, Height = legacy.Map.Height, TileSize = legacy.Map.TileSize },
-                        MapGenerationOptions.Default),
-                    legacy.Map.CanonicalSignature);
-            }
-        }
-        finally
-        {
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-            if (File.Exists(path))
-                File.Delete(path);
-        }
     }
 
     /// <summary>

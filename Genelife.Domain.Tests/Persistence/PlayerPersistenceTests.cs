@@ -175,24 +175,4 @@ public class PlayerPersistenceTests
         Assert.Equal(leaseOfferId, secondLife.LeaseOfferId);
     }
 
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void SchemaElevenSaveGainsPlayerProfilesFromControlledGenoses()
-    {
-        using var engine = new SimulationEngine();
-        engine.Initialize();
-        var genosNetworkId = engine.EnsurePlayerGenos("migrating-player");
-        var state = engine.CaptureState(engine.NetworkIds);
-        engine.Shutdown();
-
-        state.SchemaVersion = 11;
-        state.PlayerProfiles.Clear();
-        state.PlayerLives.Clear();
-        state.FamilyInvitations.Clear();
-        SnapshotMigrations.Upgrade(state, 11);
-
-        var profile = Assert.Single(state.PlayerProfiles);
-        Assert.Equal("migrating-player", profile.PlayerId);
-        Assert.Equal(genosNetworkId, profile.GenosNetworkId);
-        Assert.Contains(state.PlayerLives, life => life.GenosNetworkId == genosNetworkId);
-    }
 }

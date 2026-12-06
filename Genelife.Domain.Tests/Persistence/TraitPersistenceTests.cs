@@ -29,57 +29,6 @@ public class TraitPersistenceTests
     }
 
     [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void MigrationBackfillsTraitsDeterministicallyAndIsStableOnSecondRestore()
-    {
-        var options = new GeneticsOptions { MutationRate = 0.07m };
-        var (state, ids, _) = CreateCapturedState(options);
-
-        state.SchemaVersion = 5;
-        foreach (var genos in state.Genoses)
-        {
-            genos.TraitsMigrated = false;
-            genos.EyeColor = 0;
-            genos.HairColor = 0;
-            genos.Handedness = 0;
-            genos.Morphotype = 0;
-            genos.Aptitude = 0;
-            genos.HeightPotential = 0;
-            genos.Sex = 0;
-            genos.Temperament = 0;
-        }
-
-        SnapshotMigrations.Upgrade(state, 5);
-
-        using var first = new SimulationEngine();
-        first.Restore(state, first.NetworkIds);
-
-        var migrated = new Dictionary<ulong, Traits>();
-        foreach (var genos in state.Genoses)
-        {
-            Assert.True(first.NetworkIds.TryGetEntity(new NetworkId(genos.NetworkId), out var entity));
-            var traits = first.World!.Get<Traits>(entity);
-            TraitValidation.EnsureValid(traits, genos.NetworkId);
-            migrated[genos.NetworkId] = traits;
-
-            var expected = TraitsGenerator.Create(
-                state.RandomSeed, genos.NetworkId, TraitSource.Migration, first.Economy!.Genetics);
-            Assert.Equal(expected, traits);
-        }
-
-        var secondState = first.CaptureState(first.NetworkIds);
-        first.Shutdown();
-
-        using var second = new SimulationEngine();
-        second.Restore(secondState, second.NetworkIds);
-
-        foreach (var (networkId, expected) in migrated)
-        {
-            Assert.True(second.NetworkIds.TryGetEntity(new NetworkId(networkId), out var entity));
-            Assert.Equal(expected, second.World!.Get<Traits>(entity));
-        }
-    }
-
-    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void UndefinedStoredTraitFailsRestoreWithDescriptiveError()
     {
         var (state, _, _) = CreateCapturedState(new GeneticsOptions());

@@ -59,42 +59,6 @@ public class SocialPersistenceTests
     }
 
     [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void SchemaFourteenMigratesToEmptySocialStateAndDefaultPrivacy()
-    {
-        var state = new PersistedWorldState
-        {
-            SchemaVersion = 14,
-            PlayerProfiles =
-            [
-                new PersistedPlayerProfile
-                {
-                    PlayerId = "alice",
-                    ContinuationPolicy = "Heir"
-                }
-            ]
-        };
-
-        SnapshotMigrations.Upgrade(state, 14);
-
-        Assert.Equal(19, PersistedWorldState.CurrentSchemaVersion);
-        Assert.Equal(19, state.SchemaVersion);
-        Assert.Empty(state.SocialEdges);
-        Assert.Empty(state.SocialRequests);
-        Assert.Empty(state.SocialRestrictions);
-        Assert.Single(state.SocialSettings);
-        var setting = Assert.Single(state.SocialSettings);
-        Assert.Equal("alice", setting.PlayerId);
-        Assert.True(setting.ShowDisplayName);
-        Assert.True(setting.AllowNearbyForNonFriends);
-
-        using var restored = new SimulationEngine();
-        restored.Restore(state, restored.NetworkIds);
-        Assert.Empty(restored.SocialGraph.AdminEdges());
-        Assert.Empty(restored.SocialGraph.AdminRequests());
-        restored.Shutdown();
-    }
-
-    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void AuditStoreRebuildsReportsForANewGraphInstance()
     {
         var audit = new InMemorySocialAuditStore();
