@@ -578,7 +578,9 @@ whole month passes without a completed boundary.
 stored plane is rewritten and how plane and journal are proved consistent after it, evidenced by
 sampled chunk digests after an edit-heavy run. (b) Postgres maintenance: set and document the
 autovacuum/VACUUM policy for the snapshot and projection documents, which are rewritten every checkpoint
-cycle — a setting, not a measurement.
+cycle — a setting, not a measurement. **Snapshot retention landed here:** the `snapshots` table keeps the
+newest **N = 5** rows (`Persistence:Snapshots:Keep`, 5 by default, `0` keeps everything), pruned in each
+save's own transaction, so the table is N × payload rather than N rows per 30 s forever.
 
 ## 6. Acceptance — by hand, for this work only
 

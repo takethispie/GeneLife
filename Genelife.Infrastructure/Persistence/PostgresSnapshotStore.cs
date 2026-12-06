@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Marten;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace Genelife.Api.Persistence;
@@ -21,6 +22,15 @@ namespace Genelife.Api.Persistence;
 /// bags, tick, chunk store and journal, metric histories, the plane pointer and the ten collections a load still
 /// reads. Entity state lives once, in the documents, and never rides this payload — which is what took a capture
 /// from 5.87 MB to kilobytes.
+///
+/// <para>
+/// <b>Retention</b> (<see cref="SnapshotRetentionOptions"/>): each <see cref="Save"/> keeps the newest
+/// <c>Persistence:Snapshots:Keep</c> rows — five by default — and deletes the rest in the same transaction as its
+/// insert, so the journal is bounded by the payload and not by how long the world runs. The save that prunes logs
+/// how many rows it removed and the oldest tick it kept; a pruner that stops is therefore visible as a line that
+/// stops appearing, and a table that stopped growing is not mistaken for one that never grew. <c>Keep: 0</c> is the
+/// documented escape hatch that keeps every row.
+/// </para>
 /// </summary>
 public sealed partial class PostgresSnapshotStore : ISnapshotStore, IDisposable
 {
@@ -45,11 +55,26 @@ public sealed partial class PostgresSnapshotStore : ISnapshotStore, IDisposable
     /// </summary>
     private readonly NpgsqlDataSource dataSource;
 
+    /// <summary>
+    /// The newest <c>Keep</c> snapshots survive a save, counted from the highest tick down. Clamped at zero, where
+    /// zero means "keep every snapshot": a negative setting is read as the escape hatch rather than as "delete
+    /// everything", because the safe direction for a pruner is fewer rows.
+    /// </summary>
+    private readonly int keepSnapshots;
+
+    private readonly ILogger<PostgresSnapshotStore>? logger;
+
     private bool initialized;
 
-    public PostgresSnapshotStore(IDocumentStore documentStore, string connectionString)
+    public PostgresSnapshotStore(
+        IDocumentStore documentStore,
+        string connectionString,
+        SnapshotRetentionOptions? retention = null,
+        ILogger<PostgresSnapshotStore>? logger = null)
     {
         this.documentStore = documentStore;
+        keepSnapshots = Math.Max(0, retention?.Keep ?? SnapshotRetentionOptions.DefaultKeep);
+        this.logger = logger;
         dataSource = NpgsqlDataSource.Create(connectionString);
     }
 
@@ -80,6 +105,11 @@ public sealed partial class PostgresSnapshotStore : ISnapshotStore, IDisposable
         initialized = true;
     }
 
+    /// <summary>
+    /// Writes one capture and prunes the journal to its bound — both in <b>one transaction</b>, so a save cannot
+    /// commit its row while the prune is lost. A store that kept every row grows ~18 MB/hour and ~430 MB/day at P2's
+    /// ~0.15 MB per capture (P4); this is the bound that stops it.
+    /// </summary>
     public void Save(PersistedWorldState state)
     {
         EnsureInitialized();
@@ -87,13 +117,86 @@ public sealed partial class PostgresSnapshotStore : ISnapshotStore, IDisposable
         var json = JsonSerializer.Serialize(state, JsonOptions);
 
         using var connection = dataSource.OpenConnection();
+        using var transaction = connection.BeginTransaction();
+
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText =
+                $"INSERT INTO {QualifiedTable()} (tick, schema_version, snapshot_json) VALUES (@tick, @version, @json)";
+            command.Parameters.AddWithValue("tick", state.Tick);
+            command.Parameters.AddWithValue("version", state.SchemaVersion);
+            command.Parameters.AddWithValue("json", json);
+            command.ExecuteNonQuery();
+        }
+
+        Prune(connection, transaction, state.Tick);
+
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// Keeps the newest <see cref="keepSnapshots"/> rows by <c>tick DESC</c> and deletes the rest, in the transaction
+    /// that just wrote <paramref name="writtenTick"/>.
+    ///
+    /// <para>
+    /// <b>The delete is a bound, not a sweep, and it deletes fewer rather than more when the journal is
+    /// ambiguous.</b> The rows to keep are chosen first (<c>LIMIT @keep</c>), and the cut is the oldest <i>kept
+    /// tick</i>, never a row position: rows sharing that tick on the boundary are kept whole. Every row at or above
+    /// the tick just written is kept unconditionally, so neither the row this save wrote nor a newer row a
+    /// concurrent save committed — the row <see cref="LoadLatest"/> would return — can be removed here, even if an
+    /// out-of-order save put the new row below the bound. A save that finds nothing beyond the bound deletes
+    /// nothing and says nothing.
+    /// </para>
+    /// </summary>
+    private void Prune(NpgsqlConnection connection, NpgsqlTransaction transaction, long writtenTick)
+    {
+        // 0 is the documented escape hatch: keep every snapshot, prune nothing.
+        if (keepSnapshots <= 0)
+            return;
+
         using var command = connection.CreateCommand();
-        command.CommandText =
-            $"INSERT INTO {QualifiedTable()} (tick, schema_version, snapshot_json) VALUES (@tick, @version, @json)";
-        command.Parameters.AddWithValue("tick", state.Tick);
-        command.Parameters.AddWithValue("version", state.SchemaVersion);
-        command.Parameters.AddWithValue("json", json);
-        command.ExecuteNonQuery();
+        command.Transaction = transaction;
+        command.CommandText = $"""
+            WITH kept AS (
+                SELECT tick
+                FROM {QualifiedTable()}
+                ORDER BY tick DESC
+                LIMIT @keep
+            ),
+            pruned AS (
+                DELETE FROM {QualifiedTable()} doomed
+                WHERE doomed.tick < @written_tick
+                  AND doomed.tick < (SELECT min(tick) FROM kept)
+                RETURNING doomed.tick
+            )
+            SELECT (SELECT count(*) FROM pruned), (SELECT min(tick) FROM kept)
+            """;
+        command.Parameters.AddWithValue("keep", keepSnapshots);
+        command.Parameters.AddWithValue("written_tick", writtenTick);
+
+        long prunedRows;
+        long oldestKeptTick;
+        using (var reader = command.ExecuteReader())
+        {
+            // The insert above guarantees at least one kept row, so a result row always exists.
+            if (!reader.Read())
+                return;
+
+            prunedRows = reader.GetInt64(0);
+            oldestKeptTick = reader.IsDBNull(1) ? writtenTick : reader.GetInt64(1);
+        }
+
+        if (prunedRows == 0)
+            return;
+
+        // One line per save that prunes, so the bound is observable: a line that stops appearing is a pruner that
+        // stopped, and is not mistaken for a table that was never growing.
+        logger?.LogInformation(
+            "Snapshot retention (P4) removed {PrunedRows} row(s) from the snapshot journal and kept the newest {Keep}; "
+            + "oldest tick kept {OldestKeptTick}, this save at tick {Tick}. Unpruned, the table grows ~18 MB/hour, "
+            + "~430 MB/day.",
+            prunedRows, keepSnapshots, oldestKeptTick, writtenTick);
     }
 
     public PersistedWorldState? LoadLatest()
