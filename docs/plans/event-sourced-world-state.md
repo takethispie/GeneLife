@@ -123,6 +123,32 @@ whole" ruling, and it is the right reversal: without it the log is the save and 
 a day at the current cadence); with it the log is the save and stays bounded, because folded events
 become a snapshot the loader reads in their place.
 
+**4.0 There is already an event-store maintenance service, and it DELETES.**
+
+Found while implementing P0: `Genelife.Infrastructure/Persistence/EventStoreMaintenanceService.cs`
+(from #180, enabled by default, sweeping every 5 minutes) does two jobs:
+
+- a **growth guard** - warns when the store grows past `MaxEventsPerMinute` (20 000) or `MaxEvents`
+  (10 000 000), against the PO's "never a database that big that fast" requirement (the store once
+  reached **47 GB / 90M rows**, found by a human rather than by the system);
+- **age-based retention** - deletes events older than `RetentionDays` (**7**) in bounded batches, then
+  deletes the streams left empty.
+
+**That second job contradicts "events are the save".** If the events are the state, deleting everything
+older than seven days deletes world state, and a stream whose events are gone is a stream that cannot be
+loaded. So this plan's ruling is not "turn on compaction alongside retention": it is **retention must
+become compaction's business**:
+
+- **age-based deletion is disabled** (or limited to events compaction has already retired) - a fold is
+  what makes an event safe to delete, and nothing else is;
+- the **growth guard stays** and gains the thresholds of the event-sourced model: the budget becomes
+  "one compaction interval's worth of live events plus snapshots", and a breach means compaction is not
+  running, which is exactly the alarm §4 asks for;
+- **one policy, not two.** The service must not have its own opinion about events the plan needs.
+
+Until that is reconciled, **the existing sweep is a live data-loss path for the new model** - P0 does not
+change it, but P3 must, and P0's merge note says so.
+
 **How it works, and what it needs first.**
 
 - **Compaction folds a stream, so a stream has to be an aggregate.** Measured on the dev database
@@ -209,10 +235,13 @@ the plane plus the small non-entity state that is not derivable (spec, seed, opt
 store and journal, metric histories — ~15–40 KB today). Exit: a save is kilobytes plus the plane
 reference, not 5.87 MB.
 
-**P3 — stream compaction, once per in-game month.** One compaction pass per aggregate at the **month
-boundary** (`IsMonthBoundary`), after the month's save and off the tick thread: fold, replace the
-snapshot, delete the folded events, stamp `compacted_version`. Exit: a world runs across a month
-boundary, is restarted, and comes back — server starts, client connects, nothing crashes.
+**P3 — stream compaction, once per in-game month, and one retention policy.** One compaction pass per
+aggregate at the **month boundary** (`IsMonthBoundary`), after the month's save and off the tick thread:
+fold, replace the snapshot, delete the folded events, stamp `compacted_version`. Reconcile the existing
+`EventStoreMaintenanceService` with it (§4.0): age-based deletion off or rewritten as "delete only what
+compaction retired", the growth guard retuned to the event-sourced budget, one policy in one place.
+Exit: a world runs across a month boundary, is restarted, and comes back — server starts, client
+connects, nothing crashes — and no sweep deletes an event compaction has not retired.
 
 **P4 — the plane's own compaction and Postgres maintenance.** (a) Chunk-store baking: state when the
 stored plane is rewritten and how plane and journal are proved consistent after it, evidenced by
@@ -239,6 +268,10 @@ because a corrupt save is refused, not repaired.
 - **Compaction is a state operation, not a cache eviction.** The folded snapshot *is* the stream
   afterwards; a wrong fold destroys history irreversibly. It must be proven by fold-then-replay-tail
   against the pre-compaction world before it is switched on.
+- **A 7-day delete sweep is running today.** `EventStoreMaintenanceService` removes events older than
+  `RetentionDays` (7) every five minutes; under events-as-the-save that is silent state loss, and it is
+  live until P3 reconciles it. This is the most dangerous line in the plan and it must not be inherited
+  by default.
 - **Compaction silently not running is the old world again.** If it stops, growth returns to ~1-2 GB a
   day and the replay tail grows without limit; that must be a metric with an alert.
 - **A monthly cadence means a long tail, and a long tail is boot time.** The four hours between
