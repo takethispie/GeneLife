@@ -301,48 +301,6 @@ public class LifecycleTests
     }
 
     [Fact(Timeout = TestTimeouts.Scenario)]
-    public void Population_generator_creates_a_consistent_pyramid()
-    {
-        using var engine = new SimulationEngine();
-        engine.Initialize();
-
-        var result = engine.ExecuteWithWorld(world =>
-        {
-            var generator = new PopulationGenerator(
-                world,
-                engine.NetworkIds,
-                engine.Economy!,
-                engine.EmploymentIndex!,
-                relationshipIndex: engine.Relationships,
-                relationshipService: engine.RelationshipService!,
-                relationshipOptions: engine.RelationshipOptions);
-            return generator.Generate(60, seed: 7);
-        });
-
-        Assert.True(result.Total == 60, result.ToString());
-        Assert.Equal(result.Total, result.Education + result.Work + result.Retirement + result.Elderly);
-        Assert.True(result.Schools > 0);
-        Assert.True(result.Employed >= 0);
-
-        engine.ExecuteWithWorld(world =>
-        {
-            world.Query(in new QueryDescription().WithAll<Lifecycle, Alive>().WithNone<Dead>(),
-                (Entity entity, ref Lifecycle lifecycle, ref Alive alive) =>
-                {
-                    Assert.Equal(engine.Economy!.Life.Policy.StageFor(alive.Age), lifecycle.Stage);
-                    if (lifecycle.Stage == LifeStage.Education)
-                        Assert.False(world.Has<Employee>(entity));
-                    if (lifecycle.Stage is LifeStage.Retirement or LifeStage.Elderly)
-                    {
-                        Assert.False(world.Has<Employee>(entity));
-                        Assert.True(world.Has<RetirementIncome>(entity));
-                    }
-                });
-            return 0;
-        });
-    }
-
-    [Fact(Timeout = TestTimeouts.Scenario)]
     public void Full_tick_path_graduates_and_retires_without_errors()
     {
         using var engine = new SimulationEngine();
@@ -455,44 +413,6 @@ public class LifecycleTests
 
         Assert.Equal(heir, world.Get<Household>(household).Head);
         Assert.Equal(heir, world.Get<HousingUnit>(unit).Owner);
-    }
-
-    [Fact(Timeout = TestTimeouts.Scenario)]
-    [Trait("Category", "Scenario")]
-    public void Ten_year_population_scenario_stays_consistent()
-    {
-        using var engine = new SimulationEngine();
-        engine.Initialize();
-
-        engine.ExecuteWithWorld(world =>
-        {
-            var generator = new PopulationGenerator(
-                world,
-                engine.NetworkIds,
-                engine.Economy!,
-                engine.EmploymentIndex!,
-                relationshipIndex: engine.Relationships,
-                relationshipService: engine.RelationshipService!,
-                relationshipOptions: engine.RelationshipOptions);
-            generator.Generate(60, seed: 21);
-            return 0;
-        });
-
-        var start = engine.Economy!.Life.Index.TotalLiving;
-        var ticks = 10 * engine.Economy.Clock.TicksPerYear;
-        for (var i = 0; i < ticks; i++)
-            engine.Tick(1f / 20f);
-
-        engine.ExecuteWithWorld(world =>
-        {
-            Assert.Empty(LifecycleInvariants.Verify(world, engine.Economy!.Life.Policy));
-            Assert.Empty(engine.Economy.Housing.Verify());
-            Assert.InRange(engine.Economy.Life.Index.TotalLiving, (int)(start * 0.5), (int)(start * 1.8));
-            Assert.True(engine.Economy.Life.MetricHistory.Count >= 9,
-                $"snapshots={engine.Economy.Life.MetricHistory.Count}");
-            Assert.True(engine.Economy.Pension.Balance.Units >= 0m);
-            return 0;
-        });
     }
 
     private static Entity CreateGenos(

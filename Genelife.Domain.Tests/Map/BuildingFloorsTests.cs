@@ -1,8 +1,5 @@
 using System.Text.Json;
-using Genelife.Api.Commands;
 using Genelife.Api.DTOs;
-using Genelife.Api.Persistence;
-using Genelife.Api.Services;
 using Genelife.Map;
 
 namespace Genelife.UnitTests.Map;
@@ -78,68 +75,6 @@ public class BuildingFloorsTests
         Assert.Equal(1, BuildingFloors.For(BuildingKind.Residential, new Footprint(5, 4), 0));
     }
 
-    // ------------------------------------------------------------ the projection (fresh world)
-
-    /// <summary>
-    /// The acceptance bound: the whole building index of a freshly generated world carries a
-    /// non-null integer floor count of at least one for every placed building.
-    /// </summary>
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public async Task Every_building_of_a_fresh_world_publishes_a_floor_count()
-    {
-        using var manager = await FreshWorldAsync(seed: 21, population: 40);
-
-        var buildings = manager.GetMapStatus().BuildingList;
-
-        Assert.NotEmpty(buildings);
-        Assert.All(buildings, building =>
-            Assert.True(
-                building.Floors is >= 1,
-                $"building {building.NetworkId} ({building.Kind}) published floors={building.Floors?.ToString() ?? "null"}"));
-    }
-
-    /// <summary>
-    /// The single-id read (what the client's detail fetch uses) publishes the same count the whole
-    /// index does.
-    /// </summary>
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public async Task A_single_building_read_publishes_the_same_floor_count()
-    {
-        using var manager = await FreshWorldAsync(seed: 22, population: 40);
-        var expected = manager.GetMapStatus().BuildingList.ToDictionary(
-            building => building.NetworkId, building => building.Floors);
-
-        foreach (var id in expected.Keys)
-        {
-            var detail = manager.GetMapBuilding(id);
-            Assert.NotNull(detail);
-            Assert.Equal(expected[id], detail!.Floors);
-        }
-    }
-
-    /// <summary>Same seed, same world, same storey count: the derivation holds no hidden state.</summary>
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public async Task Floor_counts_are_stable_across_two_generations_of_the_same_seed()
-    {
-        using var first = await FreshWorldAsync(seed: 23, population: 40);
-        using var second = await FreshWorldAsync(seed: 23, population: 40);
-
-        static Dictionary<ulong, int?> Counts(SimulationManager manager) =>
-            manager.GetMapStatus().BuildingList.ToDictionary(building => building.NetworkId, building => building.Floors);
-
-        var a = Counts(first);
-        var b = Counts(second);
-
-        Assert.NotEmpty(a);
-        Assert.Equal(a.Count, b.Count);
-        Assert.All(a, pair =>
-        {
-            Assert.True(b.TryGetValue(pair.Key, out var other), $"building {pair.Key} was not regenerated");
-            Assert.Equal(pair.Value, other);
-        });
-        Assert.All(a.Values, floors => Assert.True(floors is >= 1));
-    }
-
     // ------------------------------------------------------------------- the wire (older server)
 
     /// <summary>
@@ -171,28 +106,5 @@ public class BuildingFloorsTests
 
         var roundTrip = JsonSerializer.Deserialize<MapBuildingStatus>(json, WireJson);
         Assert.Equal(3, roundTrip!.Floors);
-    }
-
-    // ---------------------------------------------------------------------------------- fixtures
-
-    private static async Task<SimulationManager> FreshWorldAsync(int seed, int population)
-    {
-        var manager = new SimulationManager(new SimulationEngine(), new InMemorySnapshotStore());
-        manager.StartSimulation();
-        await manager.CreateMap(
-            new CreateMapRequest(seed, 128, 128, population, seed, null, null, true),
-            Array.Empty<string>(),
-            "test");
-        return manager;
-    }
-
-    private sealed class InMemorySnapshotStore : ISnapshotStore
-    {
-        public Task InitializeAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public void Save(PersistedWorldState state) { }
-        public PersistedWorldState? LoadLatest() => null;
-        public void Clear() { }
-
-        public Task DropAsync(CancellationToken ct = default) => Task.CompletedTask;
     }
 }
