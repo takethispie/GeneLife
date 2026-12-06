@@ -220,20 +220,6 @@ builder.Services.AddSingleton<ISnapshotStore>(provider => new PostgresSnapshotSt
     provider.GetRequiredService<IDocumentStore>(),
     connectionString));
 
-// Event store backstop (t_e2564c46). Nothing pruned or observed mt_events before this: the
-// 47 GB / 90M-row database was found by a human. This sweep logs a growth-guard warning when
-// the store outruns its budget and applies an age retention policy unattended. The primary
-// volume fix is upstream - per-tick derived needs are no longer event-sourced.
-builder.Services.Configure<EventStoreMaintenanceOptions>(
-    builder.Configuration.GetSection(EventStoreMaintenanceOptions.SectionName));
-builder.Services.AddSingleton(provider => new EventStoreMaintenanceService(
-    provider.GetRequiredService<IDocumentStore>(),
-    connectionString,
-    provider.GetRequiredService<IOptions<EventStoreMaintenanceOptions>>(),
-    provider.GetRequiredService<TimeProvider>(),
-    provider.GetRequiredService<ILogger<EventStoreMaintenanceService>>()));
-builder.Services.AddHostedService(provider => provider.GetRequiredService<EventStoreMaintenanceService>());
-
 // Wolverine with in-memory transport. All HTTP endpoints go through Wolverine
 // and all commands are drained from the Wolverine-backed command queue.
 builder.Host.UseWolverine(opts =>
