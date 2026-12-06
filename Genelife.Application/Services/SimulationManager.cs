@@ -723,7 +723,11 @@ public class SimulationManager : IHostedService, IDisposable
             if (record is null)
                 return;
 
-            mapPlaneStore.Save(record);
+            // The identity the newest save still points at is handed over so the store's retention prune can
+            // never delete it (P4): the pointer moves to this new row only after the write succeeds, and the next
+            // capture is what records it, so until then the previous identity is the only plane a boot can
+            // resolve. Null on a fresh world, whose snapshot journal was cleared before this write.
+            mapPlaneStore.Save(record, engine.CurrentMapPlane?.Identity);
             engine.AttachMapPlane(record.ToReference());
 
             logger?.LogInformation(

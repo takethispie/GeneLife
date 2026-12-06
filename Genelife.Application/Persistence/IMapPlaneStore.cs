@@ -26,7 +26,17 @@ public interface IMapPlaneStore
 
     /// <summary>
     /// Writes the plane for its identity, replacing the row if that identity already has one (a terrain
-    /// change rewrites the plane in place; a capture never does).
+    /// change rewrites the plane in place; a capture never does), and prunes the table to its retention bound
+    /// in the same transaction.
+    ///
+    /// <para>
+    /// <paramref name="referencedByLatestSave"/> is the identity the newest save points at — the plane a boot
+    /// would resolve right now, before this write moves the pointer — and it is <b>never</b> a prune candidate.
+    /// It is a parameter rather than something the store discovers because only the caller holds the pointer:
+    /// the plane row carries no reference count, and the snapshot that names it is written by another store.
+    /// Pass null when no save points at a plane yet. A store that is handed the wrong identity deletes fewer
+    /// rows, never more — the safe direction for a pruner.
+    /// </para>
     /// </summary>
-    void Save(MapPlaneRecord plane);
+    void Save(MapPlaneRecord plane, MapPlaneIdentity? referencedByLatestSave);
 }
