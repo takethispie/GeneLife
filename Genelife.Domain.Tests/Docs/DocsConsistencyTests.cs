@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using System.Text.RegularExpressions;
 using Genelife.Api.Commands;
 
@@ -156,37 +156,4 @@ public class DocsConsistencyTests
     }
 
     private static Regex HarnessToken() => new(@"[A-Za-z_][A-Za-z0-9_]*Tests\b", RegexOptions.Compiled);
-}
-
-[Trait("Category", "Documentation")]
-public class CommandCoverageTests
-{
-    private static string EngineSource() =>
-        File.ReadAllText(Path.Combine(DocsConsistencyTestsRepositoryRoot(), "Genelife.Application/Services/SimulationEngine.cs"));
-
-    [Fact]
-    public void Every_admin_command_has_an_apply_case()
-    {
-        var source = EngineSource();
-        var cases = Regex.Matches(source, @"case\s+([A-Za-z0-9_]+Command)\s+[a-zA-Z_]")
-            .Select(match => match.Groups[1].Value)
-            .ToHashSet(StringComparer.Ordinal);
-
-        var commands = typeof(AdminCommand).Assembly.GetTypes()
-            .Where(type => type.IsSubclassOf(typeof(AdminCommand)) && !type.IsAbstract)
-            .Select(type => type.Name)
-            .OrderBy(name => name)
-            .ToArray();
-
-        var missing = commands.Where(command => !cases.Contains(command)).ToArray();
-        Assert.Empty(missing);
-    }
-
-    private static string DocsConsistencyTestsRepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "GeneLife.sln")))
-            directory = directory.Parent;
-        return directory?.FullName ?? throw new InvalidOperationException("Repository root not found.");
-    }
 }

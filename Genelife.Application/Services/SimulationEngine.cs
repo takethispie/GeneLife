@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
@@ -44,7 +44,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Genelife.Api.Services;
 
-public partial class SimulationEngine : IDisposable
+public class SimulationEngine : IDisposable
 {
     private World? world;
     private Metrics metrics = new();
@@ -67,12 +67,6 @@ public partial class SimulationEngine : IDisposable
     private readonly Dictionary<string, long> lastIntentSequence = new(StringComparer.Ordinal);
     private readonly Dictionary<ulong, BuildingPlaced> emittedMapBuildings = new();
     private int emittedMapVersion;
-    // Per-building revision (card t_6090bf22): one int per building, bumped by the first
-    // DETAIL read that observes an attribute change. Keyed by network id, cleared with the world
-    // on Initialize/Shutdown. Guarded by revisionGate because /api/data builds statuses under the
-    // shared READ lock, so two readers can reach this together.
-    private readonly Dictionary<ulong, BuildingRevision> buildingRevisions = new();
-    private readonly object revisionGate = new();
     private MapSnapshot? cachedMapSnapshot;
     private MapSnapshotCacheKey cachedMapSnapshotKey;
     // The coarse overview is a pure function of the generator spec, so it is
@@ -107,10 +101,6 @@ public partial class SimulationEngine : IDisposable
     private volatile bool restoring;
     private long tick;
     private WorldSnapshot? _latest;
-    // The agents' draw read published with each snapshot (see PublishSnapshot and
-    // BuildGenosPositions). An immutable copy so a request never takes the world lock:
-    // a read queued behind the tick's exclusive hold was the 27 s endpoint (t_7a31c312).
-    private PublishedPositions? publishedPositions;
     // The /api/data read model, refreshed off the tick thread on the snapshot consumer
     // (see GetWorldData). Null until the first publish or on a directly-driven engine.
     private WorldDataStatus? cachedWorldData;
@@ -129,7 +119,6 @@ public partial class SimulationEngine : IDisposable
     // path building genoses at the same time are two concurrent WRITERS. Plain
     // Dictionary storage corrupts there ("collection's state is no longer
     // correct") and 500s /api/data (t_ad8c2f18). Cleared on Initialize/Shutdown.
-    private readonly ConcurrentDictionary<Entity, AppearanceCacheEntry> appearanceCache = new();
     // Reader/writer lock: the tick holds the write lock while it mutates the
     // world, and read-only accessors take the read lock so HTTP and broadcast
     // readers do not serialize against each other or against snapshot builds.
@@ -164,6 +153,107 @@ public partial class SimulationEngine : IDisposable
 
         public void Dispose() => gate.ExitReadLock();
     }
+
+    /// <summary>
+    /// Composition seams for the collaborators this engine delegates to. They are plain
+    /// field reads: a collaborator is only ever called from inside a lock scope this class
+    /// already holds, and it must never take one of its own (@lock is private to the engine).
+    /// </summary>
+    internal World? WorldUnlocked => world;
+    internal EconomyContext? EconomyUnlocked => economy;
+    internal long TickUnlocked => Volatile.Read(ref tick);
+    internal void SetTick(long value) => tick = value;
+    internal void EmitMapGeneratedUnlocked(long eventTick) => EmitMapGenerated(eventTick);
+    internal void EmitAllMapBuildingsUnlocked(long eventTick) => EmitAllMapBuildings(eventTick);
+    internal void RebuildMovementRequestsUnlocked() => RebuildMovementRequests();
+    internal MapContext? MapContextUnlocked => mapContext;
+    internal MovementIndex? MovementIndexUnlocked => movementIndex;
+    internal MapMetricsSystem? MapMetricsUnlocked => mapMetrics;
+    internal EmploymentIndex? EmploymentIndexUnlocked => employmentIndex;
+    internal PlayerRegistry PlayerRegistryUnlocked => playerRegistry;
+    internal NetworkIdRegistry NetworkIdsUnlocked => networkIds;
+    internal Genelife.Social.SocialGraphService SocialGraphUnlocked => socialGraph;
+    internal Genelife.Social.SocialPrivacyRegistry? SocialPrivacyUnlocked => socialPrivacy;
+    internal Genelife.Family.PlayerRelationshipService? PlayerRelationshipsUnlocked => playerRelationships;
+    internal RelationshipOptions RelationshipOptionsUnlocked => relationshipOptions;
+    internal ReproductionOptions ReproductionOptionsUnlocked => reproductionOptions;
+    internal FamilyHousingPolicy FamilyHousingPolicyUnlocked => familyHousingPolicy;
+    internal InheritanceOptions InheritanceOptionsUnlocked => inheritanceOptions;
+    internal GuardianshipOptions GuardianshipOptionsUnlocked => guardianshipOptions;
+    internal IWorldPersistence? WorldPersistenceUnlocked => worldPersistence;
+    internal ScheduleEventLog ScheduleLogUnlocked => scheduleLog;
+    internal GenosActionLedgerStore ActionLedgersUnlocked => actionLedgers;
+    internal SimulationClock ClockState => clock;
+    internal bool IsRunningUnlocked => Volatile.Read(ref isRunning);
+    internal RelationshipIndex RelationshipIndexUnlocked => relationshipIndex;
+    internal PlayerActionService? PlayerActionsUnlocked => playerActions;
+    internal RelationshipCache RelationshipCacheUnlocked => relationshipCache;
+    internal PregnancyIndex PregnancyIndexUnlocked => pregnancyIndex;
+    internal Genelife.Social.VenueService? VenuesUnlocked => venueService;
+    internal TrustService? TrustServiceUnlocked => trustService;
+    internal Metrics MetricsUnlocked => metrics;
+    internal SystemRegistry? SystemsUnlocked => systems;
+    internal RelationshipService? RelationshipServiceUnlocked => relationshipService;
+    internal ReproductionOptions ReproductionOptionsSeam => reproductionOptions;
+    internal PregnancyService? PregnancyServiceUnlocked => pregnancyService;
+    internal GuardianshipService? GuardianshipServiceUnlocked => guardianshipService;
+    internal NewbornFactory? NewbornFactoryUnlocked => newbornFactory;
+    internal static string[] ActionNamesArray => ActionNames;
+    internal ulong? PlacedBuildingNetworkIdOf(World world, Entity entity) => PlacedBuildingNetworkId(world, entity);
+    internal ICommandQueue? CommandQueueUnlocked => commandQueue;
+    internal ConcurrentQueue<PlayerLifecycleNotice> PlayerLifecycleNoticesUnlocked => playerLifecycleNotices;
+    internal ConcurrentDictionary<Guid, PlayerCommandResult> PlayerCommandResultsUnlocked => playerCommandResults;
+    internal ConcurrentDictionary<string, ConcurrentQueue<PlayerCommandResult>> PlayerCommandAuditUnlocked => playerCommandAudit;
+    internal ConcurrentDictionary<string, byte> DisconnectedPlayersUnlocked => disconnectedPlayers;
+    internal Dictionary<string, long> LastIntentSequenceUnlocked => lastIntentSequence;
+    internal Entity ResolvePlayerGenosForIntent(string playerId, ulong networkId) => ResolvePlayerGenos(playerId, networkId);
+    internal PlayerRespawnStatus AttachRespawnChildForIntent(string playerId, PlayerProfile profile, Entity child) => AttachRespawnChild(playerId, profile, child);
+    internal void EnqueueActionCatalogueNoticeForIntent(string playerId) => EnqueueActionCatalogueNotice(playerId);
+    internal void RejectIntentForIntent(string playerId, long sequence, string code, string message) => RejectIntent(playerId, sequence, code, message);
+
+    internal ILogger<SimulationEngine>? LoggerUnlocked => logger;
+
+    /// <summary>The map's immutable-terrain read models: the manifest, the chunk page and the chunk-revision page the client draws from.</summary>
+    private readonly MapTerrainReaders mapTerrainReaders;
+
+    /// <summary>The per-building map read models: building status and its detail forms, health, viewport, the unplaced-building report and the revision counters.</summary>
+    private readonly MapBuildingReaders mapBuildingReaders;
+
+    /// <summary>The day-ribbon read models: the schedule lanes (scheduled / committed / recorded) and one genos's day ledger.</summary>
+    private readonly DayTimelineQueries dayTimelineQueries;
+
+    /// <summary>The economy and consumption read models: status, ledger, fiscal roll-up, metric history and the consumption pages.</summary>
+    private readonly EconomyQueries economyQueries;
+
+    /// <summary>The housing read models: status, properties with their units, households, rent roll, construction projects and the housing metric history.</summary>
+    private readonly HousingQueries housingQueries;
+
+    /// <summary>The player-facing read models: presence, appearance pages, causes, payslips, interior plans, households, the player overview/lives/life pages, invitations and the action catalogue.</summary>
+    private readonly PlayerQueries playerQueries;
+
+    /// <summary>The family read models: the family status page and its health/performance views, pregnancies, children, guardianships, household composition, the family genos pages, relationships and the attraction explanation.</summary>
+    private readonly FamilyQueries familyQueries;
+
+    /// <summary>The lifecycle and population read models: the lifecycle status and summary, the genos lifecycle page, schools, pensions, mortality and the population history.</summary>
+    private readonly LifecycleQueries lifecycleQueries;
+
+    /// <summary>Applies one AdminCommand to the world: the one place the operator vocabulary is interpreted. The engine's drain loop takes the write lock around each call; this class never takes it.</summary>
+    private readonly AdminCommandExecutor adminPipeline;
+
+    /// <summary>The player-intent drain: pulls queued intents, applies them to the world (move, use building, action), answers the waiting command and observes lifecycle events for the notices the client drains.</summary>
+    private readonly PlayerIntentPipeline playerIntents;
+
+    /// <summary>The per-tick snapshot rows and the draw read: genos and company snapshots for the cached world snapshot, and the published position rows the agents' draw is served from without taking the world lock.</summary>
+    private readonly GenosSnapshotReadModels genosReadModels;
+
+    /// <summary>The world rebuild behind <see cref="Restore"/>; called with the write lock held.</summary>
+    private readonly WorldRestore worldRestore;
+
+    /// <summary>A player's genos identity and spawn: resolving the genos bound to a player, its tile, creating one when the world has none, and the respawn-as-child path.</summary>
+    private readonly PlayerIdentity playerIdentity;
+
+    /// <summary>The periodic world-save state machine; the tick advances one slice per tick.</summary>
+    private readonly WorldSnapshotCapture snapshotCapture;
 private readonly NetworkIdRegistry networkIds = new();
     private readonly SnapshotHistory history = new();
     private Thread? snapshotThread;
@@ -210,7 +300,7 @@ private readonly NetworkIdRegistry networkIds = new();
     // having to remember to set a flag.
     private readonly ConcurrentDictionary<string, byte> connectedPlayers = new(StringComparer.Ordinal);
     private const int MaxPendingPlayerCommands = 8;
-    private const int MaxAuditRowsPerPlayer = 50;
+    internal const int MaxAuditRowsPerPlayer = 50;
     private readonly IEventConsumerProbe? eventConsumerProbe;
     private readonly IWorldPersistence? worldPersistence;
     private readonly ILogger<SimulationEngine>? logger;
@@ -241,6 +331,20 @@ private readonly NetworkIdRegistry networkIds = new();
         this.socialPrivacy = socialPrivacy;
         recordSystemRun = result =>
             metrics.RecordSystem(result.Name, result.Milliseconds, result.AllocatedBytes);
+        snapshotCapture = new WorldSnapshotCapture(this);
+        playerIdentity = new PlayerIdentity(this);
+        worldRestore = new WorldRestore(this);
+        genosReadModels = new GenosSnapshotReadModels(this);
+        playerIntents = new PlayerIntentPipeline(this);
+        adminPipeline = new AdminCommandExecutor(this);
+        lifecycleQueries = new LifecycleQueries(this);
+        familyQueries = new FamilyQueries(this);
+        playerQueries = new PlayerQueries(this);
+        housingQueries = new HousingQueries(this);
+        economyQueries = new EconomyQueries(this);
+        dayTimelineQueries = new DayTimelineQueries(this);
+        mapBuildingReaders = new MapBuildingReaders(this);
+        mapTerrainReaders = new MapTerrainReaders(this);
     }
 
     public bool IsRunning { get { using (ReadLock()) { return isRunning; } } }
@@ -429,12 +533,12 @@ private readonly NetworkIdRegistry networkIds = new();
             mapMetrics = new MapMetricsSystem(world, mapContext.Map);
             emittedMapBuildings.Clear();
             emittedMapVersion = mapContext.Version;
-            buildingRevisions.Clear();
+            mapBuildingReaders.ClearRevisions();
             EmitMapGenerated(startTick);
             lastIntentSequence.Clear();
             metrics = new Metrics();
-            appearanceCache.Clear();
-            Volatile.Write(ref publishedPositions, null);
+            genosReadModels.ClearAppearanceCache();
+            genosReadModels.ClearPublishedPositions();
             Volatile.Write(ref cachedWorldData, null);
             worldDataPublishCounter = 0;
             employmentIndex = new EmploymentIndex();
@@ -725,11 +829,11 @@ private readonly NetworkIdRegistry networkIds = new();
             scheduleLog.Clear();
             actionLedgers.Clear();
             networkIds.Clear();
-            buildingRevisions.Clear();
+            mapBuildingReaders.ClearRevisions();
             _latest = null;
-            Volatile.Write(ref publishedPositions, null);
+            genosReadModels.ClearPublishedPositions();
             Volatile.Write(ref cachedWorldData, null);
-            appearanceCache.Clear();
+            genosReadModels.ClearAppearanceCache();
             isRunning = false;
         }
 
@@ -879,14 +983,83 @@ private readonly NetworkIdRegistry networkIds = new();
     }
 
     /// <summary>
+    /// Entities materialised per tick while a periodic save is capturing. Small enough
+    /// that one slice stays far inside the tick budget, large enough that an 11k-entity
+    /// world is captured in a couple of seconds.
+    /// </summary>
+    public const int DefaultSnapshotSliceEntities = 256;
+
+    /// <summary>
+    /// Asks the tick thread to capture a snapshot. Returns a task that completes with the
+    /// finished snapshot, or <c>null</c> when a capture is already pending or running — the
+    /// caller must not queue: a save that is behind is skipped and recorded.
+    /// </summary>
+    public Task<WorldSaveSnapshot?>? TryRequestWorldSave(NetworkIdRegistry networkIds) =>
+        snapshotCapture.TryRequestWorldSave(networkIds);
+
+    /// <summary>
+    /// Drops a pending or in-flight capture (simulation stopping). The waiting caller
+    /// receives <c>null</c> and does not write anything.
+    /// </summary>
+    public void AbandonSnapshot() => snapshotCapture.AbandonSnapshot();
+
+    /// <summary>Entities materialised per tick by the periodic save.</summary>
+    public int SnapshotSliceEntities
+    {
+        get => snapshotCapture.SnapshotSliceEntities;
+        set => snapshotCapture.SnapshotSliceEntities = value;
+    }
+
+    /// <summary>
+    /// Saves the periodic timer asked for but could not start because the previous one
+    /// was still capturing or writing. Recorded rather than queued: a save that cannot
+    /// keep up is visible, not silently piled up behind the tick.
+    /// </summary>
+    public long SkippedSnapshots => snapshotCapture.SkippedSnapshots;
+
+    /// <summary>
+    /// Runs one bounded slice of the requested capture. Called by the tick thread at the
+    /// end of every tick, so the world lock is taken for a slice and never for the whole
+    /// world. No-op when nothing was requested.
+    /// </summary>
+    private void AdvanceSnapshotCapture()
+    {
+        // Hot path: a tick with no capture pending must not take a lock at all.
+        if (!snapshotCapture.HasWork)
+            return;
+
+        var capture = snapshotCapture.BeginSlice(world!, worldPersistence, employmentIndex);
+        if (capture is null)
+            return;
+
+        var sliceStart = Stopwatch.GetTimestamp();
+        bool finished;
+        try
+        {
+            using (WriteLock())
+            {
+                finished = capture.Step();
+            }
+        }
+        catch (Exception ex)
+        {
+            snapshotCapture.Fail(ex);
+            return;
+        }
+
+        capture.RecordSliceMilliseconds(Stopwatch.GetElapsedTime(sliceStart).TotalMilliseconds);
+        snapshotCapture.CompleteSlice(capture, finished);
+    }
+
+    /// <summary>
     /// Builds and publishes a world snapshot. The caller must hold at least the
     /// read lock so the world cannot change underneath the enumeration.
     /// </summary>
     private void PublishSnapshot(World currentWorld)
     {
         var snapshotStart = Stopwatch.GetTimestamp();
-        var genoses = BuildGenosSnapshots(currentWorld);
-        var companies = BuildCompanySnapshots(currentWorld, employmentIndex!);
+        var genoses = genosReadModels.BuildGenosSnapshots(currentWorld);
+        var companies = GenosSnapshotReadModels.BuildCompanySnapshots(currentWorld, employmentIndex!);
         var next = new WorldSnapshot(tick, WorldSnapshot.CurrentVersion, genoses, companies);
         LastSnapshotBuildTimeMs = (long)ElapsedMilliseconds(snapshotStart);
 
@@ -898,11 +1071,11 @@ private readonly NetworkIdRegistry networkIds = new();
         // endpoint falls back to the locked scan and fails loudly there (t_9ee2f1ba).
         try
         {
-            Volatile.Write(ref publishedPositions, CollectPositions(currentWorld, next.Tick));
+            genosReadModels.PublishPositions(currentWorld, next.Tick);
         }
         catch (InvalidOperationException)
         {
-            Volatile.Write(ref publishedPositions, null);
+            genosReadModels.ClearPublishedPositions();
         }
 
         metrics.RecordSystem("SnapshotBuild", LastSnapshotBuildTimeMs, 0);
@@ -1509,52 +1682,7 @@ private readonly NetworkIdRegistry networkIds = new();
 
     private void ApplyPlayerAction(PlayerActionIntent intent)
     {
-        if (string.IsNullOrWhiteSpace(intent.PlayerId) || intent.CommandId == Guid.Empty)
-            return;
-
-        try
-        {
-            if (playerCommandResults.ContainsKey(intent.CommandId))
-                return;
-            if (disconnectedPlayers.ContainsKey(intent.PlayerId))
-            {
-                CompletePlayerCommand(intent, PlayerCommandStatus.Rejected, "disconnected",
-                    "The player disconnected before the action was applied.", applied: false);
-                return;
-            }
-
-            if (lastIntentSequence.TryGetValue(intent.PlayerId, out var last) &&
-                intent.Sequence > 0 && intent.Sequence <= last)
-            {
-                CompletePlayerCommand(intent, PlayerCommandStatus.Superseded, "stale_sequence",
-                    "Intent sequence is stale.", applied: false);
-                return;
-            }
-            if (intent.Sequence > 0)
-                lastIntentSequence[intent.PlayerId] = intent.Sequence;
-
-            if (playerActions is null)
-            {
-                CompletePlayerCommand(intent, PlayerCommandStatus.Rejected, "world_not_ready",
-                    "The world is not ready yet.", applied: false);
-                return;
-            }
-
-            var genos = ResolvePlayerGenos(intent.PlayerId, intent.GenosNetworkId);
-            if (genos != Entity.Null && world.Has<NetworkId>(genos))
-                intent = intent with { GenosNetworkId = world.Get<NetworkId>(genos).Value };
-            var result = playerActions.Apply(intent.PlayerId, genos, intent.Kind, intent.Payload, tick);
-            CompletePlayerCommand(
-                intent,
-                result.Applied ? PlayerCommandStatus.Applied : PlayerCommandStatus.Rejected,
-                result.Code,
-                result.Message,
-                applied: result.Applied);
-        }
-        finally
-        {
-            ReleasePlayerCommand(intent.PlayerId);
-        }
+            playerIntents.ApplyPlayerAction(intent);
     }
 
     private void CompletePlayerCommand(
@@ -1564,421 +1692,58 @@ private readonly NetworkIdRegistry networkIds = new();
         string? message,
         bool applied)
     {
-        var result = new PlayerCommandResult(
-            intent.CommandId,
-            intent.PlayerId,
-            intent.Kind,
-            status,
-            code,
-            message,
-            tick);
-
-        playerCommandResults[intent.CommandId] = result;
-        var queue = playerCommandAudit.GetOrAdd(
-            intent.PlayerId,
-            _ => new ConcurrentQueue<PlayerCommandResult>());
-        queue.Enqueue(result);
-        while (queue.Count > MaxAuditRowsPerPlayer && queue.TryDequeue(out _))
-        {
-        }
-
-        if (applied)
-        {
-            playerRegistry.RecordCommand();
-            EnqueueActionCatalogueNotice(intent.PlayerId);
-        }
-
-        economy?.Emit(new PlayerCommandApplied(
-            intent.CommandId,
-            intent.PlayerId,
-            intent.GenosNetworkId,
-            intent.Kind.ToString(),
-            status.ToString(),
-            code,
-            tick));
-
-        if (status != PlayerCommandStatus.Applied)
-            RejectIntent(intent.PlayerId, intent.Sequence, code ?? "rejected", message ?? "Command rejected.");
+            playerIntents.CompletePlayerCommand(intent, status, code, message, applied);
     }
 
-    /// <summary>
-    /// A route the pathfinder could not find for a PLAYER's walk (GLF-69). Admission had already answered
-    /// that command "Walking.", so this RE-ANSWERS the same command id: <c>GET /api/player/actions/{id}</c>
-    /// now reports a rejection with the closed set's <c>out_of_range</c> code (the client renders that as
-    /// its <c>not_here</c> reason), and the audit row moves with it. Nobody asked an NPC to walk, so an
-    /// NPC's failure stays the silent clear it always was — the silence was only ever a defect when
-    /// someone had been told the walk started.
-    ///
-    /// <para>The command is found from the player's audit: the most recent walk verb that was APPLIED and
-    /// has not been superseded by a newer answer. A hub <c>MoveIntent</c> carries no command id of its own
-    /// (it is answered by <c>IntentRejected</c> at admission), so a late failure of one has nothing to
-    /// re-answer here.</para>
-    /// </summary>
     private void OnPlayerRouteFailed(Entity genos)
     {
-        var playerId = GetOwnerPlayerId(genos);
-        if (string.IsNullOrWhiteSpace(playerId))
-            return;
-        if (!playerCommandAudit.TryGetValue(playerId, out var rows))
-            return;
-
-        var walk = rows.LastOrDefault(row =>
-            row.Kind is PlayerActionKind.GoHome or PlayerActionKind.GoToWork);
-        if (walk is null || walk.Status != PlayerCommandStatus.Applied)
-            return;
-
-        var answer = new PlayerCommandResult(
-            walk.CommandId,
-            playerId,
-            walk.Kind,
-            PlayerCommandStatus.Rejected,
-            PlayerRefusal.OutOfRange.WireCode(),
-            "There is no way to walk there.",
-            tick);
-
-        playerCommandResults[walk.CommandId] = answer;
-        rows.Enqueue(answer);
-        while (rows.Count > MaxAuditRowsPerPlayer && rows.TryDequeue(out _))
-        {
-        }
-
-        economy?.Emit(new PlayerCommandApplied(
-            walk.CommandId,
-            playerId,
-            world is not null && world.Has<NetworkId>(genos) ? world.Get<NetworkId>(genos).Value : 0UL,
-            walk.Kind.ToString(),
-            answer.Status.ToString(),
-            answer.Code,
-            tick));
-
-        // The target itself is cleared by the caller (PathfindingSystem); this only answers the player.
+            playerIntents.OnPlayerRouteFailed(genos);
     }
 
     private void ApplyMoveIntent(MoveIntent intent)
     {
-        if (world is null || mapContext is null || movementIndex is null)
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "world_not_ready", "The world is not ready yet");
-            return;
-        }
-        if (string.IsNullOrWhiteSpace(intent.PlayerId))
-            return;
-
-        if (lastIntentSequence.TryGetValue(intent.PlayerId, out var last) && intent.Sequence > 0 && intent.Sequence <= last)
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "stale_sequence", "Intent sequence is stale");
-            return;
-        }
-        if (intent.Sequence > 0)
-            lastIntentSequence[intent.PlayerId] = intent.Sequence;
-
-        var genos = ResolvePlayerGenos(intent.PlayerId, intent.GenosNetworkId);
-        if (genos == Entity.Null || !world.IsAlive(genos) || world.Has<Dead>(genos))
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "genos_not_found", "Your genos is not available");
-            return;
-        }
-
-        var owner = world.Has<PlayerControlled>(genos) ? world.Get<PlayerControlled>(genos).PlayerId : null;
-        if (!string.Equals(owner, intent.PlayerId, StringComparison.Ordinal))
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "not_owner", "You do not control that genos");
-            return;
-        }
-
-        var target = intent.TargetTileX.HasValue && intent.TargetTileY.HasValue
-            ? new TileCoord(intent.TargetTileX.Value, intent.TargetTileY.Value)
-            : mapContext.Options.ToTile(intent.X, intent.Y);
-
-        if (!mapContext.Options.Bounds.Contains(target))
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "out_of_bounds", "That tile is outside the map");
-            return;
-        }
-
-        if (!mapContext.Map.IsWalkable(target))
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "blocked", "That tile is blocked");
-            return;
-        }
-
-        var current = world.Has<TilePosition>(genos)
-            ? world.Get<TilePosition>(genos).Tile
-            : mapContext.Options.ToTile(
-                world.Has<Location>(genos) ? world.Get<Location>(genos).Position.X : 0f,
-                world.Has<Location>(genos) ? world.Get<Location>(genos).Position.Y : 0f);
-
-        if (!mapContext.Options.Bounds.Contains(current) || !mapContext.Map.IsWalkable(current))
-        {
-            current = MapSpawner.FindSpawn(mapContext, world.Has<NetworkId>(genos) ? world.Get<NetworkId>(genos).Value : 0);
-            MapSpawner.PlaceGenosAt(world, genos, mapContext, current);
-        }
-
-        // The walk itself starts in WalkCommand: the action path's movement verbs reach the same call, so
-        // the dial has one commit path for a walk (GLF-26). With the live map the route is resolved HERE,
-        // so a target the pathfinder cannot reach is refused at admission instead of being announced and
-        // then dropped (GLF-69); `blocked` is the engine's existing code for "the way is not there".
-        var start = WalkCommand.TryStart(world, movementIndex, genos, target, mapContext.Version, tick, mapContext.Map);
-        if (start == WalkStart.NoRoute)
-            RejectIntent(intent.PlayerId, intent.Sequence, "blocked", "There is no way to walk there");
-        else if (start == WalkStart.Unavailable)
-            RejectIntent(intent.PlayerId, intent.Sequence, "genos_not_found", "Your genos is not available");
+            playerIntents.ApplyMoveIntent(intent);
     }
 
     private void ApplyUseBuildingIntent(UseBuildingIntent intent)
     {
-        if (world is null || mapContext is null)
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "world_not_ready", "The world is not ready yet");
-            return;
-        }
-        if (string.IsNullOrWhiteSpace(intent.PlayerId))
-            return;
-
-        if (lastIntentSequence.TryGetValue(intent.PlayerId, out var last) && intent.Sequence > 0 && intent.Sequence <= last)
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "stale_sequence", "Intent sequence is stale");
-            return;
-        }
-        if (intent.Sequence > 0)
-            lastIntentSequence[intent.PlayerId] = intent.Sequence;
-
-        if (!networkIds.TryGetEntity(new NetworkId(intent.BuildingNetworkId), out var building) ||
-            !world.IsAlive(building))
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "building_not_found", "That building no longer exists");
-            return;
-        }
-        if (!world.Has<Placement>(building))
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "building_not_found", "That building has no placement");
-            return;
-        }
-
-        var genos = ResolvePlayerGenos(intent.PlayerId, intent.GenosNetworkId);
-        if (genos == Entity.Null || !world.IsAlive(genos) || world.Has<Dead>(genos))
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "genos_not_found", "Your genos is not available");
-            return;
-        }
-        var owner = world.Has<PlayerControlled>(genos) ? world.Get<PlayerControlled>(genos).PlayerId : null;
-        if (!string.Equals(owner, intent.PlayerId, StringComparison.Ordinal))
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "not_owner", "You do not control that genos");
-            return;
-        }
-
-        var placement = world.Get<Placement>(building);
-        if (world.Get<TilePosition>(genos).Tile.ChebyshevDistanceTo(placement.Entry) > 1)
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "out_of_range", "Walk to the entrance first");
-            return;
-        }
-
-        if (!UseBuildingCommand.TryEnter(
-                world,
-                intent.PlayerId,
-                genos,
-                building,
-                venueService,
-                movementIndex,
-                playerActions is null ? null : playerActions.RecordWorkPresence,
-                tick,
-                out var refusalCode,
-                out var refusalMessage))
-        {
-            RejectIntent(
-                intent.PlayerId,
-                intent.Sequence,
-                refusalCode ?? "role_not_allowed",
-                refusalMessage ?? "You cannot use this building");
-        }
+            playerIntents.ApplyUseBuildingIntent(intent);
     }
 
-    private Entity ResolvePlayerGenos(string playerId, ulong networkId)    {
-        if (world is null)
-            return Entity.Null;
-        if (networkId != 0 && networkIds.TryGetEntity(new NetworkId(networkId), out var entity))
-            return entity;
-
-        var found = Entity.Null;
-        var query = new QueryDescription().WithAll<PlayerControlled, NetworkId>();
-        world.Query(in query, (Entity candidate, ref PlayerControlled controlled, ref NetworkId _) =>
-        {
-            if (found == Entity.Null
-                && string.Equals(controlled.PlayerId, playerId, StringComparison.Ordinal)
-                && !world.Has<Dead>(candidate))
-                found = candidate;
-        });
-        return found;
+    private Entity ResolvePlayerGenos(string playerId, ulong networkId)
+    {
+            return playerIdentity.ResolvePlayerGenos(playerId, networkId);
     }
 
     public ulong GetPlayerGenosNetworkId(string playerId)
     {
-        using (ReadLock())
+        using (ReadLock()) 
         {
-            if (world is null || string.IsNullOrWhiteSpace(playerId))
-                return 0;
-            var genos = ResolvePlayerGenos(playerId, 0);
-            return genos != Entity.Null && world.IsAlive(genos) && world.Has<NetworkId>(genos)
-                ? world.Get<NetworkId>(genos).Value
-                : 0;
+            return playerIdentity.GetPlayerGenosNetworkId(playerId);
         }
     }
 
     public TileCoord? GetPlayerTile(string playerId)
     {
-        using (ReadLock())
+        using (ReadLock()) 
         {
-            if (world is null || mapContext is null || string.IsNullOrWhiteSpace(playerId))
-                return null;
-
-            var genos = ResolvePlayerGenos(playerId, 0);
-            if (genos == Entity.Null || !world.IsAlive(genos) || world.Has<Dead>(genos))
-                return null;
-
-            if (world.Has<TilePosition>(genos))
-                return world.Get<TilePosition>(genos).Tile;
-
-            if (world.Has<Location>(genos))
-            {
-                var location = world.Get<Location>(genos).Position;
-                return mapContext.Options.ToTile(location.X, location.Y);
-            }
-
-            return null;
+            return playerIdentity.GetPlayerTile(playerId);
         }
     }
 
-    /// <summary>
-    /// Creates a player-controlled genos for a new browser player when the world is
-    /// running and the player does not already own a living genos. Returns the
-    /// player's genos network id, or 0 when no genos could be created.
-    /// </summary>
     public ulong EnsurePlayerGenos(string playerId)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (!isRunning || world is null || string.IsNullOrWhiteSpace(playerId))
-                return 0;
-
-            if (playerRegistry.TryGet(playerId, out var known))
-            {
-                if (known.AwaitingContinuation || known.Observer)
-                    return 0;
-
-                // A reconnect can arrive after death but before the lifecycle
-                // system's next cadence. Never mint a replacement genos here.
-                if (known.ControlledGenos != Entity.Null &&
-                    world.IsAlive(known.ControlledGenos) &&
-                    world.Has<Dead>(known.ControlledGenos))
-                {
-                    known.AwaitingContinuation = true;
-                    known.LastGenosNetworkId = world.Has<NetworkId>(known.ControlledGenos)
-                        ? world.Get<NetworkId>(known.ControlledGenos).Value
-                        : 0;
-                    if (world.Has<GenName>(known.ControlledGenos))
-                        known.LastGenosName = world.Get<GenName>(known.ControlledGenos).Name;
-                    if (world.Has<Alive>(known.ControlledGenos))
-                        known.LastGenosAge = world.Get<Alive>(known.ControlledGenos).Age;
-                    if (known.LastGenosTraits is null && world.Has<Traits>(known.ControlledGenos))
-                        known.LastGenosTraits = world.Get<Traits>(known.ControlledGenos);
-                    return 0;
-                }
-            }
-
-            var existing = ResolvePlayerGenos(playerId, 0);
-            if (existing != Entity.Null && world.IsAlive(existing) && !world.Has<Dead>(existing))
-            {
-                RegisterPlayerGenos(playerId, existing);
-                return world.Has<NetworkId>(existing) ? world.Get<NetworkId>(existing).Value : 0;
-            }
-
-            var entity = CreateContinuationGenos(playerId);
-            if (entity is null)
-                return 0;
-
-            return world.Has<NetworkId>(entity.Value) ? world.Get<NetworkId>(entity.Value).Value : 0;
+            return playerIdentity.EnsurePlayerGenos(playerId);
         }
     }
 
-    /// <summary>
-    /// Creates a grown child of the player's last genos, transfers control to it,
-    /// and returns the new identity. Only valid while the profile is awaiting a
-    /// continuation decision.
-    /// </summary>
     public PlayerRespawnStatus RespawnPlayerAsChild(string playerId)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (!isRunning || world is null || economy is null || newbornFactory is null)
-                return RespawnFailed("world_not_ready", "The world is not ready yet.");
-            if (string.IsNullOrWhiteSpace(playerId) || !playerRegistry.TryGet(playerId, out var profile))
-                return RespawnFailed("player_not_found", "Player not found.");
-            if (profile.Observer || profile.ContinuationPolicy == PlayerContinuationPolicy.Observer)
-                return RespawnFailed("observer", "Observers cannot respawn.");
-            if (!profile.AwaitingContinuation)
-                return RespawnFailed("not_awaiting", "Your genos is still alive.");
-
-            var parent = Entity.Null;
-            if (profile.LastGenosNetworkId != 0 &&
-                networkIds.TryGetEntity(new NetworkId(profile.LastGenosNetworkId), out var parentEntity) &&
-                world.IsAlive(parentEntity))
-            {
-                parent = parentEntity;
-            }
-
-            if (parent != Entity.Null && !world.Has<Dead>(parent))
-                return RespawnFailed("not_dead", "The previous genos is still alive.");
-
-            // The normal path: a child was created at death while the parent
-            // entity was still alive, so the family edge already exists.
-            if (profile.PendingRespawnGenosNetworkId != 0 &&
-                networkIds.TryGetEntity(new NetworkId(profile.PendingRespawnGenosNetworkId), out var pending) &&
-                world.IsAlive(pending) &&
-                !world.Has<Dead>(pending))
-            {
-                return AttachRespawnChild(playerId, profile, pending);
-            }
-
-            profile.PendingRespawnGenosNetworkId = 0;
-
-            if (profile.LastGenosName is null && profile.LastGenosTraits is null && parent == Entity.Null)
-                return RespawnFailed("no_parent", "No previous genos is available to continue.");
-
-            if (profile.LastGenosName is null && parent != Entity.Null && world.Has<GenName>(parent))
-                profile.LastGenosName = world.Get<GenName>(parent).Name;
-            if (profile.LastGenosAge == 0 && parent != Entity.Null && world.Has<Alive>(parent))
-                profile.LastGenosAge = world.Get<Alive>(parent).Age;
-
-            var household = Entity.Null;
-            if (profile.LastGenosHouseholdNetworkId != 0 &&
-                networkIds.TryGetEntity(new NetworkId(profile.LastGenosHouseholdNetworkId), out var householdEntity) &&
-                world.IsAlive(householdEntity) &&
-                economy.Housing.MemberCount(householdEntity) > 0)
-            {
-                household = householdEntity;
-            }
-
-            var parentTraits = profile.LastGenosTraits;
-            if (parentTraits is null && parent != Entity.Null && world.Has<Traits>(parent))
-                parentTraits = world.Get<Traits>(parent);
-
-            var age = economy.Life.Policy.WorkStartAge;
-            var child = newbornFactory.CreateChild(parent, parentTraits, household, age, tick);
-            var childNetworkId = world.Has<NetworkId>(child.Entity)
-                ? world.Get<NetworkId>(child.Entity).Value
-                : 0;
-
-            economy.Emit(new ChildBorn(
-                childNetworkId,
-                profile.LastGenosNetworkId,
-                0,
-                household != Entity.Null ? GetNetworkId(world, household) : 0,
-                tick));
-            economy.Emit(new BirthRecorded(childNetworkId, 0, child.Name, tick));
-
-            return AttachRespawnChild(playerId, profile, child.Entity);
+            return playerIdentity.RespawnPlayerAsChild(playerId);
         }
     }
 
@@ -1987,112 +1752,25 @@ private readonly NetworkIdRegistry networkIds = new();
         PlayerProfile profile,
         Entity child)
     {
-        var childNetworkId = world!.Has<NetworkId>(child)
-            ? world.Get<NetworkId>(child).Value
-            : 0;
-        var childName = world.Has<GenName>(child) ? world.Get<GenName>(child).Name : null;
-        var age = world.Has<Alive>(child) ? world.Get<Alive>(child).Age : 0;
-
-        if (mapContext is not null)
-            PlayerSpawnService.PlaceAt(world, child, economy!.Housing, mapContext, childNetworkId);
-        if (!world.Has<MovementState>(child))
-            world.Add(child, new MovementState(MovementOptions.PlayerSpeedTilesPerSecond));
-
-        if (world.Has<PlayerControlled>(child))
-            world.Get<PlayerControlled>(child) = new PlayerControlled(playerId);
-        else
-            world.Add(child, new PlayerControlled(playerId));
-
-        var previousGenosId = profile.LastGenosNetworkId;
-        profile.Observer = false;
-        playerRegistry.AttachGenos(profile, child);
-        profile.LastGenosNetworkId = childNetworkId;
-        profile.PendingRespawnGenosNetworkId = 0;
-        profile.LastGenosName = null;
-        profile.LastGenosAge = 0;
-        profile.LastGenosTraits = null;
-        profile.LastGenosHouseholdNetworkId = 0;
-        profile.LastGenosDeathTick = 0;
-        playerRegistry.RecordContinuation();
-
-        economy!.Emit(new PlayerContinuationApplied(
-            playerId,
-            previousGenosId,
-            childNetworkId,
-            "child",
-            null,
-            tick,
-            childName));
-
-        return new PlayerRespawnStatus(
-            true, null, null, childNetworkId, previousGenosId, childName, age);
+            return playerIdentity.AttachRespawnChild(playerId, profile, child);
     }
 
-    private static PlayerRespawnStatus RespawnFailed(string code, string message) =>
-        new(false, code, message, 0, 0, null, 0);
 
     private Entity? CreateContinuationGenos(string playerId)
     {
-        if (!isRunning || world is null || economy is null)
-            return null;
-
-        var repository = new GenosRepository(world, networkIds, economy, mapContext);
-        var name = playerId.Length > 20 ? $"Player-{playerId[..20]}" : $"Player-{playerId}";
-        var networkId = repository.Add(name, 25, playerId);
-        Emit(new GenosCreated(networkId.Value, name, 25));
-
-        if (!networkIds.TryGetEntity(networkId, out var entity) || !world.IsAlive(entity))
-            return null;
-
-        RegisterPlayerGenos(playerId, entity);
-        return entity;
+            return playerIdentity.CreateContinuationGenos(playerId);
     }
 
     private void RegisterPlayerGenos(string playerId, Entity entity)
     {
-        if (world is null || !world.IsAlive(entity))
-            return;
-
-        var isNew = !playerRegistry.TryGet(playerId, out _);
-        var profile = playerRegistry.GetOrCreate(playerId, entity, tick);
-        profile.LastGenosNetworkId = world.Has<NetworkId>(entity) ? world.Get<NetworkId>(entity).Value : 0;
-        profile.Observer = false;
-        disconnectedPlayers.TryRemove(playerId, out _);
-
-        if (isNew)
-        {
-            Emit(new PlayerProfileCreated(profile.LastGenosNetworkId, playerId, tick));
-
-            // GLF-61: a first life is minted WITH its starting state (wallet, home with a pantry, and
-            // a seat), in the one place a life is minted and only when the profile is new. A reconnect,
-            // an heir continuation and a restore all find an existing profile and emit nothing here; and
-            // PlayerOnboarding refuses a life that already owns a wallet, household or job, so the two
-            // guards independently make a second grant impossible.
-            if (economy is not null)
-                new PlayerOnboarding(world, economy, networkIds, mapContext).TryOnboard(playerId, entity, tick);
-        }
+            playerIdentity.RegisterPlayerGenos(playerId, entity);
     }
 
     public void EnsurePlayerSpawn(string playerId)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null || economy is null || mapContext is null)
-                return;
-
-            var genos = ResolvePlayerGenos(playerId, 0);
-            if (genos == Entity.Null || !world.IsAlive(genos))
-                return;
-
-            RegisterPlayerGenos(playerId, genos);
-
-            if (world.Has<TilePosition>(genos) && mapContext.Map.IsWalkable(world.Get<TilePosition>(genos).Tile))
-                return;
-
-            var networkId = world.Has<NetworkId>(genos) ? world.Get<NetworkId>(genos).Value : 0;
-            PlayerSpawnService.PlaceAt(world, genos, economy.Housing, mapContext, networkId);
-            if (!world.Has<MovementState>(genos))
-                world.Add(genos, new MovementState(MovementOptions.PlayerSpeedTilesPerSecond));
+            playerIdentity.EnsurePlayerSpawn(playerId);
         }
     }
 
@@ -2233,971 +1911,12 @@ private readonly NetworkIdRegistry networkIds = new();
 
     private object? ExecuteAdminCommand(World world, AdminCommand command)
     {
-        var tick = this.tick;
-        switch (command)
-        {
-            case CreateGenosCommand createGenos:
-            {
-                var repository = new GenosRepository(world, networkIds, economy, mapContext);
-                var networkId = repository.Add(createGenos.Name, createGenos.Age).Value;
-                Emit(new GenosCreated(networkId, createGenos.Name, createGenos.Age));
-                return networkId;
-            }
-            case CreateCompanyCommand createCompany:
-            {
-                var repository = new CompanyRepository(
-                    world,
-                    employmentIndex!,
-                    networkIds,
-                    economy,
-                    map: mapContext);
-                var networkId = repository.Add(createCompany.Name).Value;
-                Emit(new CompanyCreated(networkId, createCompany.Name));
-                return networkId;
-            }
-            case DeleteGenosCommand deleteGenos:
-            {
-                var repository = new GenosRepository(world, networkIds, economy, mapContext);
-                return repository.Delete(deleteGenos.GenosNetworkId);
-            }
-            case SetGenosActionCommand setAction:
-            {
-                var repository = new GenosRepository(world, networkIds, economy, mapContext);
-                repository.SetAction(setAction.GenosNetworkId, setAction.ActionType);
-                return true;
-            }
-            case PlaceBuildingCommand place:
-            {
-                if (mapContext is null)
-                    throw new InvalidOperationException("Map is not initialized.");
-                if (!networkIds.TryGetEntity(new NetworkId(place.BuildingId), out var building) ||
-                    !world.IsAlive(building))
-                    throw new InvalidOperationException("Building not found.");
-                if (world.Has<Placement>(building))
-                    throw new InvalidOperationException("Building already has a placement.");
-
-                BuildingKind kind;
-                string district;
-                if (world.Has<Property>(building))
-                {
-                    var property = world.Get<Property>(building);
-                    kind = property.IsShelter ? BuildingKind.Civic : BuildingKind.Residential;
-                    district = property.District;
-                }
-                else if (world.Has<Office>(building))
-                {
-                    kind = BuildingKind.Office;
-                    district = "Central";
-                }
-                else if (world.Has<School>(building))
-                {
-                    kind = BuildingKind.School;
-                    district = world.Get<School>(building).District;
-                }
-                else
-                {
-                    throw new InvalidOperationException("Entity is not a placeable building.");
-                }
-
-                var footprint = new Footprint(place.Width, place.Height);
-                var result = mapContext.Placement.TryPlace(
-                    building,
-                    new NetworkId(place.BuildingId),
-                    kind,
-                    footprint,
-                    district,
-                    new TileCoord(place.X, place.Y),
-                    new TileCoord(place.EntryX, place.EntryY));
-                if (!result.Success)
-                    throw new InvalidOperationException($"{result.Error}: {result.Message}");
-
-                return new
-                {
-                    buildingId = place.BuildingId,
-                    placement = new
-                    {
-                        x = result.Placement.Anchor.X,
-                        y = result.Placement.Anchor.Y,
-                        width = result.Placement.Footprint.Width,
-                        height = result.Placement.Footprint.Height,
-                        entryX = result.Placement.Entry.X,
-                        entryY = result.Placement.Entry.Y
-                    }
-                };
-            }
-
-            case RelocateBuildingCommand relocate:
-            {
-                if (mapContext is null)
-                    throw new InvalidOperationException("Map is not initialized.");
-                if (!networkIds.TryGetEntity(new NetworkId(relocate.BuildingId), out var building) ||
-                    !world.IsAlive(building))
-                    throw new InvalidOperationException("Building not found.");
-
-                var service = new BuildingRelocationService(world, mapContext, movementIndex);
-                var result = service.TryRelocate(
-                    relocate.BuildingId, relocate.X, relocate.Y, relocate.EntryX, relocate.EntryY);
-                if (!result.Success || result.Plan is null)
-                    throw new InvalidOperationException($"{result.Error}: {result.Message}");
-
-                var plan = result.Plan;
-                economy?.Emit(new BuildingRelocated(
-                    mapContext.Options.MapId,
-                    mapContext.Version,
-                    relocate.BuildingId,
-                    plan.Previous.Anchor.X,
-                    plan.Previous.Anchor.Y,
-                    plan.Proposed.Anchor.X,
-                    plan.Proposed.Anchor.Y,
-                    plan.Proposed.Footprint.Width,
-                    plan.Proposed.Footprint.Height,
-                    plan.Proposed.Entry.X,
-                    plan.Proposed.Entry.Y,
-                    tick));
-
-                return new
-                {
-                    buildingId = relocate.BuildingId,
-                    relocated = true,
-                    placement = new
-                    {
-                        x = plan.Proposed.Anchor.X,
-                        y = plan.Proposed.Anchor.Y,
-                        width = plan.Proposed.Footprint.Width,
-                        height = plan.Proposed.Footprint.Height,
-                        entryX = plan.Proposed.Entry.X,
-                        entryY = plan.Proposed.Entry.Y
-                    },
-                    residents = plan.Residents.Count,
-                    employees = plan.Employees.Count,
-                    students = plan.Students.Count
-                };
-            }
-
-            case CreateSchoolCommand createSchool:
-            {
-                var repository = new SchoolRepository(world, networkIds, economy, mapContext);
-                var id = repository.Add(
-                    createSchool.Name,
-                    createSchool.District,
-                    createSchool.Capacity,
-                    createSchool.Quality,
-                    createSchool.Emphasis,
-                    createSchool.MonthlyCost,
-                    createSchool.OwnerId ?? 0);
-                return new { schoolId = id.Value };
-            }
-
-            case UpdateSchoolCommand updateSchool:
-            {
-                var repository = new SchoolRepository(world, networkIds, economy, mapContext);
-                if (!repository.Update(
-                        new NetworkId(updateSchool.SchoolId),
-                        updateSchool.Name,
-                        updateSchool.Capacity,
-                        updateSchool.Quality,
-                        updateSchool.Emphasis,
-                        updateSchool.MonthlyCost))
-                    throw new InvalidOperationException("School not found.");
-                return new { schoolId = updateSchool.SchoolId };
-            }
-
-            case ForceStageCommand force:
-            {
-                var progression = new StageProgressionSystem(world, economy!);
-                if (!progression.ForceStage(force.GenosId, force.Stage, tick))
-                    throw new InvalidOperationException("Genos not found.");
-                progression.Update(tick, clock);
-                return new { genosId = force.GenosId, stage = force.Stage.ToString() };
-            }
-
-            case GraduateGenosCommand graduate:
-            {
-                var progression = new StageProgressionSystem(world, economy!);
-                if (!progression.ForceStage(graduate.GenosId, LifeStage.Work, tick))
-                    throw new InvalidOperationException("Genos not found.");
-                progression.Update(tick, clock);
-                return new { genosId = graduate.GenosId, stage = LifeStage.Work.ToString() };
-            }
-
-            case RetireGenosCommand retire:
-            {
-                var progression = new StageProgressionSystem(world, economy!);
-                if (!progression.ForceStage(retire.GenosId, LifeStage.Retirement, tick))
-                    throw new InvalidOperationException("Genos not found.");
-                progression.Update(tick, clock);
-                return new { genosId = retire.GenosId, stage = LifeStage.Retirement.ToString() };
-            }
-
-            case GrantCareCommand care:
-            {
-                if (!networkIds.TryGetEntity(new NetworkId(care.GenosId), out var entity) ||
-                    !world.IsAlive(entity) || world.Has<Dead>(entity))
-                    throw new InvalidOperationException("Genos not found.");
-
-                if (!world.Has<Health>(entity))
-                    world.Add(entity, new Health(50f));
-
-                var health = world.Get<Health>(entity);
-                var before = health.Value;
-                health.Value = Math.Clamp(health.Value + Math.Max(1f, care.HealthGain), 0f, 100f);
-                health.LastCareTick = tick;
-                world.Get<Health>(entity) = health;
-
-                var cost = Money.FromUnits(25m);
-                var shortfall = Money.Zero;
-                if (economy.Housing.HouseholdByGenos.TryGetValue(entity, out var household))
-                {
-                    var finance = new HouseholdFinanceService(world, economy);
-                    finance.TryDebit(household, cost, LedgerKind.MedicalCare, tick, null,
-                        "medical.care", out shortfall);
-                }
-                else if (world.Has<Wallet>(entity))
-                {
-                    ref var wallet = ref world.Get<Wallet>(entity);
-                    var paid = wallet.Balance.Min(cost);
-                    wallet.Balance -= paid;
-                    shortfall = cost - paid;
-                }
-                else
-                {
-                    shortfall = cost;
-                }
-
-                if (shortfall.IsPositive && economy.Government.Balance >= shortfall)
-                {
-                    economy.Government.Balance -= shortfall;
-                    economy.Ledger.Record(Guid.NewGuid(), tick, LedgerKind.MedicalCare,
-                        EconomyAccountIds.Government, care.GenosId, shortfall, "medical.care");
-                }
-
-                economy.Emit(new MedicalCarePurchased(care.GenosId, cost.Cents, tick));
-                economy.Emit(new HealthRestored(care.GenosId, health.Value, tick));
-                return new { genosId = care.GenosId, healthBefore = before, healthAfter = health.Value };
-            }
-
-            case GeneratePopulationCommand generate:
-            {
-                return GeneratePopulation(
-                    generate.TotalGenoses,
-                    generate.Seed,
-                    generate.Adults,
-                    generate.Children);
-            }
-
-            case SetPopulationTargetCommand target:
-            {
-                economy.Life.Immigration.TargetPopulation = Math.Max(0, target.TargetPopulation);
-                economy.Life.Immigration.Enabled = target.Enabled;
-                return new
-                {
-                    targetPopulation = economy.Life.Immigration.TargetPopulation,
-                    enabled = economy.Life.Immigration.Enabled
-                };
-            }
-
-            case PromoteGenosCommand promote:
-            {
-                if (!networkIds.TryGetEntity(new NetworkId(promote.GenosId), out var entity) ||
-                    !world.IsAlive(entity) || !world.Has<Employee>(entity))
-                    throw new InvalidOperationException("Employee not found.");
-
-                var employee = world.Get<Employee>(entity);
-                if (employee.Seniority >= Seniority.Director)
-                    throw new InvalidOperationException("Employee is already at the top band.");
-                var from = employee.Seniority;
-                employee.Seniority = economy.Life.Careers.Next(from);
-                employee.SalaryPerCycle = employee.SalaryPerCycle
-                    .Multiply(1m + economy.Life.Careers.PromotionRaise)
-                    .Min(economy.Life.Careers.MaximumSalary);
-                world.Get<Employee>(entity) = employee;
-                if (world.Has<EmploymentRecord>(entity))
-                {
-                    var record = world.Get<EmploymentRecord>(entity);
-                    record.HighPerformanceMonths = 0;
-                    world.Get<EmploymentRecord>(entity) = record;
-                }
-                economy.Emit(new PromotionGranted(
-                    promote.GenosId,
-                    from.ToString(),
-                    employee.Seniority.ToString(),
-                    employee.SalaryPerCycle.Cents,
-                    tick));
-                return new
-                {
-                    genosId = promote.GenosId,
-                    seniority = employee.Seniority.ToString(),
-                    salary = employee.SalaryPerCycle.Cents
-                };
-            }
-
-            case SetBenefitEligibilityCommand eligibility:
-            {
-                if (!networkIds.TryGetEntity(new NetworkId(eligibility.GenosId), out var entity) ||
-                    !world.IsAlive(entity))
-                    throw new InvalidOperationException("Genos not found.");
-
-                if (world.Has<UnemploymentRecord>(entity))
-                {
-                    var record = world.Get<UnemploymentRecord>(entity);
-                    record.Eligible = eligibility.Eligible;
-                    if (!eligibility.Eligible)
-                        record.BenefitPerCycle = Money.Zero;
-                    world.Get<UnemploymentRecord>(entity) = record;
-                }
-                else if (eligibility.Eligible)
-                {
-                    var seeker = world.Has<JobSeeker>(entity) ? world.Get<JobSeeker>(entity) : default;
-                    world.Add(entity, new UnemploymentRecord(
-                        tick,
-                        seeker.DesiredSalary.Multiply(0.4m),
-                        6,
-                        true));
-                }
-
-                return new { genosId = eligibility.GenosId, eligible = eligibility.Eligible };
-            }
-
-            case TopUpPensionFundCommand topUp:
-            {
-                if (!topUp.Amount.IsPositive)
-                    throw new InvalidOperationException("Top-up amount must be positive.");
-                var paid = topUp.Amount.Min(economy.Government.Balance);
-                if (!paid.IsPositive)
-                    throw new InvalidOperationException("Government has insufficient funds.");
-                economy.Government.Balance -= paid;
-                economy.Pension.Balance += paid;
-                economy.Ledger.Record(
-                    Guid.NewGuid(),
-                    tick,
-                    LedgerKind.PensionTopUp,
-                    EconomyAccountIds.Government,
-                    EconomyAccountIds.PensionFund,
-                    paid,
-                    "pension.topup");
-                economy.Emit(new PensionFundTopUp(
-                    paid.Cents,
-                    economy.Pension.Balance.Cents,
-                    tick));
-                return new { amount = paid.Cents, fundBalance = economy.Pension.Balance.Cents };
-            }
-
-            case ForceDeathCommand forceDeath:
-            {
-                if (!networkIds.TryGetEntity(new NetworkId(forceDeath.GenosId), out var entity) ||
-                    !world.IsAlive(entity))
-                    throw new InvalidOperationException("Genos not found.");
-                if (world.Has<Dead>(entity))
-                    return new { genosId = forceDeath.GenosId, alreadyDead = true };
-
-                world.Add(entity, new Dead(tick, forceDeath.Cause));
-                economy.Life.DeathQueue.Add(entity);
-                economy.Life.DeathsThisYear++;
-                return new { genosId = forceDeath.GenosId, cause = forceDeath.Cause.ToString() };
-            }
-
-            case AdvanceAgeCommand advanceAge:
-            {
-                if (!networkIds.TryGetEntity(new NetworkId(advanceAge.GenosId), out var entity) ||
-                    !world.IsAlive(entity) || !world.Has<Alive>(entity))
-                    throw new InvalidOperationException("Genos not found.");
-
-                var years = Math.Max(1, advanceAge.Years);
-                var alive = world.Get<Alive>(entity);
-                alive.Age = Math.Min(economy.Life.Policy.MaxAge, alive.Age + years);
-                world.Get<Alive>(entity) = alive;
-                if (world.Has<Lifecycle>(entity))
-                {
-                    var lifecycle = world.Get<Lifecycle>(entity);
-                    lifecycle.AgeTicks = Math.Min(
-                        (long)economy.Life.Policy.MaxAge * clock.TicksPerYear,
-                        lifecycle.AgeTicks + (long)years * clock.TicksPerYear);
-                    lifecycle.LastAgedTick = tick;
-                    world.Get<Lifecycle>(entity) = lifecycle;
-                }
-                else
-                {
-                    world.Add(entity, LifecycleFactory.Create(alive.Age, tick, clock, economy.Life.Policy));
-                }
-
-                new StageProgressionSystem(world, economy).Update(tick, clock);
-                return new { genosId = advanceAge.GenosId, age = world.Get<Alive>(entity).Age };
-            }
-
-            case PauseImmigrationCommand pause:
-            {
-                economy.Life.ImmigrationState.Paused = pause.Paused;
-                if (pause.Paused)
-                    economy.Emit(new ImmigrationPaused("admin", tick));
-                return new { paused = pause.Paused };
-            }
-
-            case TriggerImmigrationWaveCommand wave:
-            {
-                var count = Math.Max(1, wave.Count);
-                economy.Life.ImmigrationState.ArrivalBudget += count;
-                if (economy.Life.Immigration.TargetPopulation <= 0)
-                    economy.Life.Immigration.TargetPopulation =
-                        economy.Life.Index.TotalLiving + count;
-                var before = economy.Life.ImmigrationState.ArrivalsThisYear;
-                new PopulationInflowSystem(world, economy).Update(tick, clock);
-                return new
-                {
-                    requested = count,
-                    admitted = economy.Life.ImmigrationState.ArrivalsThisYear - before
-                };
-            }
-
-            case SetEnrollmentCommand enrollment:
-            {
-                var repository = new SchoolRepository(world, networkIds, economy, mapContext);
-                if (!repository.SetEnrollment(enrollment.GenosId, enrollment.SchoolId, enrollment.Enrolled))
-                    throw new InvalidOperationException("Enrollment change failed.");
-                return new
-                {
-                    genosId = enrollment.GenosId,
-                    schoolId = enrollment.SchoolId,
-                    enrolled = enrollment.Enrolled
-                };
-            }
-
-            case CreateOfficeCommand create:
-            {
-                var repository = new OfficeRepository(world, networkIds, economy, mapContext);
-                var id = repository.Add(
-                    new NetworkId(create.CompanyId),
-                    create.Name,
-                    create.Capacity,
-                    create.OperatingCost,
-                    tick);
-                return new { officeId = id.Value };
-            }
-
-            case UpdateOfficeCommand update:
-            {
-                var repository = new OfficeRepository(world, networkIds, economy, mapContext);
-                if (!repository.Update(
-                        new NetworkId(update.OfficeId),
-                        update.Name,
-                        update.Capacity,
-                        update.OperatingCost,
-                        tick))
-                    throw new InvalidOperationException("Office not found.");
-                return new { officeId = update.OfficeId };
-            }
-
-            case CloseOfficeCommand close:
-            {
-                var repository = new OfficeRepository(world, networkIds, economy, mapContext);
-                if (!repository.Close(new NetworkId(close.OfficeId)))
-                    throw new InvalidOperationException("Office not found.");
-                return new { officeId = close.OfficeId };
-            }
-
-            case OpenJobPostingCommand open:
-            {
-                var repository = new JobPostingRepository(world, networkIds, economy);
-                var id = repository.Open(
-                    new NetworkId(open.CompanyId),
-                    new NetworkId(open.OfficeId),
-                    open.Position,
-                    open.Salary,
-                    open.Requirements,
-                    open.Seats,
-                    tick);
-                return new { postingId = id.Value };
-            }
-
-            case CloseJobPostingCommand closePosting:
-            {
-                var repository = new JobPostingRepository(world, networkIds, economy);
-                if (!repository.Close(new NetworkId(closePosting.PostingId), tick))
-                    throw new InvalidOperationException("Job posting not found.");
-                return new { postingId = closePosting.PostingId };
-            }
-
-            case UpdateJobPostingSalaryCommand salary:
-            {
-                var repository = new JobPostingRepository(world, networkIds, economy);
-                if (!repository.UpdateSalary(new NetworkId(salary.PostingId), salary.Salary, tick))
-                    throw new InvalidOperationException("Job posting not found.");
-                return new { postingId = salary.PostingId, salary = salary.Salary.Cents };
-            }
-
-            case ResizeJobPostingCommand resize:
-            {
-                var repository = new JobPostingRepository(world, networkIds, economy);
-                if (!repository.Resize(new NetworkId(resize.PostingId), resize.Seats, tick))
-                    throw new InvalidOperationException("Job posting not found.");
-                return new { postingId = resize.PostingId, seats = resize.Seats };
-            }
-
-            case InjectCapitalCommand capital:
-            {
-                var repository = new CompanyRepository(world, employmentIndex!, networkIds, economy, map: mapContext);
-                if (!repository.InjectCapital(new NetworkId(capital.CompanyId), capital.Amount, tick))
-                    throw new InvalidOperationException("Company not found.");
-                return new { companyId = capital.CompanyId, amount = capital.Amount.Cents };
-            }
-
-            case FireEmployeeCommand fire:
-            {
-                var repository = new EmploymentRepository(world, employmentIndex!, networkIds, economy);
-                if (!repository.Fire(fire.GenosNetworkId, tick, companyInitiated: true))
-                    throw new InvalidOperationException("Employee not found.");
-                return new { genosId = fire.GenosNetworkId };
-            }
-
-            case ResignEmployeeCommand resign:
-            {
-                var repository = new EmploymentRepository(world, employmentIndex!, networkIds, economy);
-                if (!repository.Resign(resign.GenosNetworkId, tick))
-                    throw new InvalidOperationException("Employee not found.");
-                return new { genosId = resign.GenosNetworkId };
-            }
-
-            case IssueLoanCommand loanCommand:
-            {
-                var system = new CreditSystem(world, economy!);
-                var loan = system.IssueLoan(
-                    ResolveCompany(world, loanCommand.CompanyId),
-                    loanCommand.Amount,
-                    tick);
-                if (loan is null)
-                    throw new InvalidOperationException("Company is not eligible for a loan.");
-                return new { loanId = loan.LoanId, amount = loan.Principal.Cents };
-            }
-
-            case RestructureCompanyCommand restructure:
-            {
-                var company = ResolveCompany(world, restructure.CompanyId);
-                var account = economy!.Accounts.GetOrCreate(company, Money.Zero, tick);
-                account.State = CompanySolvency.Insolvent;
-                account.StateChangedAtTick = tick;
-                economy.Accounts.Set(company, account);
-                return new { companyId = restructure.CompanyId, state = account.State.ToString() };
-            }
-
-            case LiquidateCompanyCommand liquidate:
-            {
-                var company = ResolveCompany(world, liquidate.CompanyId);
-                var account = economy!.Accounts.GetOrCreate(company, Money.Zero, tick);
-                account.State = CompanySolvency.Insolvent;
-                account.InsolventCycles = economy.Options.LiquidationGraceCycles;
-                account.StateChangedAtTick = tick;
-                economy.Accounts.Set(company, account);
-                return new { companyId = liquidate.CompanyId, state = account.State.ToString() };
-            }
-
-            case CreatePropertyCommand createProperty:
-            {
-                var repository = new HousingRepository(world, networkIds, economy!);
-                var id = repository.CreateProperty(
-                    createProperty.OwnerId,
-                    createProperty.Name,
-                    createProperty.District,
-                    createProperty.Units,
-                    createProperty.Tier,
-                    createProperty.MonthlyRent?.Units,
-                    createProperty.Condition,
-                    createProperty.Neighbourhood,
-                    tick);
-                return new { propertyId = id.Value };
-            }
-
-            case UpdatePropertyCommand updateProperty:
-            {
-                var repository = new HousingRepository(world, networkIds, economy!);
-                if (!repository.UpdateProperty(
-                        new NetworkId(updateProperty.PropertyId),
-                        updateProperty.Name,
-                        updateProperty.Condition,
-                        updateProperty.MonthlyUpkeep,
-                        tick))
-                    throw new InvalidOperationException("Property not found.");
-                return new { propertyId = updateProperty.PropertyId };
-            }
-
-            case UpdateHousingUnitCommand updateUnit:
-            {
-                var repository = new HousingRepository(world, networkIds, economy!);
-                if (!repository.UpdateUnit(
-                        new NetworkId(updateUnit.UnitId),
-                        updateUnit.Tier,
-                        updateUnit.Capacity,
-                        updateUnit.BaseRent,
-                        updateUnit.Condition))
-                    throw new InvalidOperationException("Unit not found.");
-                return new { unitId = updateUnit.UnitId };
-            }
-
-            case RepairPropertyCommand repair:
-            {
-                var repository = new HousingRepository(world, networkIds, economy!);
-                if (!repository.Repair(new NetworkId(repair.PropertyId), repair.Amount, tick))
-                    throw new InvalidOperationException("Property not found.");
-                return new { propertyId = repair.PropertyId };
-            }
-
-            case AssignHousingCommand assign:
-            {
-                var repository = new HousingRepository(world, networkIds, economy!);
-                if (!repository.Assign(assign.HouseholdId, assign.UnitId, tick))
-                    throw new InvalidOperationException("Housing assignment failed.");
-                return new { householdId = assign.HouseholdId, unitId = assign.UnitId };
-            }
-
-            case EvictHouseholdCommand evict:
-            {
-                var repository = new HousingRepository(world, networkIds, economy!);
-                if (!repository.Evict(evict.HouseholdId, evict.Immediate, tick))
-                    throw new InvalidOperationException("Eviction failed.");
-                return new { householdId = evict.HouseholdId, immediate = evict.Immediate };
-            }
-
-            case StartConstructionCommand construction:
-            {
-                var repository = new HousingRepository(world, networkIds, economy!);
-                var project = repository.StartConstruction(
-                    construction.DeveloperId,
-                    construction.District,
-                    construction.Tier,
-                    construction.Units,
-                    tick);
-                return new { projectId = NetworkIdOf(world, project) };
-            }
-
-            case CancelConstructionCommand cancel:
-            {
-                var repository = new HousingRepository(world, networkIds, economy!);
-                if (!repository.CancelConstruction(cancel.ProjectId, tick))
-                    throw new InvalidOperationException("Construction project not found.");
-                return new { projectId = cancel.ProjectId };
-            }
-
-            case SetRentIndexCommand rentIndex:
-            {
-                new HousingRepository(world, networkIds, economy!).SetMarketIndex(rentIndex.Index);
-                return new { index = economy!.Housing.Market.Index };
-            }
-
-            case SpawnPopulationCommand spawn:
-            {
-                var plan = new PopulationPlan
-                {
-                    Adults = spawn.Adults,
-                    Children = spawn.Children,
-                    ExpectedMonthlyIncome = spawn.ExpectedMonthlyIncome,
-                    ShelterBeds = spawn.ShelterBeds,
-                    BasicUnits = spawn.BasicUnits,
-                    ComfortableUnits = spawn.ComfortableUnits,
-                    LuxuryUnits = spawn.LuxuryUnits
-                };
-                var assigner = new HouseholdAssigner(world, networkIds, economy!);
-                return assigner.Spawn(plan, spawn.Seed, tick);
-            }
-
-            case CreateHouseholdCommand createHousehold:
-            {
-                var repository = new HouseholdRepository(world, networkIds, economy!);
-                var id = repository.Create(createHousehold.HeadGenosId, tick);
-                return new { householdId = id.Value };
-            }
-
-            case AddHouseholdMemberCommand addMember:
-            {
-                var repository = new HouseholdRepository(world, networkIds, economy!);
-                if (!repository.AddMember(
-                        new NetworkId(addMember.HouseholdId),
-                        addMember.GenosId,
-                        addMember.Role,
-                        tick))
-                    throw new InvalidOperationException("Household not found.");
-                return new { householdId = addMember.HouseholdId, genosId = addMember.GenosId };
-            }
-
-            case RemoveHouseholdMemberCommand removeMember:
-            {
-                var repository = new HouseholdRepository(world, networkIds, economy!);
-                if (!repository.RemoveMember(
-                        new NetworkId(removeMember.HouseholdId),
-                        removeMember.GenosId,
-                        tick))
-                    throw new InvalidOperationException("Household membership not found.");
-                return new { householdId = removeMember.HouseholdId, genosId = removeMember.GenosId };
-            }
-
-            case PurchaseHomeCommand purchase:
-            {
-                var repository = new HousingRepository(world, networkIds, economy!);
-                if (!repository.Purchase(purchase.HouseholdId, purchase.UnitId, tick))
-                    throw new InvalidOperationException("Purchase failed.");
-                return new { householdId = purchase.HouseholdId, unitId = purchase.UnitId };
-            }
-
-            case SellHomeCommand sell:
-            {
-                var repository = new HousingRepository(world, networkIds, economy!);
-                if (!repository.Sell(sell.HouseholdId, sell.UnitId, sell.BuyerHouseholdId, tick))
-                    throw new InvalidOperationException("Sale failed.");
-                return new { householdId = sell.HouseholdId, unitId = sell.UnitId, buyer = sell.BuyerHouseholdId };
-            }
-
-            case ForcePartnershipCommand forcePartnership:
-            {
-                var first = ResolveGenos(world, forcePartnership.GenosAId);
-                var second = ResolveGenos(world, forcePartnership.GenosBId);
-                if (!forcePartnership.OverrideEligibility)
-                {
-                    var eligibility = EligibilityPolicy.Evaluate(
-                        world, relationshipIndex, first, second, relationshipOptions);
-                    if (!eligibility.Eligible)
-                        throw new InvalidOperationException(
-                            $"Pair is not eligible: {eligibility.Code} — {eligibility.Reason}");
-                }
-
-                if (!relationshipService!.TryCreatePair(
-                        first, second, RelationshipKind.Partner,
-                        RelationshipSource.Admin, tick, out _, out _, out var error))
-                    throw new InvalidOperationException($"Cannot create partnership: {error}.");
-
-                economy!.Emit(new PartnershipFormed(
-                    forcePartnership.GenosAId, forcePartnership.GenosBId, 0, tick));
-                EmitFamilyAdminAction(
-                    forcePartnership, "force-partnership", forcePartnership.GenosAId, forcePartnership.GenosBId, 0);
-                return new
-                {
-                    genosAId = forcePartnership.GenosAId,
-                    genosBId = forcePartnership.GenosBId,
-                    overrideEligibility = forcePartnership.OverrideEligibility
-                };
-            }
-
-            case EndPartnershipCommand endPartnership:
-            {
-                var first = ResolveGenos(world, endPartnership.GenosAId);
-                var second = ResolveGenos(world, endPartnership.GenosBId);
-                if (!relationshipService!.EndPartnership(first, second, tick))
-                    throw new InvalidOperationException("No active partnership exists for the pair.");
-
-                economy!.Emit(new PartnershipEnded(
-                    endPartnership.GenosAId, endPartnership.GenosBId, endPartnership.Reason, tick));
-                EmitFamilyAdminAction(
-                    endPartnership, "end-partnership", endPartnership.GenosAId, endPartnership.GenosBId, 0);
-                return new { genosAId = endPartnership.GenosAId, genosBId = endPartnership.GenosBId };
-            }
-
-            case StartPregnancyCommand startPregnancy:
-            {
-                var carrying = ResolveGenos(world, startPregnancy.CarryingParentId);
-                var other = ResolveGenos(world, startPregnancy.OtherParentId);
-                var dueTick = tick + (long)reproductionOptions.PregnancyMonths * clock.TicksPerMonth;
-                var health = world.Has<Health>(carrying)
-                    ? (int)world.Get<Health>(carrying).Value
-                    : 100;
-                if (!pregnancyService!.TryStart(
-                        carrying, other, tick, dueTick, health,
-                        PregnancySource.Admin, reproductionOptions, out var pregnancy, out var error))
-                    throw new InvalidOperationException($"Cannot start pregnancy: {error}.");
-
-                var pregnancyId = GetNetworkId(world, pregnancy);
-                economy!.Emit(new PregnancyStarted(
-                    pregnancyId, startPregnancy.CarryingParentId, startPregnancy.OtherParentId,
-                    tick, dueTick, tick));
-                EmitFamilyAdminAction(
-                    startPregnancy, "start-pregnancy", startPregnancy.CarryingParentId,
-                    startPregnancy.OtherParentId, pregnancyId);
-                return new { pregnancyId, dueTick };
-            }
-
-            case CancelPregnancyCommand cancelPregnancy:
-            {
-                if (!networkIds.TryGetEntity(new NetworkId(cancelPregnancy.PregnancyId), out var pregnancy) ||
-                    !world.IsAlive(pregnancy) || !world.Has<Pregnancy>(pregnancy))
-                    throw new InvalidOperationException("Pregnancy not found.");
-                if (!pregnancyService!.Cancel(pregnancy, tick))
-                    throw new InvalidOperationException("Pregnancy is already resolved.");
-
-                economy!.Emit(new PregnancyCancelled(
-                    cancelPregnancy.PregnancyId, cancelPregnancy.Reason, tick));
-                EmitFamilyAdminAction(
-                    cancelPregnancy, "cancel-pregnancy", cancelPregnancy.PregnancyId, 0, 0);
-                return new { pregnancyId = cancelPregnancy.PregnancyId };
-            }
-
-            case AssignGuardianCommand assignGuardian:
-            {
-                var child = ResolveGenos(world, assignGuardian.ChildId);
-                var guardian = ResolveGenos(world, assignGuardian.GuardianId);
-                if (!guardianshipService!.AssignGuardian(
-                        child, guardian, tick, assignGuardian.Reason, out var guardianError))
-                    throw new InvalidOperationException($"Cannot assign guardian: {guardianError}.");
-
-                EmitFamilyAdminAction(
-                    assignGuardian, "assign-guardian", assignGuardian.ChildId, assignGuardian.GuardianId, 0);
-                return new { childId = assignGuardian.ChildId, guardianId = assignGuardian.GuardianId };
-            }
-
-            case ReleaseTrustCommand releaseTrust:
-            {
-                if (!networkIds.TryGetEntity(new NetworkId(releaseTrust.TrustId), out var trust) ||
-                    !world.IsAlive(trust) || !world.Has<TrustAccount>(trust))
-                    throw new InvalidOperationException("Trust not found.");
-                if (!trustService!.ReleaseNow(trust, releaseTrust.Reason, tick))
-                    throw new InvalidOperationException("Trust could not be released.");
-
-                EmitFamilyAdminAction(
-                    releaseTrust, "release-trust", releaseTrust.TrustId, 0, 0);
-                return new { trustId = releaseTrust.TrustId };
-            }
-
-            case SetPlayerContinuationCommand setContinuation:
-            {
-                if (!playerRegistry.TryGet(setContinuation.PlayerId, out var profile))
-                    throw new InvalidOperationException("Player not found.");
-                if (!Enum.TryParse<PlayerContinuationPolicy>(setContinuation.Policy, ignoreCase: true, out var policy))
-                    throw new InvalidOperationException("Unknown continuation policy.");
-
-                profile.ContinuationPolicy = policy;
-                profile.Observer = policy == PlayerContinuationPolicy.Observer;
-                economy!.Emit(new PlayerAdminActionApplied(
-                    setContinuation.CommandId,
-                    "set-continuation",
-                    setContinuation.IssuedBy,
-                    setContinuation.PlayerId,
-                    setContinuation.Reason,
-                    tick,
-                    policy.ToString()));
-                return new { playerId = profile.PlayerId, policy = policy.ToString() };
-            }
-
-            case DetachPlayerGenosCommand detach:
-            {
-                if (!playerRegistry.TryGet(detach.PlayerId, out var profile))
-                    throw new InvalidOperationException("Player not found.");
-
-                var previousGenosId = profile.ControlledGenos != Entity.Null &&
-                                    world.IsAlive(profile.ControlledGenos)
-                    ? GetNetworkId(world, profile.ControlledGenos)
-                    : profile.LastGenosNetworkId;
-                if (profile.ControlledGenos != Entity.Null && world.IsAlive(profile.ControlledGenos) &&
-                    world.Has<PlayerControlled>(profile.ControlledGenos))
-                {
-                    world.Remove<PlayerControlled>(profile.ControlledGenos);
-                }
-                profile.LastGenosNetworkId = previousGenosId;
-                profile.ControlledGenos = Entity.Null;
-                profile.AwaitingContinuation = true;
-                economy!.Emit(new PlayerAwaitingContinuation(
-                    previousGenosId,
-                    profile.PlayerId,
-                    tick));
-                economy.Emit(new PlayerAdminActionApplied(
-                    detach.CommandId,
-                    "detach",
-                    detach.IssuedBy,
-                    detach.PlayerId,
-                    detach.Reason,
-                    tick));
-                return new { playerId = profile.PlayerId, detached = true };
-            }
-
-            case ForcePlayerContinuationCommand forceContinuation:
-            {
-                if (!playerRegistry.TryGet(forceContinuation.PlayerId, out var profile))
-                    throw new InvalidOperationException("Player not found.");
-                if (!Enum.TryParse<PlayerContinuationPolicy>(forceContinuation.Policy, ignoreCase: true, out var policy))
-                    throw new InvalidOperationException("Unknown continuation policy.");
-
-                profile.ContinuationPolicy = policy;
-                profile.Observer = policy == PlayerContinuationPolicy.Observer;
-                if (profile.ControlledGenos != Entity.Null && world.IsAlive(profile.ControlledGenos) &&
-                    world.Has<PlayerControlled>(profile.ControlledGenos))
-                {
-                    world.Remove<PlayerControlled>(profile.ControlledGenos);
-                }
-                profile.LastGenosNetworkId = profile.ControlledGenos != Entity.Null &&
-                                           world.IsAlive(profile.ControlledGenos)
-                    ? GetNetworkId(world, profile.ControlledGenos)
-                    : profile.LastGenosNetworkId;
-                profile.ControlledGenos = Entity.Null;
-                profile.AwaitingContinuation = true;
-                economy!.Emit(new PlayerAdminActionApplied(
-                    forceContinuation.CommandId,
-                    "force-continuation",
-                    forceContinuation.IssuedBy,
-                    forceContinuation.PlayerId,
-                    forceContinuation.Reason,
-                    tick,
-                    policy.ToString()));
-                return new { playerId = profile.PlayerId, policy = policy.ToString(), awaiting = true };
-            }
-
-            case RestockStoreCommand restock:
-            {
-                if (!networkIds.TryGetEntity(new NetworkId(restock.StoreNetworkId), out var store) ||
-                    !world.Has<Office>(store))
-                    throw new InvalidOperationException("Store not found.");
-
-                var grocery = new Genelife.Consumption.GroceryStoreService(
-                    world,
-                    economy!,
-                    entity => networkIds.AllocateInfrastructure(entity));
-                var outcome = grocery.RestockStore(store, tick, economy!.Clock.MonthOfYear(tick));
-                economy.Emit(new ConsumptionAdminActionApplied(
-                    restock.CommandId,
-                    "restock",
-                    restock.IssuedBy,
-                    restock.StoreNetworkId.ToString(),
-                    restock.Reason,
-                    tick));
-                if (outcome.Needed && !outcome.Restocked)
-                    throw new InvalidOperationException(
-                        "Restock failed: neither the store nor the government can fund the supplier cost.");
-                return new
-                {
-                    store = restock.StoreNetworkId,
-                    restocked = outcome.Restocked,
-                    units = outcome.Units,
-                    costCents = outcome.Cost.Cents
-                };
-            }
-
-            case RepairUtilityNetworkCommand repair:
-            {
-                if (!Enum.TryParse<UtilityService>(repair.Service, ignoreCase: true, out var service))
-                    throw new InvalidOperationException("Unknown utility service.");
-
-                var utility = new Genelife.Consumption.UtilityNetworkService(
-                    world,
-                    economy!,
-                    entity => networkIds.AllocateInfrastructure(entity),
-                    economy!.UtilityOptions);
-                var cost = Money.FromUnits(repair.Units * 2m);
-                if (!utility.ExpandCapacity(service, repair.Units, cost, tick))
-                    throw new InvalidOperationException("Utility network repair failed.");
-
-                economy.Emit(new ConsumptionAdminActionApplied(
-                    repair.CommandId,
-                    "utility-repair",
-                    repair.IssuedBy,
-                    repair.Service,
-                    repair.Reason,
-                    tick));
-                return new { service = service.ToString(), units = repair.Units };
-            }
-
-            default:
-                throw new InvalidOperationException("Unknown admin command.");
-        }
+            return adminPipeline.ExecuteAdminCommand(world, command);
     }
 
     private Entity ResolveGenos(World world, ulong networkId)
     {
-        if (!networkIds.TryGetEntity(new NetworkId(networkId), out var entity) ||
-            !world.IsAlive(entity) || !world.Has<Alive>(entity) || world.Has<Dead>(entity))
-            throw new InvalidOperationException($"Genos {networkId} not found.");
-        return entity;
+            return adminPipeline.ResolveGenos(world, networkId);
     }
 
     private void EmitFamilyAdminAction(
@@ -3207,66 +1926,27 @@ private readonly NetworkIdRegistry networkIds = new();
         ulong subjectB,
         ulong subjectC)
     {
-        var reason = command switch
-        {
-            ForcePartnershipCommand force => force.Reason,
-            EndPartnershipCommand end => end.Reason,
-            StartPregnancyCommand start => start.Reason,
-            CancelPregnancyCommand cancel => cancel.Reason,
-            AssignGuardianCommand assign => assign.Reason,
-            ReleaseTrustCommand release => release.Reason,
-            _ => string.Empty
-        };
-
-        economy?.Emit(new FamilyAdminActionApplied(
-            command.CommandId,
-            action,
-            command.IssuedBy,
-            reason,
-            subjectA,
-            subjectB,
-            subjectC,
-            tick));
+            adminPipeline.EmitFamilyAdminAction(command, action, subjectA, subjectB, subjectC);
     }
 
     private Entity ResolveCompany(World world, ulong networkId)
     {
-        if (!networkIds.TryGetEntity(new NetworkId(networkId), out var entity) ||
-            !world.IsAlive(entity) ||
-            !world.Has<CompanyName>(entity))
-            throw new InvalidOperationException("Company not found.");
-        return entity;
+            return adminPipeline.ResolveCompany(world, networkId);
     }
 
-    private static ulong NetworkIdOf(World world, Entity entity) =>
+    internal static ulong NetworkIdOf(World world, Entity entity) =>
         world.IsAlive(entity) && world.Has<NetworkId>(entity)
             ? world.Get<NetworkId>(entity).Value
             : 0UL;
 
     private void DestroyByNetworkId(World world, ulong networkId)
     {
-        var query = new QueryDescription().WithAll<NetworkId>();
-        world.Query(in query, (Entity entity, ref NetworkId nid) =>
-        {
-            if (nid.Value == networkId)
-                world.Destroy(entity);
-        });
+            adminPipeline.DestroyByNetworkId(world, networkId);
     }
 
     private void SetEntityAction(World world, ulong networkId, string actionType)
     {
-        if (!Enum.TryParse<ActionType>(actionType, ignoreCase: true, out var action))
-            return;
-
-        var query = new QueryDescription().WithAll<NetworkId>();
-        world.Query(in query, (Entity entity, ref NetworkId nid) =>
-        {
-            if (nid.Value == networkId && world.Has<CurrentAction>(entity))
-            {
-                ref var ca = ref world.Get<CurrentAction>(entity);
-                ca = new CurrentAction(action, 0f);
-            }
-        });
+            adminPipeline.SetEntityAction(world, networkId, actionType);
     }
 
     public WorldSnapshot? GetLatestSnapshot()
@@ -3383,18 +2063,11 @@ private readonly NetworkIdRegistry networkIds = new();
         return snapshot;
     }
 
-    /// <summary>
-    /// True when the loaded world's whole-map snapshot path may be materialised.
-    /// Above <see cref="MapChunkProtocol.WholeMapSnapshotTileBudget"/> the world is
-    /// served by the chunk protocol only, so the whole-map build/broadcast is
-    /// skipped rather than materialising an <c>O(area)</c> payload.
-    /// </summary>
     public bool IsWholeMapSnapshotSupported()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            return mapContext is null
-                || MapChunkProtocol.WholeMapSnapshotSupported(mapContext.Options.Width, mapContext.Options.Height);
+            return mapTerrainReaders.IsWholeMapSnapshotSupported();
         }
     }
 
@@ -3407,7 +2080,7 @@ private readonly NetworkIdRegistry networkIds = new();
     /// shrinks, which is what makes a viewport servable without materialising the
     /// world.
     /// </summary>
-    private static List<MapTileRun> BuildMapTileRuns(GeneratedMap layout, MapBounds rect, int originX, int originY)
+    internal static List<MapTileRun> BuildMapTileRuns(GeneratedMap layout, MapBounds rect, int originX, int originY)
     {
         var runs = new List<MapTileRun>(Math.Max(1, rect.Height));
         if (rect.Width <= 0 || rect.Height <= 0)
@@ -3446,215 +2119,28 @@ private readonly NetworkIdRegistry networkIds = new();
         return runs;
     }
 
-    /// <summary>
-    /// The world manifest — the client's once-per-session source for the extent,
-    /// the chunk size and the encoding version. Fetched once and cached; a change
-    /// in <see cref="MapManifest.SpecHash"/> is the client's cache-purge signal.
-    /// </summary>
     public MapManifest BuildMapManifest()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (mapContext is null)
-                return new MapManifest { HasMap = false, Palette = MapPaletteSnapshot.Instance };
-
-            var options = mapContext.Options;
-            var bounds = options.Bounds;
-            return new MapManifest
-            {
-                HasMap = true,
-                SpecHash = mapContext.Generated.CanonicalSignature,
-                Width = options.Width,
-                Height = options.Height,
-                ChunkSize = MapChunkProtocol.ChunkSize,
-                TileEncodingVersion = MapChunkProtocol.TileEncodingVersion,
-                MinX = bounds.MinX,
-                MinY = bounds.MinY,
-                MaxX = bounds.MaxX,
-                MaxY = bounds.MaxY,
-                ChunksPerSideX = MapChunkProtocol.ChunksPerSide(options.Width),
-                ChunksPerSideY = MapChunkProtocol.ChunksPerSide(options.Height),
-                // The generator's land-use palette — the client's colour authority (PO ruling
-                // 2026-11-30, one tile = one colour). Same object for every world of this generator.
-                Palette = MapPaletteSnapshot.Instance
-            };
+            return mapTerrainReaders.BuildMapManifest();
         }
     }
 
-    /// <summary>
-    /// Builds the sparse building-id plane for every chunk in the requested rect: one entry per
-    /// BUILDING, keyed by the chunk that holds the building's ANCHOR tile. <see cref="MapBuildingTileRef.TileIndex"/>
-    /// is chunk-local and row-major (<c>(anchorY - chunkMinY) * ChunkSize + (anchorX - chunkMinX)</c>),
-    /// so it matches the client's <c>OccupancyPlane.Decode</c>. Entries are sorted by tile index, so
-    /// the payload stays byte-stable for a given <c>(specHash, cx, cy)</c>.
-    /// </summary>
-    private static Dictionary<(int Cx, int Cy), List<MapBuildingTileRef>> BuildBuildingPlanes(
-        IReadOnlyDictionary<NetworkId, Placement> placements,
-        MapBounds bounds,
-        int cxMin,
-        int cyMin,
-        int cxMax,
-        int cyMax)
-    {
-        var byChunk = new Dictionary<(int Cx, int Cy), List<MapBuildingTileRef>>();
-        foreach (var pair in placements)
-        {
-            var anchor = pair.Value.Anchor;
-            var (cx, cy) = MapChunkProtocol.TileToChunk(anchor.X, anchor.Y, bounds.MinX, bounds.MinY);
-            if (cx < cxMin || cy < cyMin || cx > cxMax || cy > cyMax)
-                continue;
 
-            var (chunkMinX, chunkMinY, _, _) = MapChunkProtocol.ChunkTileBounds(
-                cx, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY);
-
-            if (!byChunk.TryGetValue((cx, cy), out var plane))
-                byChunk[(cx, cy)] = plane = new List<MapBuildingTileRef>();
-
-            plane.Add(new MapBuildingTileRef
-            {
-                TileIndex = (anchor.Y - chunkMinY) * MapChunkProtocol.ChunkSize + (anchor.X - chunkMinX),
-                BuildingId = pair.Key.Value
-            });
-        }
-
-        foreach (var plane in byChunk.Values)
-            plane.Sort((a, b) => a.TileIndex.CompareTo(b.TileIndex));
-
-        return byChunk;
-    }
-
-    /// <summary>
-    /// One viewport's chunks (plus the buildings intersecting the same tile rect,
-    /// so tiles and entities share one rect — E-7). Returns <c>null</c> when no
-    /// world is loaded; throws <see cref="ArgumentOutOfRangeException"/> when a
-    /// chunk address is outside the grid, so the endpoint can answer a defined
-    /// 400 rather than a silent empty payload.
-    /// </summary>
     public MapChunkBatch? BuildMapChunks(int cxMin, int cyMin, int cxMax, int cyMax)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (mapContext is null)
-                return null;
-
-            var options = mapContext.Options;
-            var bounds = options.Bounds;
-            var perSideX = MapChunkProtocol.ChunksPerSide(options.Width);
-            var perSideY = MapChunkProtocol.ChunksPerSide(options.Height);
-
-            if (cxMin < 0 || cyMin < 0 || cxMax < cxMin || cyMax < cyMin ||
-                cxMax >= perSideX || cyMax >= perSideY)
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(cxMin),
-                    $"Chunk range ({cxMin},{cyMin})..({cxMax},{cyMax}) is outside the {perSideX}×{perSideY} grid.");
-            }
-
-            var tileMinX = MapChunkProtocol.ChunkOrigin(bounds.MinX, cxMin);
-            var tileMinY = MapChunkProtocol.ChunkOrigin(bounds.MinY, cyMin);
-            var tileMaxX = Math.Min(MapChunkProtocol.ChunkOrigin(bounds.MinX, cxMax) + MapChunkProtocol.ChunkSize - 1, bounds.MaxX);
-            var tileMaxY = Math.Min(MapChunkProtocol.ChunkOrigin(bounds.MinY, cyMax) + MapChunkProtocol.ChunkSize - 1, bounds.MaxY);
-
-            var layout = mapContext.Map.Layout;
-            // The world's chunk store — the single owner of the per-chunk revision counters. Null only
-            // for a world restored from bytes, which has no store yet (P4's business, not this card's).
-            var chunkStore = mapContext.Generated.ChunkStore;
-            var batch = new MapChunkBatch
-            {
-                SpecHash = mapContext.Generated.CanonicalSignature,
-                TileEncodingVersion = MapChunkProtocol.TileEncodingVersion,
-                ChunkSize = MapChunkProtocol.ChunkSize,
-                MinX = tileMinX,
-                MinY = tileMinY,
-                MaxX = tileMaxX,
-                MaxY = tileMaxY
-            };
-
-            // LAYER A's sparse building-id plane: one entry per BUILDING whose ANCHOR tile lies in
-            // the chunk, keyed by chunk. Precomputed once per batch rather than scanned per chunk.
-            var planeByChunk = BuildBuildingPlanes(
-                mapContext.Map.Placements, bounds, cxMin, cyMin, cxMax, cyMax);
-
-            for (var cy = cyMin; cy <= cyMax; cy++)
-            {
-                for (var cx = cxMin; cx <= cxMax; cx++)
-                {
-                    var (minX, minY, maxX, maxY) = MapChunkProtocol.ChunkTileBounds(
-                        cx, cy, bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY);
-
-                    var chunk = new MapChunk { Cx = cx, Cy = cy };
-                    if (layout is not null)
-                        chunk.Tiles = BuildMapTileRuns(layout, new MapBounds(minX, minY, maxX, maxY), minX, minY);
-
-                    // An EMPTY list is authoritative ("this chunk holds no buildings"); it is never
-                    // null here because this server DOES publish the plane.
-                    chunk.BuildingIds = planeByChunk.TryGetValue((cx, cy), out var plane)
-                        ? plane
-                        : new List<MapBuildingTileRef>();
-
-                    // The chunk's per-chunk revision (P1's ChunkStore): an ADDITIVE field. The tile
-                    // bytes and the encoding version are untouched — a client that predates the field
-                    // ignores it, and a client that uses it can key its cache on (specHash, cx, cy,
-                    // revision) and re-fetch only the chunks /chunks/versions reports as changed.
-                    chunk.Revision = chunkStore is not null
-                                     && chunkStore.TryGetRevision(new ChunkKey(cx, cy), out var revision)
-                        ? revision
-                        : 0;
-
-                    batch.Chunks.Add(chunk);
-                }
-            }
-
-            var rect = new MapBounds(tileMinX, tileMinY, tileMaxX, tileMaxY);
-            foreach (var id in mapContext.Map.Placements.Keys.OrderBy(id => id.Value))
-            {
-                if (mapContext.Map.TryGetPlacement(id, out var placement) && placement.Bounds.Intersects(rect))
-                    batch.Buildings.Add(BuildMapBuilding(id, placement));
-            }
-
-            return batch;
+            return mapTerrainReaders.BuildMapChunks(cxMin, cyMin, cxMax, cyMax);
         }
     }
 
-    /// <summary>
-    /// The per-chunk revisions of one chunk rectangle, as the dense grid (cold client) or the deltas
-    /// since a revision the client already holds — <c>GET /api/map/chunks/versions</c>.
-    ///
-    /// <para>
-    /// This is the cheap half of the cache protocol: it reads one int per chunk from the world's
-    /// <c>ChunkStore</c> and <b>never materialises a tile</b>, so an unchanged range is an O(range)
-    /// compare and the answer is a few hundred bytes. Returns <c>null</c> when no world is loaded and
-    /// throws <see cref="ArgumentOutOfRangeException"/> for an inverted/out-of-grid range, so the
-    /// endpoint answers the same defined 400/409 its sibling <c>/chunks</c> does.
-    /// </para>
-    /// </summary>
     public MapChunkVersions? BuildMapChunkVersions(int x0, int y0, int x1, int y1, int? since)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (mapContext is null)
-                return null;
-
-            var options = mapContext.Options;
-            var perSideX = MapChunkProtocol.ChunksPerSide(options.Width);
-            var perSideY = MapChunkProtocol.ChunksPerSide(options.Height);
-
-            if (x0 < 0 || y0 < 0 || x1 < x0 || y1 < y0 || x1 >= perSideX || y1 >= perSideY)
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(x0),
-                    $"Chunk range ({x0},{y0})..({x1},{y1}) is outside the {perSideX}×{perSideY} grid.");
-            }
-
-            return MapChunkVersionGrid.Build(
-                mapContext.Generated.ChunkStore,
-                mapContext.Generated.CanonicalSignature,
-                options.Version,
-                x0,
-                y0,
-                x1,
-                y1,
-                since);
+            return mapTerrainReaders.BuildMapChunkVersions(x0, y0, x1, y1, since);
         }
     }
 
@@ -3941,334 +2427,55 @@ private readonly NetworkIdRegistry networkIds = new();
 
     private List<MapUnplacedBuildingStatus> BuildUnplacedBuildings()
     {
-        var result = new List<MapUnplacedBuildingStatus>();
-        if (world is null)
-            return result;
-
-        var properties = new QueryDescription().WithAll<Property, NetworkId>().WithNone<Placement>();
-        world.Query(in properties, (ref Property property, ref NetworkId id) =>
-        {
-            var footprint = BuildingFootprints.ForProperty(property.UnitCount, property.IsShelter);
-            result.Add(new MapUnplacedBuildingStatus
-            {
-                NetworkId = id.Value,
-                Kind = property.IsShelter ? BuildingKind.Civic.ToString() : BuildingKind.Residential.ToString(),
-                Name = property.Name,
-                District = property.District,
-                Width = footprint.Width,
-                Height = footprint.Height
-            });
-        });
-
-        var offices = new QueryDescription().WithAll<Office, NetworkId>().WithNone<Placement>();
-        world.Query(in offices, (ref Office office, ref NetworkId id) =>
-        {
-            var footprint = BuildingFootprints.ForOffice(office.Capacity);
-            result.Add(new MapUnplacedBuildingStatus
-            {
-                NetworkId = id.Value,
-                Kind = BuildingKind.Office.ToString(),
-                Name = office.OfficeName,
-                District = "Central",
-                Width = footprint.Width,
-                Height = footprint.Height
-            });
-        });
-
-        var schools = new QueryDescription().WithAll<School, NetworkId>().WithNone<Placement>();
-        world.Query(in schools, (ref School school, ref NetworkId id) =>
-        {
-            var footprint = BuildingFootprints.ForSchool(school.Capacity);
-            result.Add(new MapUnplacedBuildingStatus
-            {
-                NetworkId = id.Value,
-                Kind = BuildingKind.School.ToString(),
-                Name = school.Name,
-                District = school.District,
-                Width = footprint.Width,
-                Height = footprint.Height
-            });
-        });
-
-        return result.OrderBy(building => building.NetworkId).ToList();
+            return mapBuildingReaders.BuildUnplacedBuildings();
     }
 
     public MapHealthStatus BuildMapHealth()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (mapContext is null || world is null)
-                return new MapHealthStatus();
-
-            var issues = mapContext.Map.Reconcile(world);
-            return new MapHealthStatus
-            {
-                Issues = issues.Count,
-                Items = issues.Select(issue => new MapIssueStatus
-                {
-                    NetworkId = issue.NetworkId,
-                    Code = issue.Code,
-                    Message = issue.Message,
-                    X = issue.Tile?.X,
-                    Y = issue.Tile?.Y
-                }).ToList()
-            };
+            return mapBuildingReaders.BuildMapHealth();
         }
     }
 
     public MapViewportStatus? BuildMapViewport(int minX, int minY, int maxX, int maxY)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (mapContext is null)
-                return null;
-
-            var bounds = new MapBounds(minX, minY, maxX, maxY);
-            if (!mapContext.Options.Bounds.Contains(bounds) || bounds.Area > 4096)
-                return null;
-
-            var map = mapContext.Map;
-            var result = new MapViewportStatus
-            {
-                MinX = minX,
-                MinY = minY,
-                MaxX = maxX,
-                MaxY = maxY
-            };
-
-            foreach (var id in map.BuildingsInBounds(bounds).OrderBy(id => id.Value))
-            {
-                if (map.TryGetPlacement(id, out var placement))
-                    result.Buildings.Add(BuildMapBuilding(id, placement));
-            }
-
-            if (world is not null)
-            {
-                for (var y = minY; y <= maxY; y++)
-                {
-                    for (var x = minX; x <= maxX; x++)
-                    {
-                        var flags = map.FlagsAt(new TileCoord(x, y));
-                        if (flags == TileFlags.None)
-                            continue;
-                        result.Tiles.Add(new MapTileStatus { X = x, Y = y, Flags = flags.ToString() });
-                    }
-                }
-            }
-
-            return result;
+            return mapBuildingReaders.BuildMapViewport(minX, minY, maxX, maxY);
         }
     }
 
     public MapBuildingStatus? BuildMapBuilding(ulong networkId)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (mapContext is null || !mapContext.Map.TryGetPlacement(new NetworkId(networkId), out var placement))
-                return null;
-            return BuildMapBuilding(new NetworkId(networkId), placement);
+            return mapBuildingReaders.BuildMapBuilding(networkId);
         }
     }
 
-    /// <summary>
-    /// The batch detail read (card t_6090bf22): the statuses of exactly the ids asked for, under ONE
-    /// write lock. Unknown ids are skipped rather than 404'd. It deliberately does NOT run the
-    /// placement reconcile that <see cref="BuildMapStatus"/> does — a hover prefetch asks for a
-    /// handful of ids and must not pay a whole-map health scan for each one.
-    /// </summary>
     public List<MapBuildingStatus> BuildMapBuildings(IReadOnlyList<ulong> ids)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            var result = new List<MapBuildingStatus>(ids.Count);
-            if (mapContext is null)
-                return result;
-
-            var seen = new HashSet<ulong>();
-            foreach (var id in ids)
-            {
-                if (id == 0 || !seen.Add(id))
-                    continue;
-
-                var networkId = new NetworkId(id);
-                if (mapContext.Map.TryGetPlacement(networkId, out var placement))
-                    result.Add(BuildMapBuilding(networkId, placement));
-            }
-
-            return result;
+            return mapBuildingReaders.BuildMapBuildings(ids);
         }
     }
 
-    private MapBuildingStatus BuildMapBuilding(NetworkId networkId, Placement placement)
+    internal MapBuildingStatus BuildMapBuilding(NetworkId networkId, Placement placement)
     {
-        var status = new MapBuildingStatus
-        {
-            NetworkId = networkId.Value,
-            Kind = placement.Kind.ToString(),
-            Name = placement.Kind.ToString(),
-            District = string.Empty,
-            X = placement.Anchor.X,
-            Y = placement.Anchor.Y,
-            Width = placement.Footprint.Width,
-            Height = placement.Footprint.Height,
-            EntryX = placement.Entry.X,
-            EntryY = placement.Entry.Y
-        };
-
-        // The fingerprint covers the building's COMPONENT attributes, not merely the fields this
-        // DTO happens to carry today, so a write to a not-yet-published attribute (condition today;
-        // floors/residents when they land) still moves the revision.
-        var fingerprint = "missing";
-        if (world is null || networkIds.TryGetEntity(networkId, out var entity) is false || !world.IsAlive(entity))
-        {
-            status.Revision = ObserveRevision(networkId.Value, fingerprint);
-            return status;
-        }
-
-        // Occupant places the building must house: units/beds for a property or shelter, seats for
-        // an office, pupils for a school. With the kind and the footprint it is the whole input of
-        // the published floor count.
-        int? places = null;
-
-        if (world.Has<Property>(entity))
-        {
-            var property = world.Get<Property>(entity);
-            status.Name = property.Name;
-            status.District = property.District;
-            places = property.UnitCount;
-            if (property.Owner != Entity.Null && world.IsAlive(property.Owner) &&
-                networkIds.TryGetNetworkId(property.Owner, out var ownerId))
-                status.OwnerNetworkId = ownerId.Value;
-        }
-        else if (world.Has<Office>(entity))
-        {
-            var office = world.Get<Office>(entity);
-            status.Name = office.OfficeName;
-            status.District = "Central";
-            places = office.Capacity;
-            if (world.IsAlive(office.Company) &&
-                networkIds.TryGetNetworkId(office.Company, out var companyId))
-                status.OwnerNetworkId = companyId.Value;
-        }
-        else if (world.Has<School>(entity))
-        {
-            var school = world.Get<School>(entity);
-            status.Name = school.Name;
-            status.District = school.District;
-            places = school.Capacity;
-        }
-
-        // The storey count is derived, never stored: kind + placed footprint + the places the
-        // building must house (card t_059c0c14). A building whose component we could not read
-        // publishes null rather than a fabricated 0.
-        if (places is int occupantPlaces)
-            status.Floors = BuildingFloors.For(placement.Kind, placement.Footprint, occupantPlaces);
-
-        fingerprint = BuildingFingerprint(world, entity, placement);
-        status.Revision = ObserveRevision(networkId.Value, fingerprint);
-        return status;
+            return mapBuildingReaders.BuildMapBuilding(networkId, placement);
     }
 
-    /// <summary>One per-building revision counter: the attribute fingerprint it was last observed at, and the int.</summary>
-    private readonly record struct BuildingRevision(string Fingerprint, int Value);
 
-    /// <summary>
-    /// A stable fingerprint of every attribute a building carries — the change detector behind the
-    /// per-building revision (card t_6090bf22). Culture-invariant, so the same world fingerprints
-    /// identically on every machine.
-    ///
-    /// <para>It covers the PLACEMENT as well as the component: kind and footprint are published
-    /// (Width/Height) and are the inputs of the derived floor count, so a re-placement must move the
-    /// revision even though no component field changed.</para>
-    /// </summary>
-    private static string BuildingFingerprint(World world, Entity entity, Placement placement)
-    {
-        var text = new StringBuilder(160);
-        if (world.Has<Property>(entity))
-        {
-            var property = world.Get<Property>(entity);
-            text.Append("Property|").Append(property.Name)
-                .Append('|').Append(property.District)
-                .Append('|').Append(property.Owner.Id)
-                .Append('|').Append(property.UnitCount.ToString(CultureInfo.InvariantCulture))
-                .Append('|').Append(property.Condition.ToString("R", CultureInfo.InvariantCulture))
-                .Append('|').Append(property.NeighbourhoodScore.ToString("R", CultureInfo.InvariantCulture))
-                .Append('|').Append(property.MonthlyUpkeep.Cents.ToString(CultureInfo.InvariantCulture))
-                .Append('|').Append(property.IsShelter);
-        }
-        else if (world.Has<Office>(entity))
-        {
-            var office = world.Get<Office>(entity);
-            text.Append("Office|").Append(office.OfficeName)
-                .Append('|').Append(office.Company.Id)
-                .Append('|').Append(office.Capacity.ToString(CultureInfo.InvariantCulture))
-                .Append('|').Append(office.OperatingCostPerCycle.Cents.ToString(CultureInfo.InvariantCulture))
-                .Append('|').Append(office.SeatsUsed.ToString(CultureInfo.InvariantCulture))
-                .Append('|').Append(office.IsClosed);
-        }
-        else if (world.Has<School>(entity))
-        {
-            var school = world.Get<School>(entity);
-            text.Append("School|").Append(school.Name)
-                .Append('|').Append(school.District)
-                .Append('|').Append(school.Capacity.ToString(CultureInfo.InvariantCulture))
-                .Append('|').Append(school.Quality.ToString("R", CultureInfo.InvariantCulture))
-                .Append('|').Append(school.Emphasis.ToString())
-                .Append('|').Append(school.MonthlyCost.Cents.ToString(CultureInfo.InvariantCulture))
-                .Append('|').Append(school.Owner.Id)
-                .Append('|').Append(school.Enrolled.ToString(CultureInfo.InvariantCulture));
-        }
-        else
-        {
-            text.Append("none");
-        }
-
-        // Kind and footprint are published (as Kind/Width/Height) and they decide the derived
-        // floor count, so they belong in the fingerprint too.
-        text.Append("|map:").Append(placement.Kind.ToString())
-            .Append('|').Append(placement.Footprint.Width.ToString(CultureInfo.InvariantCulture))
-            .Append('x').Append(placement.Footprint.Height.ToString(CultureInfo.InvariantCulture));
-        return text.ToString();
-    }
-
-    /// <summary>
-    /// The revision for one building: 1 when first observed, and +1 on the first read that sees a
-    /// DIFFERENT attribute fingerprint. A read that observes no change returns the same int, so two
-    /// reads around an attribute write differ and two reads of a quiet building do not.
-    /// </summary>
     private int ObserveRevision(ulong networkId, string fingerprint)
     {
-        lock (revisionGate)
-        {
-            if (buildingRevisions.TryGetValue(networkId, out var known))
-            {
-                if (string.Equals(known.Fingerprint, fingerprint, StringComparison.Ordinal))
-                    return known.Value;
-
-                known = new BuildingRevision(fingerprint, known.Value + 1);
-                buildingRevisions[networkId] = known;
-                return known.Value;
-            }
-
-            var initial = new BuildingRevision(fingerprint, 1);
-            buildingRevisions[networkId] = initial;
-            return initial.Value;
-        }
+            return mapBuildingReaders.ObserveRevision(networkId, fingerprint);
     }
 
     private int CountUnplacedBuildings()
     {
-        if (world is null)
-            return 0;
-
-        var count = 0;
-        var propertyQuery = new QueryDescription().WithAll<Property>().WithNone<Placement>();
-        world.Query(in propertyQuery, (ref Property _) => count++);
-        var officeQuery = new QueryDescription().WithAll<Office>().WithNone<Placement>();
-        world.Query(in officeQuery, (ref Office _) => count++);
-        var schoolQuery = new QueryDescription().WithAll<School>().WithNone<Placement>();
-        world.Query(in schoolQuery, (ref School _) => count++);
-        return count;
+            return mapBuildingReaders.CountUnplacedBuildings();
     }
 
     private MapSummaryStatus? BuildMapSummary()
@@ -4352,8 +2559,8 @@ private readonly NetworkIdRegistry networkIds = new();
             snapshot = _latest;
             if (snapshot is null)
             {
-                genosesFallback = BuildGenosSnapshots(currentWorld);
-                companiesFallback = BuildCompanySnapshots(currentWorld, employmentIndex ?? new EmploymentIndex());
+                genosesFallback = genosReadModels.BuildGenosSnapshots(currentWorld);
+                companiesFallback = GenosSnapshotReadModels.BuildCompanySnapshots(currentWorld, employmentIndex ?? new EmploymentIndex());
             }
 
             var officeQuery = new QueryDescription().WithAll<Office>();
@@ -4591,142 +2798,27 @@ private readonly NetworkIdRegistry networkIds = new();
         return result;
     }
 
-    /// <summary>
-    /// Builds the day-ribbon schedule read model (GDD ch.07 §7.4 item 4; ch.08 §8.5(4)): three lanes —
-    /// committed / scheduled / recorded — over the current in-game day. It is a READ over commitments
-    /// the simulation already makes (live actions, the venue/clock cadence, the outbound event
-    /// channel). No parallel persistence and no prediction.
-    /// </summary>
     public ScheduleStatus BuildSchedule()
     {
-        using (ReadLock())
+        using (ReadLock()) 
         {
-            var ticksPerDay = Math.Max(1, clock.TicksPerDay);
-            var from = FloorToDayStart(tick, ticksPerDay);
-            var schedule = new ScheduleStatus
-            {
-                AsOfTick = tick,
-                FromTick = from,
-                ToTick = from + ticksPerDay,
-                TicksPerDay = ticksPerDay,
-            };
-
-            if (!isRunning || world is null)
-                return schedule;
-
-            BuildScheduledLane(world, from, schedule);
-            BuildCommittedLane(world, tick, schedule);
-            BuildRecordedLane(tick, from, schedule);
-            return schedule;
+            return dayTimelineQueries.BuildSchedule();
         }
     }
 
-    /// <summary>
-    /// Scheduled lane: the recurring windows the systems will actually read this day — venue/office/
-    /// school/civic open ticks (GDD ch.08 §8.5(4)), plus a payday or rent-due boundary when one falls
-    /// inside the window. One block per venue KIND present, so a world with no venues produces an EMPTY
-    /// lane and the client's no-source state stays reachable. This is the schedule grid the simulation
-    /// executes, not a prediction of an outcome.
-    /// </summary>
     private void BuildScheduledLane(World currentWorld, long from, ScheduleStatus schedule)
     {
-        var ticksPerDay = schedule.TicksPerDay;
-
-        // Open windows are stated as a tick-of-day, so the earliest open for each kind is the window.
-        var openFrom = new Dictionary<SocialVenueKind, long>();
-        var venueQuery = new QueryDescription().WithAll<SocialVenue>();
-        currentWorld.Query(in venueQuery, (ref SocialVenue venue) =>
-        {
-            if (venue.Closed)
-                return;
-            var open = PositiveModulo(venue.OpenFromTick, ticksPerDay);
-            if (!openFrom.TryGetValue(venue.Kind, out var current) || open < current)
-                openFrom[venue.Kind] = open;
-        });
-
-        foreach (var pair in openFrom.OrderBy(entry => (int)entry.Key))
-        {
-            schedule.Scheduled.Add(new ScheduleBlockStatus
-            {
-                State = ScheduleStates.Scheduled,
-                Code = "venue:" + VenueCode(pair.Key),
-                Fact = pair.Value,
-                SinceTick = from + pair.Value,
-            });
-        }
-
-        var payday = clock.NextPayCycleBoundary(schedule.AsOfTick);
-        if (payday > schedule.AsOfTick && payday < schedule.ToTick)
-            schedule.Scheduled.Add(new ScheduleBlockStatus
-            {
-                State = ScheduleStates.Scheduled,
-                Code = "payday",
-                Fact = payday,
-                SinceTick = payday,
-            });
-
-        var rentDue = clock.NextMonthBoundary(schedule.AsOfTick);
-        if (rentDue > schedule.AsOfTick && rentDue < schedule.ToTick)
-            schedule.Scheduled.Add(new ScheduleBlockStatus
-            {
-                State = ScheduleStates.Scheduled,
-                Code = "rent_due",
-                Fact = rentDue,
-                SinceTick = rentDue,
-            });
+            dayTimelineQueries.BuildScheduledLane(currentWorld, from, schedule);
     }
 
-    /// <summary>
-    /// Committed lane: the genoses' current action (GDD ch.08 §8.5(4)) — what is under way NOW and will
-    /// run to completion. Aggregated per action kind (the town-level read the ribbon binds); <c>Fact</c>
-    /// is the number of genoses in that action. Idle is not a commitment, so it is excluded and an
-    /// all-idle world produces an EMPTY lane.
-    /// </summary>
     private void BuildCommittedLane(World currentWorld, long tick, ScheduleStatus schedule)
     {
-        var counts = new SortedDictionary<string, long>(StringComparer.Ordinal);
-        var actionQuery = new QueryDescription().WithAll<CurrentAction>().WithNone<Dead>();
-        currentWorld.Query(in actionQuery, (ref CurrentAction action) =>
-        {
-            if (action.Type == ActionType.Idle)
-                return;
-            var code = "action:" + action.Type.ToString().ToLowerInvariant();
-            counts[code] = counts.GetValueOrDefault(code) + 1;
-        });
-
-        foreach (var pair in counts)
-            schedule.Committed.Add(new ScheduleBlockStatus
-            {
-                State = ScheduleStates.Committed,
-                Code = pair.Key,
-                Fact = pair.Value,
-                SinceTick = tick,
-            });
+            dayTimelineQueries.BuildCommittedLane(currentWorld, tick, schedule);
     }
 
-    /// <summary>
-    /// Recorded lane: a bounded history of intervals already finished this day (GDD ch.08 §8.5(4)),
-    /// grouped by the structured event code. An empty history produces an EMPTY lane.
-    /// </summary>
     private void BuildRecordedLane(long tick, long from, ScheduleStatus schedule)
     {
-        var entries = scheduleLog.Between(from, tick);
-        var groups = new SortedDictionary<string, (long Count, long First)>(StringComparer.Ordinal);
-        foreach (var entry in entries)
-        {
-            groups[entry.Code] = groups.TryGetValue(entry.Code, out var current)
-                ? (current.Count + 1, current.First)
-                : (1, entry.Tick);
-        }
-
-        foreach (var pair in groups)
-            schedule.Recorded.Add(new ScheduleBlockStatus
-            {
-                State = ScheduleStates.Recorded,
-                Code = pair.Key,
-                Fact = pair.Value.Count,
-                SinceTick = pair.Value.First,
-            });
+            dayTimelineQueries.BuildRecordedLane(tick, from, schedule);
     }
 
     /// <summary>
@@ -4763,160 +2855,28 @@ private readonly NetworkIdRegistry networkIds = new();
         }
     }
 
-    /// <summary>
-    /// One genos' current-day action ledger - the ribbon's single timeline. Closed spans of the current
-    /// in-game day sorted by start tick, plus the span in flight. All values are ticks; the client scales
-    /// with <c>ticksPerDay</c>. A genos that has done nothing today yields <c>entries: []</c> and
-    /// <c>current: null</c>: no span is invented to fill the strip.
-    ///
-    /// <para>Returns null when the world is not running or the genos is unknown to it, which the endpoint
-    /// turns into a 404 rather than an empty-looking day.</para>
-    /// </summary>
     public GenosDayStatus? BuildGenosDay(ulong networkId)
     {
-        using (ReadLock())
+        using (ReadLock()) 
         {
-            if (!isRunning || world is null)
-                return null;
-
-            var ticksPerDay = Math.Max(1, clock.TicksPerDay);
-            var asOfTick = tick;
-            var dayStartTick = FloorToDayStart(asOfTick, ticksPerDay);
-
-            if (!actionLedgers.TryGet(networkId, out var ledger))
-            {
-                // The world knows this genos but nothing has been recorded yet. That is the honest
-                // empty day (a world restored from a snapshot starts with empty ledgers, and a genos
-                // that has stood still since the tick he appeared has no span): answer it, rather
-                // than pretend the genos does not exist. An id the world has never seen stays a 404.
-                if (!networkIds.TryGetEntity(new NetworkId(networkId), out var entity) ||
-                    !world.Has<CurrentAction>(entity))
-                {
-                    return null;
-                }
-
-                return new GenosDayStatus
-                {
-                    NetworkId = networkId,
-                    AsOfTick = asOfTick,
-                    DayStartTick = dayStartTick,
-                    TicksPerDay = ticksPerDay,
-                };
-            }
-
-            var day = new GenosDayStatus
-            {
-                NetworkId = networkId,
-                AsOfTick = asOfTick,
-                DayStartTick = dayStartTick,
-                TicksPerDay = ticksPerDay,
-            };
-
-            // A declared span whose end has already passed is NOT in flight: the ledger settles it on
-            // the tick that ends it, so this only fires for a stale ledger (restored snapshot, or a
-            // read that landed before the settle tick). A span that declared no duration
-            // (ExpectedEndTick == StartTick) promises no end and is left alone.
-            var declaredEndPassed = ledger.OpenExpectedEndTick > ledger.OpenStartTick &&
-                                    ledger.OpenExpectedEndTick <= asOfTick;
-
-            if (ledger.HasOpen && !declaredEndPassed)
-            {
-                day.Current = new GenosDayCurrentAction
-                {
-                    ActionType = ledger.OpenAction,
-                    StartTick = ledger.OpenStartTick,
-                    ExpectedEndTick = ledger.OpenExpectedEndTick,
-                };
-            }
-
-            foreach (var entry in ledger.Closed)
-            {
-                // Pruning happens on the tick thread; this filter keeps the read honest if a boundary
-                // landed between the last tick and this request.
-                if (entry.StartTick < dayStartTick)
-                    continue;
-
-                day.Entries.Add(new GenosDayAction
-                {
-                    ActionType = entry.ActionType,
-                    StartTick = entry.StartTick,
-                    EndTick = entry.EndTick,
-                });
-            }
-
-            day.Entries.Sort(static (left, right) => left.StartTick.CompareTo(right.StartTick));
-            return day;
+            return dayTimelineQueries.BuildGenosDay(networkId);
         }
     }
 
-    private static long FloorToDayStart(long tick, int ticksPerDay) =>
-        tick - PositiveModulo(tick, ticksPerDay);
 
-    private static long PositiveModulo(long value, int modulus)
-    {
-        var result = value % modulus;
-        return result < 0 ? result + modulus : result;
-    }
 
-    private static string VenueCode(SocialVenueKind kind) => kind switch
-    {
-        SocialVenueKind.Cafe => "cafe",
-        SocialVenueKind.Park => "park",
-        SocialVenueKind.Civic => "civic",
-        SocialVenueKind.OfficeLobby => "office",
-        SocialVenueKind.SchoolYard => "school",
-        _ => kind.ToString().ToLowerInvariant(),
-    };
 
     public EconomyStatus BuildEconomyStatus()
     {
-        using (WriteLock())
-            return BuildEconomyStatusLocked();
+        using (WriteLock()) 
+        {
+            return economyQueries.BuildEconomyStatus();
+        }
     }
 
-    /// <summary>
-    /// The <see cref="BuildEconomyStatus"/> body for a caller that already holds the world: the
-    /// read-locked <c>/api/data</c> build cannot upgrade a read lock to a write lock.
-    /// </summary>
     private EconomyStatus BuildEconomyStatusLocked()
     {
-        if (economy is null)
-            return new EconomyStatus();
-
-        var latest = economy.MetricHistory.Count > 0 ? economy.MetricHistory[^1] : null;
-        var previous = economy.MetricHistory.Count > 1 ? economy.MetricHistory[^2] : null;
-        var health = EconomyHealth.Evaluate(latest, previous);
-        var supply = economy.GetMoneySupplyBreakdown();
-
-        return new EconomyStatus
-        {
-            HouseholdCash = supply.HouseholdCash.Units,
-            HouseholdSavings = supply.HouseholdSavings.Units,
-            CompanyCash = supply.CompanyCash.Units,
-            CompanyDebt = economy.Loans.TotalOutstanding().Units,
-            PensionFund = supply.Pension.Units,
-            GovernmentFund = supply.Government.Units,
-            BankFunds = supply.Bank.Units,
-            TotalMoneySupply = supply.Total.Units,
-            Arrears = economy.TotalArrears().Units,
-            WagesPaidThisYear = economy.WagesPaidThisYear.Units,
-            RevenueThisYear = economy.RevenueThisYear.Units,
-            TaxThisYear = economy.TaxThisYear.Units,
-            BasicIncomeThisYear = economy.BasicIncomeThisYear.Units,
-            UnemploymentRate = latest?.UnemploymentRate ?? 0m,
-            VacancyRate = latest?.VacancyRate ?? 0m,
-            WageShare = economy.RevenueThisYear.IsPositive
-                ? economy.WagesPaidThisYear.Cents / (decimal)economy.RevenueThisYear.Cents
-                : 0m,
-            Year = clock.YearOf(tick),
-            Month = clock.MonthOfYear(tick),
-            Health = health.Select(check => new EconomyHealthCheckStatus
-            {
-                Name = check.Name,
-                Level = check.Level.ToString(),
-                Detail = check.Detail
-            }).ToList()
-        };
+            return economyQueries.BuildEconomyStatusLocked();
     }
 
     public List<LedgerEntryStatus> BuildRecentLedger(
@@ -4924,556 +2884,66 @@ private readonly NetworkIdRegistry networkIds = new();
         ulong? entityId = null,
         string? kind = null)
     {
-        if (economy is null)
-            return new List<LedgerEntryStatus>();
-
-        LedgerKind? parsedKind = Enum.TryParse<LedgerKind>(kind, ignoreCase: true, out var parsed)
-            ? parsed
-            : null;
-
-        return economy.Ledger.Recent(take, entityId, parsedKind)
-            .Select(entry => new LedgerEntryStatus
-            {
-                TransactionId = entry.TransactionId,
-                Tick = entry.Tick,
-                Kind = entry.Kind.ToString(),
-                FromNetworkId = entry.FromNetworkId,
-                ToNetworkId = entry.ToNetworkId,
-                Amount = entry.Amount.Units,
-                Reference = entry.Reference,
-                Memo = entry.Memo
-            })
-            .ToList();
+            return economyQueries.BuildRecentLedger(take, entityId, kind);
     }
 
     public FiscalStatus BuildFiscalStatus()
     {
-        if (economy is null)
-            return new FiscalStatus();
-
-        return new FiscalStatus
-        {
-            GovernmentBalance = economy.Government.Balance.Units,
-            IncomeTaxCollected = economy.Government.IncomeTaxCollected.Units,
-            CorporateTaxCollected = economy.Government.CorporateTaxCollected.Units,
-            BenefitsPaid = economy.Government.BenefitsPaid.Units,
-            OfficeCostsCollected = economy.Government.OfficeCostsCollected.Units,
-            PensionBalance = economy.Pension.Balance.Units,
-            PensionContributions = economy.Pension.ContributionsThisCycle.Units,
-            BankBalance = economy.Bank.Balance.Units,
-            BankInterestPool = economy.Bank.InterestPool.Units,
-            TotalLoanOutstanding = economy.Loans.TotalOutstanding().Units
-        };
+            return economyQueries.BuildFiscalStatus();
     }
 
     public List<EconomySnapshotStatus> BuildMetricHistory(int years = 20)
     {
-        if (economy is null)
-            return new List<EconomySnapshotStatus>();
-
-        return economy.MetricHistory
-            .TakeLast(Math.Max(1, years))
-            .Select(snapshot => new EconomySnapshotStatus
-            {
-                Tick = snapshot.Tick,
-                Year = snapshot.Year,
-                HouseholdCash = snapshot.HouseholdCash.Units,
-                HouseholdSavings = snapshot.HouseholdSavings.Units,
-                CompanyCash = snapshot.CompanyCash.Units,
-                CompanyDebt = snapshot.CompanyDebt.Units,
-                PensionFund = snapshot.PensionFund.Units,
-                GovernmentFund = snapshot.GovernmentFund.Units,
-                TotalMoneySupply = snapshot.TotalMoneySupply.Units,
-                WagesPaid = snapshot.WagesPaidThisYear.Units,
-                Revenue = snapshot.RevenueThisYear.Units,
-                Tax = snapshot.TaxThisYear.Units,
-                Arrears = snapshot.Arrears.Units,
-                UnemploymentRate = snapshot.UnemploymentRate,
-                VacancyRate = snapshot.VacancyRate,
-                WageShare = snapshot.WageShare,
-                Gini = snapshot.Gini,
-                BankruptCompanies = snapshot.BankruptCompanies
-            })
-            .ToList();
+            return economyQueries.BuildMetricHistory(years);
     }
 
     public HousingStatus BuildHousingStatus()
     {
-        using (WriteLock())
-            return BuildHousingStatusLocked();
+        using (WriteLock()) 
+        {
+            return housingQueries.BuildHousingStatus();
+        }
     }
 
-    /// <summary>
-    /// The <see cref="BuildHousingStatus"/> body for a caller that already holds the world: the
-    /// read-locked <c>/api/data</c> build cannot upgrade a read lock to a write lock.
-    /// </summary>
     private HousingStatus BuildHousingStatusLocked()
     {
-        if (economy is null || world is null)
-            return new HousingStatus();
-
-        var currentWorld = world;
-        var registry = economy.Housing;
-        var properties = 0;
-        var units = 0;
-        var occupied = 0;
-        var vacant = 0;
-        var shelterBeds = 0;
-        var shelterOccupied = 0;
-        var overcrowded = 0;
-        var belowCondition = 0;
-
-        currentWorld.Query(in new QueryDescription().WithAll<Property>(), (ref Property _) => properties++);
-        currentWorld.Query(in new QueryDescription().WithAll<HousingUnit>(), (ref HousingUnit unit) =>
-        {
-            units++;
-            if (unit.IsVacant)
-                vacant++;
-            else
-                occupied++;
-            if (unit.Tier == HousingTier.Shelter)
-            {
-                shelterBeds++;
-                if (!unit.IsVacant)
-                    shelterOccupied++;
-            }
-            if (unit.IsOvercrowded)
-                overcrowded++;
-            if (unit.Condition < 0.2f)
-                belowCondition++;
-        });
-
-        var sheltered = 0;
-        var homeless = 0;
-        var rentArrears = Money.Zero;
-        var utilityArrears = Money.Zero;
-        var burdens = new List<decimal>();
-        var finance = new HouseholdFinanceService(currentWorld, economy);
-        currentWorld.Query(in new QueryDescription().WithAll<Household>(), (Entity entity, ref Household household) =>
-        {
-            if (household.Tenure == Tenure.Sheltered)
-                sheltered++;
-            if (household.Unit == Entity.Null)
-                homeless++;
-            rentArrears += household.RentArrears;
-            utilityArrears += household.UtilityArrears;
-            if (household.Tenure == Tenure.Renter)
-            {
-                var income = finance.MonthlyIncome(entity);
-                if (income.IsPositive)
-                    burdens.Add(household.MonthlyRent.Cents / (decimal)income.Cents);
-            }
-        });
-
-        var activeProjects = 0;
-        var constructionUnits = 0;
-        currentWorld.Query(in new QueryDescription().WithAll<ConstructionProject>(), (ref ConstructionProject project) =>
-        {
-            activeProjects++;
-            constructionUnits += project.Units;
-        });
-
-        var latest = registry.MetricHistory.Count > 0 ? registry.MetricHistory[^1] : null;
-        var health = HousingHealth.Evaluate(latest);
-
-        return new HousingStatus
-        {
-            Properties = properties,
-            Units = units,
-            OccupiedUnits = occupied,
-            VacantUnits = vacant,
-            ShelterBeds = shelterBeds,
-            ShelteredHouseholds = sheltered,
-            HomelessHouseholds = homeless,
-            OvercrowdedUnits = overcrowded,
-            UnitsBelowCondition = belowCondition,
-            ActiveProjects = activeProjects,
-            ConstructionUnits = constructionUnits,
-            VacancyRate = units > 0 ? vacant / (decimal)units : 0m,
-            RentIndex = registry.Market.Index,
-            RentRoll = registry.TotalRentRoll().Units,
-            RentCollectedThisMonth = registry.Market.RentCollectedThisMonth.Units,
-            UtilityCollectedThisMonth = registry.Market.UtilityCollectedThisMonth.Units,
-            UpkeepPaidThisMonth = registry.Market.UpkeepPaidThisMonth.Units,
-            RentArrears = rentArrears.Units,
-            UtilityArrears = utilityArrears.Units,
-            MedianRentBurden = Median(burdens),
-            ShelterOccupancy = shelterBeds > 0 ? shelterOccupied / (decimal)shelterBeds : 0m,
-            EvictionsThisYear = registry.Market.EvictionsThisYear,
-            MovesThisYear = registry.Market.MovesThisYear,
-            Year = clock.YearOf(tick),
-            Month = clock.MonthOfYear(tick),
-            Health = health.Select(check => new HousingHealthCheckStatus
-            {
-                Name = check.Name,
-                Level = check.Level.ToString(),
-                Detail = check.Detail
-            }).ToList()
-        };
+            return housingQueries.BuildHousingStatusLocked();
     }
 
     public LifecycleStatus BuildLifecycleStatus()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            var status = new LifecycleStatus();
-            if (world is null || economy is null)
-                return status;
-
-            var stages = new int[4];
-            var ages = new List<int>();
-            var healthTotal = 0f;
-            var healthCount = 0;
-
-            world.Query(in new QueryDescription().WithAll<Lifecycle, Alive>().WithNone<Dead>(),
-                (Entity entity, ref Lifecycle lifecycle, ref Alive alive) =>
-                {
-                    stages[(int)lifecycle.Stage]++;
-                    ages.Add(alive.Age);
-                    if (world.Has<Health>(entity))
-                    {
-                        healthTotal += world.Get<Health>(entity).Value;
-                        healthCount++;
-                    }
-                });
-
-            ages.Sort();
-            var total = ages.Count;
-            status.TotalGenoses = total;
-            status.Education = stages[(int)LifeStage.Education];
-            status.Work = stages[(int)LifeStage.Work];
-            status.Retirement = stages[(int)LifeStage.Retirement];
-            status.Elderly = stages[(int)LifeStage.Elderly];
-            status.AverageAge = total > 0 ? (decimal)ages.Sum() / total : 0m;
-            status.MedianAge = Median(ages);
-            status.AverageHealth = healthCount > 0 ? (decimal)healthTotal / healthCount : 0m;
-
-            var enrolled = 0;
-            var unenrolled = 0;
-            world.Query(in new QueryDescription().WithAll<Enrollment>().WithNone<Dead>(),
-                (ref Enrollment enrollment) =>
-                {
-                    if (enrollment.IsUnenrolled)
-                        unenrolled++;
-                    else
-                        enrolled++;
-                });
-            status.StudentsEnrolled = enrolled;
-            status.UnenrolledStudents = unenrolled;
-            var schoolAge = total > 0 ? ages.Count(age => age >= economy.Life.Policy.SchoolStartAge &&
-                                                          age < economy.Life.Policy.WorkStartAge) : 0;
-            status.EnrollmentRate = schoolAge > 0 ? enrolled / (decimal)schoolAge : 1m;
-
-            var employed = 0;
-            world.Query(in new QueryDescription().WithAll<Employee>().WithNone<Dead>(),
-                (ref Employee _) => employed++);
-            var unemployed = 0;
-            world.Query(in new QueryDescription().WithAll<Lifecycle, JobSeeker>().WithNone<Employee, Dead>(),
-                (ref Lifecycle lifecycle) =>
-                {
-                    if (lifecycle.Stage == LifeStage.Work)
-                        unemployed++;
-                });
-            status.Employed = employed;
-            status.Unemployed = unemployed;
-            status.UnemploymentRate = status.Work > 0 ? unemployed / (decimal)status.Work : 0m;
-
-            world.Query(in new QueryDescription().WithAll<School>(), (ref School _) => status.Schools++);
-
-            var pensions = BuildPensions(includeMembers: false);
-            status.PensionFund = pensions.FundBalance;
-            status.PensionLiabilities = pensions.ProjectedLiabilities;
-            status.PensionFundingRatio = pensions.FundingRatio;
-            status.AveragePension = pensions.AverageMonthlyPension;
-            status.PensionReplacementRate = pensions.ReplacementRate;
-            status.MortalityRecords = economy.Life.MortalityLog.Count;
-            status.RetiredThisYear = economy.Life.RetiredThisYear;
-            status.DeathsThisYear = economy.Life.DeathsThisYear;
-            status.ArrivalsThisYear = economy.Life.ArrivalsThisYear;
-            status.GraduatesThisYear = economy.Life.GraduatesThisYear;
-
-            var workingAge = status.Work;
-            var oldAge = status.Retirement + status.Elderly;
-            status.WorkingAgeShare = total > 0 ? workingAge / (decimal)total : 0m;
-            status.OldAgeDependencyRatio = workingAge > 0 ? oldAge / (decimal)workingAge : 0m;
-
-            var deaths = economy.Life.MortalityLog.Select(record => record.Age).ToList();
-            status.LifeExpectancy = deaths.Count > 0 ? (decimal)deaths.Average() : status.AverageAge;
-
-            var latest = economy.Life.MetricHistory.Count > 0 ? economy.Life.MetricHistory[^1] : null;
-            status.LatestSnapshot = latest is null ? null : MapPopulation(latest);
-
-            var policy = economy.Life.Policy;
-            status.Policy = new StagePolicyStatus
-            {
-                SchoolStartAge = policy.SchoolStartAge,
-                WorkStartAge = policy.WorkStartAge,
-                RetirementAge = policy.RetirementAge,
-                ElderlyAge = policy.ElderlyAge,
-                MaxAge = policy.MaxAge
-            };
-
-            var immigration = economy.Life.Immigration;
-            var state = economy.Life.ImmigrationState;
-            status.Immigration = new ImmigrationStatus
-            {
-                TargetPopulation = immigration.TargetPopulation,
-                Enabled = immigration.Enabled,
-                ArrivalsThisYear = state.ArrivalsThisYear,
-                ArrivalBudget = state.ArrivalBudget,
-                Pending = state.Pending.Count,
-                CancelledThisYear = state.CancelledThisYear,
-                Paused = state.Paused
-            };
-
-            status.Health = PopulationHealth.Evaluate(latest)
-                .Select(check => new LifecycleHealthCheckStatus
-                {
-                    Name = check.Name,
-                    Level = check.Level,
-                    Detail = check.Detail
-                })
-                .ToList();
-
-            return status;
+            return lifecycleQueries.BuildLifecycleStatus();
         }
     }
 
-    /// <summary>
-    /// Lightweight lifecycle aggregate for the frequently polled world-data
-    /// endpoint. It uses the index and the last yearly snapshot instead of
-    /// scanning every genos and pension account.
-    /// </summary>
     public LifecycleStatus BuildLifecycleSummary()
     {
-        using (WriteLock())
-            return BuildLifecycleSummaryLocked();
+        using (WriteLock()) 
+        {
+            return lifecycleQueries.BuildLifecycleSummary();
+        }
     }
 
-    /// <summary>
-    /// The <see cref="BuildLifecycleSummary"/> body for a caller that already holds the world
-    /// (the read-locked /api/data build cannot upgrade a read lock to a write lock).
-    /// </summary>
     private LifecycleStatus BuildLifecycleSummaryLocked()
     {
-        var status = new LifecycleStatus();
-        if (world is null || economy is null)
-            return status;
-
-        var index = economy.Life.Index;
-        var latest = economy.Life.MetricHistory.Count > 0 ? economy.Life.MetricHistory[^1] : null;
-
-        status.TotalGenoses = index.TotalLiving;
-        status.Education = index.StageCount(LifeStage.Education);
-        status.Work = index.StageCount(LifeStage.Work);
-        status.Retirement = index.StageCount(LifeStage.Retirement);
-        status.Elderly = index.StageCount(LifeStage.Elderly);
-        status.StudentsEnrolled = index.EnrolledStudents;
-        status.UnenrolledStudents = index.UnenrolledStudents;
-
-        // The age/ratio fields below are read from the LAST YEARLY SNAPSHOT, while TotalGenoses is the
-        // LIVE lifecycle index. They describe two different moments. When the live index reports no
-        // living genoses, that snapshot describes a population that no longer exists; serving its ages
-        // next to totalGenoses=0 makes the summary self-contradictory (a collapsed world read as
-        // "0 genoses but averageAge 49.89"). Only apply the snapshot fields when there are living
-        // genoses for them to describe (t_b2bcf696).
-        if (latest is not null && status.TotalGenoses > 0)
-        {
-            status.AverageAge = latest.AverageAge;
-            status.MedianAge = latest.MedianAge;
-            status.AverageHealth = latest.AverageHealth;
-            status.WorkingAgeShare = latest.WorkingAgeShare;
-            status.OldAgeDependencyRatio = latest.OldAgeDependencyRatio;
-            status.Employed = latest.Employed;
-            status.Unemployed = latest.Unemployed;
-            status.UnemploymentRate = latest.Work > 0
-                ? latest.Unemployed / (decimal)latest.Work
-                : 0m;
-            status.EnrollmentRate = latest.StudentsEnrolled > 0
-                ? latest.StudentsEnrolled / (decimal)Math.Max(1, latest.Education)
-                : 0m;
-            status.PensionFundingRatio = latest.PensionFundingRatio;
-            status.PensionReplacementRate = latest.PensionReplacementRate;
-            status.LifeExpectancy = latest.LifeExpectancy;
-        }
-
-        status.PensionFund = economy.Pension.Balance.Units;
-        status.GraduatesThisYear = economy.Life.GraduatesThisYear;
-        status.RetiredThisYear = economy.Life.RetiredThisYear;
-        status.DeathsThisYear = economy.Life.DeathsThisYear;
-        status.ArrivalsThisYear = economy.Life.ArrivalsThisYear;
-        status.MortalityRecords = economy.Life.MortalityLog.Count;
-
-        world.Query(in new QueryDescription().WithAll<School>(), (ref School _) => status.Schools++);
-
-        var policy = economy.Life.Policy;
-        status.Policy = new StagePolicyStatus
-        {
-            SchoolStartAge = policy.SchoolStartAge,
-            WorkStartAge = policy.WorkStartAge,
-            RetirementAge = policy.RetirementAge,
-            ElderlyAge = policy.ElderlyAge,
-            MaxAge = policy.MaxAge
-        };
-
-        var immigration = economy.Life.Immigration;
-        var state = economy.Life.ImmigrationState;
-        status.Immigration = new ImmigrationStatus
-        {
-            TargetPopulation = immigration.TargetPopulation,
-            Enabled = immigration.Enabled,
-            ArrivalsThisYear = state.ArrivalsThisYear,
-            ArrivalBudget = state.ArrivalBudget,
-            Pending = state.Pending.Count,
-            CancelledThisYear = state.CancelledThisYear,
-            Paused = state.Paused
-        };
-
-        status.Health = PopulationHealth.Evaluate(latest)
-            .Select(check => new LifecycleHealthCheckStatus
-            {
-                Name = check.Name,
-                Level = check.Level,
-                Detail = check.Detail
-            })
-            .ToList();
-
-        var traitIssues = TraitInvariants.Verify(world);
-        if (traitIssues.Count == 0)
-        {
-            status.Health.Add(new LifecycleHealthCheckStatus
-            {
-                Name = "traits",
-                Level = "Pass",
-                Detail = "All living genoses have valid trait sets"
-            });
-        }
-        else
-        {
-            status.Health.AddRange(traitIssues.Select(issue => new LifecycleHealthCheckStatus
-            {
-                Name = issue.Name,
-                Level = issue.Level,
-                Detail = issue.Detail
-            }));
-        }
-
-        var relationshipIssues = RelationshipInvariants.Verify(world, relationshipIndex);
-        if (relationshipIssues.Count == 0)
-        {
-            status.Health.Add(new LifecycleHealthCheckStatus
-            {
-                Name = "relationships",
-                Level = "Pass",
-                Detail = "Relationship edges and mirrors are consistent"
-            });
-        }
-        else
-        {
-            status.Health.AddRange(relationshipIssues.Select(issue => new LifecycleHealthCheckStatus
-            {
-                Name = issue.Name,
-                Level = issue.Level,
-                Detail = issue.Detail
-            }));
-        }
-
-        status.Health.AddRange(ReproductionInvariants.Verify(world, relationshipIndex, economy)
-            .Select(issue => new LifecycleHealthCheckStatus
-            {
-                Name = issue.Name,
-                Level = issue.Level,
-                Detail = issue.Detail
-            }));
-        status.Health.AddRange(ContinuityInvariants.Verify(world, relationshipIndex, economy)
-            .Select(issue => new LifecycleHealthCheckStatus
-            {
-                Name = issue.Name,
-                Level = issue.Level,
-                Detail = issue.Detail
-            }));
-
-        return status;
+            return lifecycleQueries.BuildLifecycleSummaryLocked();
     }
 
     public ConsumptionOverviewStatus BuildConsumptionOverview()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null || economy is null)
-                return new ConsumptionOverviewStatus(
-                    Array.Empty<UtilityNetworkStatus>(), 0, 0, 0, 0, 0, 0,
-                    Array.Empty<NutritionBucketStatus>(), 0, GroceryCatalog.Version);
-
-            var networks = new List<UtilityNetworkStatus>();
-            world.Query(in new QueryDescription().WithAll<UtilityNetwork>(),
-                (Entity entity, ref UtilityNetwork _) =>
-                    networks.Add(ConsumptionReadModel.Network(world, entity)));
-            networks.Sort((a, b) => string.Compare(a.Service, b.Service, StringComparison.Ordinal));
-
-            var households = 0;
-            var cutoff = 0;
-            var reduced = 0;
-            world.Query(in new QueryDescription().WithAll<Household, HouseholdMeter>(),
-                (ref Household _, ref HouseholdMeter meter) =>
-                {
-                    households++;
-                    if (meter.WaterLevel == ServiceLevel.CutOff || meter.ElectricityLevel == ServiceLevel.CutOff) cutoff++;
-                    else if (meter.WaterLevel == ServiceLevel.Reduced || meter.ElectricityLevel == ServiceLevel.Reduced) reduced++;
-                });
-
-            var stores = new HashSet<Entity>();
-            var stockUnits = 0;
-            world.Query(in new QueryDescription().WithAll<StoreInventory, StoreStockLink>(),
-                (ref StoreInventory inventory, ref StoreStockLink link) =>
-                {
-                    stores.Add(link.Store);
-                    stockUnits += Math.Max(0, inventory.Stock);
-                });
-
-            var healthy = 0;
-            var poor = 0;
-            var critical = 0;
-            world.Query(in new QueryDescription().WithAll<NutritionState>(),
-                (ref NutritionState nutrition) =>
-                {
-                    if (nutrition.Balance > 20) healthy++;
-                    else if (nutrition.Balance < 0) critical++;
-                    else poor++;
-                });
-
-            var buckets = new List<NutritionBucketStatus>
-            {
-                new("balanced", healthy),
-                new("marginal", poor),
-                new("poor", critical)
-            };
-
-            return new ConsumptionOverviewStatus(
-                networks,
-                households,
-                cutoff,
-                reduced,
-                stores.Count,
-                stockUnits,
-                0,
-                buckets,
-                critical,
-                GroceryCatalog.Version);
+            return economyQueries.BuildConsumptionOverview();
         }
     }
 
     public IReadOnlyList<UtilityNetworkStatus> BuildConsumptionNetworks()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null)
-                return Array.Empty<UtilityNetworkStatus>();
-            var rows = new List<UtilityNetworkStatus>();
-            world.Query(in new QueryDescription().WithAll<UtilityNetwork>(),
-                (Entity entity, ref UtilityNetwork _) => rows.Add(ConsumptionReadModel.Network(world, entity)));
-            rows.Sort((a, b) => string.Compare(a.Service, b.Service, StringComparison.Ordinal));
-            return rows;
+            return economyQueries.BuildConsumptionNetworks();
         }
     }
 
@@ -5482,237 +2952,62 @@ private readonly NetworkIdRegistry networkIds = new();
         int skip = 0,
         string? level = null)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null || economy is null)
-                return new ConsumptionHouseholdPage(Array.Empty<ConsumptionHouseholdStatus>(), 0);
-
-            take = Math.Clamp(take, 1, 500);
-            skip = Math.Max(0, skip);
-            var rows = new List<ConsumptionHouseholdStatus>();
-            world.Query(in new QueryDescription().WithAll<Household>(),
-                (Entity entity, ref Household household) =>
-                {
-                    var meter = world.Has<HouseholdMeter>(entity) ? world.Get<HouseholdMeter>(entity) : default;
-                    if (!string.IsNullOrWhiteSpace(level) &&
-                        !string.Equals(level, "all", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var matches = level.Trim().ToLowerInvariant() switch
-                        {
-                            "cutoff" => meter.WaterLevel == ServiceLevel.CutOff || meter.ElectricityLevel == ServiceLevel.CutOff,
-                            "reduced" => meter.WaterLevel == ServiceLevel.Reduced || meter.ElectricityLevel == ServiceLevel.Reduced,
-                            "full" => meter.WaterLevel == ServiceLevel.Full && meter.ElectricityLevel == ServiceLevel.Full,
-                            "arrears" => meter.Arrears.IsPositive || household.RentArrears.IsPositive,
-                            _ => true
-                        };
-                        if (!matches) return;
-                    }
-                    rows.Add(ConsumptionReadModel.Household(
-                        world,
-                        entity,
-                        household.Unit,
-                        economy.Housing.MemberCount(entity)));
-                });
-            rows.Sort((a, b) => b.ArrearsCents.CompareTo(a.ArrearsCents));
-            return new ConsumptionHouseholdPage(rows.Skip(skip).Take(take).ToList(), rows.Count);
+            return economyQueries.BuildConsumptionHouseholds(take, skip, level);
         }
     }
 
     public ConsumptionStorePage BuildConsumptionStores(int take = 100, int skip = 0)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null)
-                return new ConsumptionStorePage(Array.Empty<ConsumptionStoreStatus>(), 0);
-
-            var stores = new Dictionary<Entity, List<StoreItemStatus>>();
-            world.Query(in new QueryDescription().WithAll<StoreInventory, StoreStockLink>(),
-                (ref StoreInventory inventory, ref StoreStockLink link) =>
-                {
-                    if (!stores.TryGetValue(link.Store, out var items))
-                    {
-                        items = new List<StoreItemStatus>();
-                        stores[link.Store] = items;
-                    }
-                    var item = inventory.ItemIndex >= 0 && inventory.ItemIndex < GroceryCatalog.Items.Count
-                        ? GroceryCatalog.Items[inventory.ItemIndex].Id
-                        : $"item-{inventory.ItemIndex}";
-                    items.Add(new StoreItemStatus(
-                        inventory.ItemIndex,
-                        item,
-                        inventory.Stock,
-                        inventory.CurrentPrice.Cents,
-                        inventory.LastRestockTick));
-                });
-
-            var rows = stores
-                .OrderBy(pair => GetNetworkId(world, pair.Key))
-                .Select(pair => new ConsumptionStoreStatus(
-                    GetNetworkId(world, pair.Key),
-                    world.Has<Office>(pair.Key) ? world.Get<Office>(pair.Key).OfficeName : $"Store {GetNetworkId(world, pair.Key)}",
-                    pair.Value.OrderBy(item => item.ItemIndex).ToList()))
-                .ToList();
-
-            return new ConsumptionStorePage(rows.Skip(Math.Max(0, skip)).Take(Math.Clamp(take, 1, 500)).ToList(), rows.Count);
+            return economyQueries.BuildConsumptionStores(take, skip);
         }
     }
 
     public PlayerPresenceDto? BuildPlayerPresence(string playerId)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null || string.IsNullOrWhiteSpace(playerId) ||
-                !playerRegistry.TryGet(playerId, out var profile) ||
-                profile.ControlledGenos == Entity.Null ||
-                !world.IsAlive(profile.ControlledGenos) ||
-                world.Has<Dead>(profile.ControlledGenos))
-                return null;
-
-            var genos = profile.ControlledGenos;
-            var tile = world.Has<TilePosition>(genos) ? world.Get<TilePosition>(genos).Tile : default;
-            Entity building = Entity.Null;
-            world.Query(in new QueryDescription().WithAll<Placement>(),
-                (Entity entity, ref Placement placement) =>
-                {
-                    if (building == Entity.Null
-                        && (placement.Covers(tile) || placement.Entry == tile))
-                        building = entity;
-                });
-
-            var buildingId = building != Entity.Null ? GetNetworkId(world, building) : (ulong?)null;
-            var inVenue = building != Entity.Null
-                && world.Has<SocialVenue>(building)
-                && venueService?.IsOccupant(playerId, building) == true;
-            var appearance = AppearanceMapper.TryDerive(world, genos, out var descriptor)
-                ? AppearanceMapper.ToDto(descriptor)
-                : null;
-
-            return new PlayerPresenceDto(
-                playerId,
-                world.Has<GenName>(genos) ? world.Get<GenName>(genos).Name : null,
-                GetNetworkId(world, genos),
-                tile.X,
-                tile.Y,
-                buildingId,
-                inVenue ? PresenceState.InVenue.ToString() : PresenceState.Online.ToString(),
-                appearance,
-                tick);
+            return playerQueries.BuildPlayerPresence(playerId);
         }
     }
 
     public IReadOnlyList<PlayerPresenceDto> BuildPlayerPresence(IReadOnlyCollection<string> playerIds)
     {
-        var rows = new List<PlayerPresenceDto>();
-        foreach (var playerId in playerIds.OrderBy(id => id, StringComparer.Ordinal))
-        {
-            var presence = BuildPlayerPresence(playerId);
-            if (presence is not null)
-                rows.Add(presence);
-        }
-        return rows;
+            return playerQueries.BuildPlayerPresence(playerIds);
     }
 
     public AppearancePage BuildAppearancePage(int take = 100, int skip = 0, string? search = null)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null)
-                return new AppearancePage(Array.Empty<AppearanceGenosStatus>(), 0);
-
-            take = Math.Clamp(take, 1, 500);
-            skip = Math.Max(0, skip);
-            var rows = new List<AppearanceGenosStatus>();
-            var query = new QueryDescription().WithAll<GenName, Traits, Alive>().WithNone<Dead>();
-
-            world.Query(in query, (Entity entity, ref GenName name, ref Traits traits, ref Alive alive) =>
-            {
-                if (!string.IsNullOrWhiteSpace(search) &&
-                    !name.Name.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) &&
-                    !AppearanceMapper.StableKey(world, entity).ToString().Contains(search.Trim(), StringComparison.Ordinal))
-                    return;
-                if (!AppearanceMapper.TryDerive(world, entity, out var descriptor))
-                    return;
-                rows.Add(Genelife.Api.Appearance.AppearanceReadModel.Build(world, entity));
-            });
-
-            rows.Sort((a, b) =>
-            {
-                var byName = string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
-                return byName != 0 ? byName : a.NetworkId.CompareTo(b.NetworkId);
-            });
-
-            return new AppearancePage(rows.Skip(skip).Take(take).ToList(), rows.Count);
+            return playerQueries.BuildAppearancePage(take, skip, search);
         }
     }
 
     public AppearanceGenosStatus? BuildAppearance(ulong genosNetworkId)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null || !networkIds.TryGetEntity(new NetworkId(genosNetworkId), out var entity))
-                return null;
-            if (!AppearanceMapper.TryDerive(world, entity, out _))
-                return null;
-            return Genelife.Api.Appearance.AppearanceReadModel.Build(world, entity);
+            return playerQueries.BuildAppearance(genosNetworkId);
         }
     }
 
-    /// <summary>
-    /// The structured cause payload for one genos: facts only, phrased by the client
-    /// (GDD ch.08 §8.5(2)). Returns null when the genos does not exist.
-    /// </summary>
     public GenosCausesStatus? BuildCauses(ulong genosNetworkId)
     {
-        using (ReadLock())
+        using (ReadLock()) 
         {
-            if (world is null || !networkIds.TryGetEntity(new NetworkId(genosNetworkId), out var entity))
-                return null;
-            if (!world.IsAlive(entity))
-                return null;
-
-            var name = world.TryGet<GenName>(entity, out var genName) ? genName.Name : string.Empty;
-            return new GenosCausesStatus(
-                genosNetworkId,
-                name,
-                tick,
-                CauseReadModel.Build(world, entity, tick, economy?.Ledger));
+            return playerQueries.BuildCauses(genosNetworkId);
         }
     }
 
-    /// <summary>
-    /// The caller's OWN payslip window (GLF-66): the last <paramref name="take"/> pay cycles for one
-    /// genos, newest first, read from the archive the tick drain builds out of <c>WagesPaid</c>.
-    ///
-    /// <para>Like <see cref="BuildCauses"/> it takes a genos id and makes no ownership claim; the
-    /// endpoint resolves that id from the authenticated session, never from the request. Empty means
-    /// this life has no pay cycles yet — not that the document is missing.</para>
-    /// </summary>
     public PlayerPayslipsStatus? BuildPayslips(ulong genosNetworkId, int take)
     {
-        using (ReadLock())
+        using (ReadLock()) 
         {
-            if (economy is null || genosNetworkId == 0)
-                return null;
-
-            var ticksPerDay = Math.Max(1, economy.Clock.TicksPerDay);
-            var recent = economy.Payslips.Recent(genosNetworkId, take);
-            var payslips = new List<PayslipStatus>(recent.Count);
-            foreach (var line in recent)
-            {
-                payslips.Add(new PayslipStatus(
-                    line.CompanyId,
-                    line.Tick / ticksPerDay,
-                    line.GrossCents,
-                    line.TaxCents,
-                    line.EmployeePensionCents,
-                    line.EmployerPensionCents,
-                    line.NetCents,
-                    line.UnpaidGrossCents,
-                    line.UnpaidNetCents,
-                    line.Tick));
-            }
-
-            return new PlayerPayslipsStatus(genosNetworkId, payslips);
+            return playerQueries.BuildPayslips(genosNetworkId, take);
         }
     }
 
@@ -5866,116 +3161,24 @@ private readonly NetworkIdRegistry networkIds = new();
         }
     }
 
-    /// <summary>The household's members head-first by network id — facts only, no NPCs, no counts.</summary>
     private IReadOnlyList<InteriorOccupantDto> HouseholdOccupants(Entity householdEntity)
     {
-        var result = new List<InteriorOccupantDto>();
-        if (world is null || economy is null || !world.IsAlive(householdEntity) || !world.Has<Household>(householdEntity))
-            return result;
-
-        var head = world.Get<Household>(householdEntity).Head;
-        var members = economy.Housing.GetMembers(householdEntity)
-            .Where(member => world.IsAlive(member))
-            .OrderBy(member => member == head ? 0 : 1)
-            .ThenBy(member => GetNetworkId(world, member))
-            .ToList();
-
-        foreach (var member in members)
-        {
-            var name = world.TryGet<GenName>(member, out var genName) ? genName.Name : string.Empty;
-            var role = world.Has<HouseholdMember>(member)
-                ? world.Get<HouseholdMember>(member).Role.ToString()
-                : HouseholdRole.Other.ToString();
-            result.Add(new InteriorOccupantDto(GetNetworkId(world, member), name, role));
-        }
-
-        return result;
+            return playerQueries.HouseholdOccupants(householdEntity);
     }
 
     public PlayerHouseholdStatus? BuildPlayerHousehold(ulong genosNetworkId)
     {
-        using (ReadLock())
+        using (ReadLock()) 
         {
-            if (world is null || economy is null ||
-                !networkIds.TryGetEntity(new NetworkId(genosNetworkId), out var genos) ||
-                !world.IsAlive(genos) || !world.Has<HouseholdMember>(genos))
-                return null;
-
-            var householdEntity = world.Get<HouseholdMember>(genos).Household;
-            if (!world.IsAlive(householdEntity) || !world.Has<Household>(householdEntity))
-                return null;
-
-            var household = world.Get<Household>(householdEntity);
-            var members = new List<PlayerHouseholdMemberStatus>();
-            foreach (var member in economy.Housing.GetMembers(householdEntity))
-            {
-                if (!world.IsAlive(member))
-                    continue;
-
-                var name = world.TryGet<GenName>(member, out var genName) ? genName.Name : string.Empty;
-                var role = world.Has<HouseholdMember>(member)
-                    ? world.Get<HouseholdMember>(member).Role.ToString()
-                    : HouseholdRole.Other.ToString();
-                var causes = CauseReadModel.Build(world, member, tick, economy.Ledger);
-
-                members.Add(new PlayerHouseholdMemberStatus(
-                    GetNetworkId(world, member),
-                    name,
-                    role,
-                    causes));
-            }
-
-            members.Sort((a, b) => a.GenosNetworkId.CompareTo(b.GenosNetworkId));
-
-            ulong? unitNetworkId = null;
-            ulong? propertyNetworkId = null;
-            if (household.Unit != Entity.Null && world.IsAlive(household.Unit) && world.Has<HousingUnit>(household.Unit))
-            {
-                unitNetworkId = GetNetworkId(world, household.Unit);
-                var property = world.Get<HousingUnit>(household.Unit).Property;
-                if (property != Entity.Null && world.IsAlive(property))
-                    propertyNetworkId = GetNetworkId(world, property);
-            }
-
-            return new PlayerHouseholdStatus(
-                GetNetworkId(world, householdEntity),
-                unitNetworkId,
-                propertyNetworkId,
-                tick,
-                members);
+            return playerQueries.BuildPlayerHousehold(genosNetworkId);
         }
     }
 
     public AppearanceFamilyStatus? BuildAppearanceFamily(ulong genosNetworkId)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null || !networkIds.TryGetEntity(new NetworkId(genosNetworkId), out var focal))
-                return null;
-            if (!AppearanceMapper.TryDerive(world, focal, out var focalDescriptor))
-                return null;
-
-            var members = new List<AppearanceFamilyMemberStatus>();
-            var related = new HashSet<Entity>();
-            var parents = relationshipIndex.ParentsOf(focal);
-            var children = relationshipIndex.ChildrenOf(focal);
-
-            foreach (var parent in parents)
-                AddMember(members, related, parent, "parent", focalDescriptor);
-            foreach (var child in children)
-                AddMember(members, related, child, "child", focalDescriptor);
-
-            var siblings = new HashSet<Entity>();
-            foreach (var parent in parents)
-                foreach (var sibling in relationshipIndex.ChildrenOf(parent))
-                    if (sibling != focal)
-                        siblings.Add(sibling);
-            foreach (var sibling in siblings)
-                AddMember(members, related, sibling, "sibling", focalDescriptor);
-
-            return new AppearanceFamilyStatus(
-                Genelife.Api.Appearance.AppearanceReadModel.Build(world, focal),
-                members);
+            return playerQueries.BuildAppearanceFamily(genosNetworkId);
         }
     }
 
@@ -5986,77 +3189,22 @@ private readonly NetworkIdRegistry networkIds = new();
         string relation,
         AppearanceDescriptor focal)
     {
-        if (entity == Entity.Null || !world!.IsAlive(entity) || world.Has<Dead>(entity) ||
-            !seen.Add(entity) || !AppearanceMapper.TryDerive(world, entity, out var descriptor))
-            return;
-
-        var resemblance = FamilyResemblance.Compare(focal, descriptor);
-        members.Add(new AppearanceFamilyMemberStatus(
-            relation,
-            Genelife.Api.Appearance.AppearanceReadModel.Build(world, entity),
-            resemblance.SharesSkinTone,
-            resemblance.SharesFaceShape,
-            resemblance.SharesHairColor,
-            resemblance.SharesEyeColor,
-            resemblance.SharedFields,
-            resemblance.Score));
+            playerQueries.AddMember(members, seen, entity, relation, focal);
     }
 
     public AppearanceGenosStatus? BuildOwnAppearance(string playerId)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null || string.IsNullOrWhiteSpace(playerId) ||
-                !playerRegistry.TryGet(playerId, out var profile) ||
-                profile.ControlledGenos == Entity.Null || !world.IsAlive(profile.ControlledGenos))
-                return null;
-            if (!AppearanceMapper.TryDerive(world, profile.ControlledGenos, out _))
-                return null;
-            return Genelife.Api.Appearance.AppearanceReadModel.Build(world, profile.ControlledGenos);
+            return playerQueries.BuildOwnAppearance(playerId);
         }
     }
 
     public PlayerOverviewStatus BuildPlayerOverview()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null || economy is null)
-                return new PlayerOverviewStatus(0, 0, 0, 0, 0, 0, 0, 0, 0);
-
-            var active = 0;
-            var awaiting = 0;
-            var employed = 0;
-            var housed = 0;
-
-            foreach (var profile in playerRegistry.All())
-            {
-                if (profile.AwaitingContinuation)
-                {
-                    awaiting++;
-                    continue;
-                }
-
-                var genos = profile.ControlledGenos;
-                if (genos == Entity.Null || !world.IsAlive(genos) || world.Has<Dead>(genos))
-                    continue;
-
-                active++;
-                if (world.Has<Employee>(genos))
-                    employed++;
-                if (world.Has<PlayerHousing>(genos) && world.Get<PlayerHousing>(genos).LeaseActive)
-                    housed++;
-            }
-
-            return new PlayerOverviewStatus(
-                playerRegistry.Players.Count,
-                active,
-                awaiting,
-                employed,
-                housed,
-                CountPendingPlayerInvitations(),
-                playerRegistry.DeathsThisYear,
-                playerRegistry.ContinuationsThisYear,
-                playerRegistry.CommandsAppliedThisYear);
+            return playerQueries.BuildPlayerOverview();
         }
     }
 
@@ -6066,769 +3214,133 @@ private readonly NetworkIdRegistry networkIds = new();
         string? search = null,
         string? state = null)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null || economy is null)
-                return new PlayerLifePage(Array.Empty<PlayerLifeStatus>(), 0);
-
-            take = Math.Clamp(take, 1, 500);
-            skip = Math.Max(0, skip);
-
-            // One snapshot for the whole page, and only if a row needs it: an admin reading 500 lives must
-            // not read the job market 500 times, nor at all when every row is employed.
-            var seats = new Lazy<SeatMarket>(() => SeatMarket.Snapshot(world));
-            var rows = new List<PlayerLifeStatus>();
-            foreach (var profile in playerRegistry.All().OrderBy(p => p.PlayerId, StringComparer.Ordinal))
-            {
-                var status = BuildPlayerLifeStatus(profile, () => seats.Value);
-                if (!MatchesPlayerFilter(status, search, state))
-                    continue;
-                rows.Add(status);
-            }
-
-            return new PlayerLifePage(rows.Skip(skip).Take(take).ToList(), rows.Count);
+            return playerQueries.BuildPlayerLives(take, skip, search, state);
         }
     }
 
-    /// <summary>
-    /// The action catalogue read model (GDD chapter 08 §8.5(1)): one <c>Evaluate</c> per kind, the
-    /// same evaluation the tick uses. Null when the world or the player is not ready.
-    /// </summary>
     public ActionCatalogue? BuildActionCatalogue(string playerId, ActionCatalogueRequest request)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null || playerActions is null || string.IsNullOrWhiteSpace(playerId))
-                return null;
-            return playerActions.BuildCatalogue(playerId, request, tick);
+            return playerQueries.BuildActionCatalogue(playerId, request);
         }
     }
 
-    /// <summary>
-    /// Catalogue for a hub push: the caller supplies no targets, so the read model derives what the
-    /// server already knows (offers, invitations, partner, venue) and evaluates the rest as refusals.
-    /// </summary>
     public ActionCatalogue? BuildPlayerActionCatalogue(string playerId) =>
-        BuildActionCatalogue(playerId, new ActionCatalogueRequest(0));
+        playerQueries.BuildPlayerActionCatalogue(playerId);
 
     public PlayerLifeStatus? BuildPlayerLife(string playerId)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null || economy is null || string.IsNullOrWhiteSpace(playerId))
-                return null;
-            if (!playerRegistry.TryGet(playerId, out var profile))
-                return null;
-            // GLF-79: the market is built on the branch that publishes it, not for every poll. SeatSearch
-            // is null for an employed life, a too-young one and one with no tile — and /api/player/me is
-            // the client's polled endpoint, so an eager snapshot charged every poll three world passes
-            // (postings, employees, reserved seats) for a field it then dropped.
-            var seats = new Lazy<SeatMarket>(() => SeatMarket.Snapshot(world));
-            return BuildPlayerLifeStatus(profile, () => seats.Value);
+            return playerQueries.BuildPlayerLife(playerId);
         }
     }
 
     public IReadOnlyList<PlayerInvitationStatus> BuildPlayerInvitations(string playerId)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null || string.IsNullOrWhiteSpace(playerId) ||
-                !playerRegistry.TryGet(playerId, out var profile) ||
-                profile.ControlledGenos == Entity.Null ||
-                !world.IsAlive(profile.ControlledGenos))
-                return Array.Empty<PlayerInvitationStatus>();
-
-            return PendingInvitations(profile.ControlledGenos).ToList();
+            return playerQueries.BuildPlayerInvitations(playerId);
         }
     }
 
-    /// <summary>
-    /// One life's play surface. <paramref name="seats"/> is the town's job-market snapshot, built once by
-    /// the caller so an admin page of lives reads the market once rather than per row.
-    /// </summary>
-    /// <summary>What one attended shift pays (GLF-67): a day's wage, <c>SalaryPerCycle / DaysPerMonth</c>.</summary>
     private Money WagePerDay(Money salaryPerCycle) =>
-        salaryPerCycle.Multiply(1m / Math.Max(1, economy!.Clock.DaysPerMonth));
+        playerQueries.WagePerDay(salaryPerCycle);
 
     private PlayerLifeStatus BuildPlayerLifeStatus(PlayerProfile profile, Func<SeatMarket> seats)
     {
-        var worldRef = world!;
-        var genos = profile.ControlledGenos;
-        var genosAlive = genos != Entity.Null && worldRef.IsAlive(genos);
-        var genosNetworkId = genosAlive && worldRef.Has<NetworkId>(genos)
-            ? worldRef.Get<NetworkId>(genos).Value
-            : profile.LastGenosNetworkId;
-
-        var name = genosAlive && worldRef.Has<GenName>(genos) ? worldRef.Get<GenName>(genos).Name : null;
-        var alive = genosAlive && worldRef.Has<Alive>(genos) ? worldRef.Get<Alive>(genos) : new Alive(0);
-        var health = genosAlive && worldRef.Has<Health>(genos) ? worldRef.Get<Health>(genos).Value : 0f;
-        var needs = genosAlive && worldRef.Has<Needs>(genos) ? worldRef.Get<Needs>(genos) : new Needs();
-        var wallet = genosAlive && worldRef.Has<Wallet>(genos) ? worldRef.Get<Wallet>(genos).Balance.Cents : 0;
-        var savings = genosAlive && worldRef.Has<SavingsAccount>(genos)
-            ? worldRef.Get<SavingsAccount>(genos).Balance.Cents
-            : 0;
-
-        // Why an unemployed adult has no seat (GLF-73): the dial's not_employed refusal is a refusal
-        // without a reason, and a player who is simply not granted a job is told nothing at all. The
-        // numbers are published only where they can be measured (a walk needs a tile), only for an
-        // adult (a child cannot hold a seat, so "no seat" would be a false cause), and never for an
-        // employed life (the field is absent, not "hired").
-        var seatSearch = !genosAlive || worldRef.Has<Employee>(genos) || !worldRef.Has<Alive>(genos) ||
-                         worldRef.Get<Alive>(genos).Age < economy!.Life.Policy.WorkStartAge
-            ? null
-            : seats().Describe(
-                worldRef.Has<TilePosition>(genos) ? (TileCoord?)worldRef.Get<TilePosition>(genos).Tile : null,
-                PlayerOnboarding.WalkBudgetTiles);
-
-        var employment = new PlayerEmploymentStatus(
-            false, 0, 0, string.Empty, string.Empty, 0, 0, false, 0, 0, seatSearch);
-        if (genosAlive && worldRef.Has<Employee>(genos))
-        {
-            var employee = worldRef.Get<Employee>(genos);
-            var record = worldRef.Has<EmploymentRecord>(genos) ? worldRef.Get<EmploymentRecord>(genos) : default;
-            var playerEmployment = worldRef.Has<PlayerEmployment>(genos)
-                ? worldRef.Get<PlayerEmployment>(genos)
-                : default;
-            employment = new PlayerEmploymentStatus(
-                true,
-                GetNetworkId(worldRef, employee.Company),
-                GetNetworkId(worldRef, employee.Office),
-                employee.Position,
-                employee.Seniority.ToString(),
-                employee.SalaryPerCycle.Cents,
-                WagePerDay(employee.SalaryPerCycle).Cents,
-                worldRef.Has<CurrentAction>(genos) && worldRef.Get<CurrentAction>(genos).Type == ActionType.Working,
-                playerEmployment.ConsecutiveMissedShifts,
-                playerEmployment.LastAttendedTick);
-        }
-
-        var housing = new PlayerHousingStatus(false, 0, 0, 0, null, null, null, 0, 0, 0, false, 0, 0);
-        if (genosAlive && worldRef.Has<PlayerHousing>(genos))
-        {
-            var lease = worldRef.Get<PlayerHousing>(genos);
-            var household = lease.Household;
-            var unit = lease.Unit;
-            if (household != Entity.Null && worldRef.IsAlive(household) && worldRef.Has<Household>(household))
-            {
-                var householdData = worldRef.Get<Household>(household);
-                if (unit != Entity.Null && worldRef.IsAlive(unit) && worldRef.Has<HousingUnit>(unit))
-                {
-                    var unitData = worldRef.Get<HousingUnit>(unit);
-                    var property = unitData.Property;
-                    var propertyName = property != Entity.Null && worldRef.IsAlive(property) &&
-                                       worldRef.Has<Property>(property)
-                        ? worldRef.Get<Property>(property).Name
-                        : null;
-                    var pantry = worldRef.Has<HouseholdPantry>(household)
-                        ? worldRef.Get<HouseholdPantry>(household)
-                        : default;
-                    housing = new PlayerHousingStatus(
-                        true,
-                        GetNetworkId(worldRef, household),
-                        GetNetworkId(worldRef, unit),
-                        GetNetworkId(worldRef, property),
-                        propertyName,
-                        unitData.UnitNumber,
-                        unitData.Tier.ToString(),
-                        householdData.MonthlyRent.Cents,
-                        householdData.RentArrears.Cents,
-                        householdData.UtilityArrears.Cents,
-                        lease.LeaseActive,
-                        pantry.FoodUnits,
-                        pantry.HouseholdGoods);
-                }
-                else
-                {
-                    housing = housing with
-                    {
-                        HouseholdId = GetNetworkId(worldRef, household),
-                        RentCents = householdData.MonthlyRent.Cents,
-                        RentArrearsCents = householdData.RentArrears.Cents,
-                        UtilityArrearsCents = householdData.UtilityArrears.Cents
-                    };
-                }
-            }
-        }
-
-        PlayerJobOfferStatus? jobOffer = null;
-        if (genosAlive && worldRef.Has<PlayerJobOffer>(genos))
-        {
-            var offer = worldRef.Get<PlayerJobOffer>(genos);
-            jobOffer = new PlayerJobOfferStatus(
-                offer.OfferId,
-                GetNetworkId(worldRef, offer.Posting),
-                offer.Position,
-                offer.SalaryPerCycle.Cents,
-                offer.ExpiresTick);
-        }
-
-        PlayerLeaseOfferStatus? leaseOffer = null;
-        if (genosAlive && worldRef.Has<PlayerLeaseOffer>(genos))
-        {
-            var offer = worldRef.Get<PlayerLeaseOffer>(genos);
-            leaseOffer = new PlayerLeaseOfferStatus(
-                offer.OfferId,
-                GetNetworkId(worldRef, offer.Unit),
-                GetNetworkId(worldRef, offer.Property),
-                offer.MonthlyRent.Cents,
-                offer.ExpiresTick);
-        }
-
-        ulong? partnerGenosId = null;
-        string? partnerName = null;
-        var children = 0;
-        if (genosAlive)
-        {
-            var partner = relationshipIndex.PartnersOf(genos)
-                .FirstOrNull(candidate => worldRef.IsAlive(candidate) && !worldRef.Has<Dead>(candidate));
-            if (partner != Entity.Null && worldRef.IsAlive(partner))
-            {
-                partnerGenosId = GetNetworkId(worldRef, partner);
-                partnerName = worldRef.Has<GenName>(partner) ? worldRef.Get<GenName>(partner).Name : null;
-            }
-            children = relationshipIndex.ChildrenOf(genos)
-                .Count(child => worldRef.IsAlive(child) && !worldRef.Has<Dead>(child));
-        }
-
-        var invitations = genosAlive
-            ? PendingInvitations(genos).ToList()
-            : new List<PlayerInvitationStatus>();
-
-        var audit = GetPlayerCommandAudit(profile.PlayerId, 10)
-            .Select(result => new PlayerActionAuditStatus(
-                result.CommandId,
-                result.Kind.ToString(),
-                result.Status.ToString(),
-                result.Code,
-                result.AppliedTick))
-            .ToList();
-
-        return new PlayerLifeStatus(
-            profile.PlayerId,
-            genosNetworkId,
-            name,
-            alive.Age,
-            health,
-            needs.Hunger,
-            needs.Energy,
-            needs.Hygiene,
-            needs.Bladder,
-            wallet,
-            savings,
-            genosAlive && !worldRef.Has<Dead>(genos),
-            profile.AwaitingContinuation,
-            profile.ContinuationPolicy.ToString(),
-            profile.Observer,
-            genosAlive && worldRef.Has<NutritionState>(genos) ? worldRef.Get<NutritionState>(genos).Balance : 0,
-            genosAlive && worldRef.Has<NutritionState>(genos) ? worldRef.Get<NutritionState>(genos).ConsecutivePoorDays : 0,
-            partnerGenosId,
-            partnerName,
-            children,
-            employment,
-            housing,
-            jobOffer,
-            leaseOffer,
-            invitations,
-            audit);
+            return playerQueries.BuildPlayerLifeStatus(profile, seats);
     }
 
     private IEnumerable<PlayerInvitationStatus> PendingInvitations(Entity genos)
     {
-        var rows = new List<PlayerInvitationStatus>();
-        world!.Query(in new QueryDescription().WithAll<FamilyInvitation>(),
-            (ref FamilyInvitation invitation) =>
-            {
-                if (invitation.Status != FamilyInvitationStatus.Pending)
-                    return;
-                if (invitation.From != genos && invitation.To != genos)
-                    return;
-                rows.Add(new PlayerInvitationStatus(
-                    invitation.Id,
-                    GetNetworkId(world!, invitation.From),
-                    GetNetworkId(world!, invitation.To),
-                    invitation.Kind.ToString(),
-                    invitation.Status.ToString(),
-                    invitation.ExpiresTick,
-                    invitation.CreatedTick));
-            });
-        return rows
-            .OrderByDescending(row => row.CreatedTick)
-            .ThenBy(row => row.Id);
+            return playerQueries.PendingInvitations(genos);
     }
 
     private int CountPendingPlayerInvitations()
     {
-        var players = new HashSet<Entity>();
-        foreach (var profile in playerRegistry.All())
-            if (profile.ControlledGenos != Entity.Null && world!.IsAlive(profile.ControlledGenos))
-                players.Add(profile.ControlledGenos);
-
-        var count = 0;
-        world!.Query(in new QueryDescription().WithAll<FamilyInvitation>(),
-            (ref FamilyInvitation invitation) =>
-            {
-                if (invitation.Status == FamilyInvitationStatus.Pending &&
-                    (players.Contains(invitation.From) || players.Contains(invitation.To)))
-                    count++;
-            });
-        return count;
+            return playerQueries.CountPendingPlayerInvitations();
     }
 
-    private static bool MatchesPlayerFilter(PlayerLifeStatus status, string? search, string? state)
-    {
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim();
-            var matches = status.PlayerId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                          (status.Name?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false);
-            if (!matches)
-                return false;
-        }
-
-        if (!string.IsNullOrWhiteSpace(state))
-        {
-            return state.Trim().ToLowerInvariant() switch
-            {
-                "active" => status.IsAlive && !status.AwaitingContinuation,
-                "awaiting" => status.AwaitingContinuation,
-                "employed" => status.Employment.Employed,
-                "unemployed" => status.IsAlive && !status.Employment.Employed,
-                "housed" => status.Housing.Housed,
-                "homeless" => status.IsAlive && !status.Housing.Housed,
-                _ => true
-            };
-        }
-
-        return true;
-    }
 
     public FamilyStatus BuildFamilyStatus()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            var status = new FamilyStatus
-            {
-                SeedPartnershipShare = relationshipOptions.SeedPartnershipShare,
-                SameSexPairingAllowed = relationshipOptions.AllowSameSexPairing,
-                CohabitOnPairing = relationshipOptions.CohabitOnPairing
-            };
-            if (world is null || economy is null)
-                return status;
-
-            var adults = 0;
-            var minors = 0;
-            world.Query(in new QueryDescription().WithAll<Alive>().WithNone<Dead>(),
-                (Entity entity, ref Alive alive) =>
-                {
-                    if (alive.Age < 18)
-                        minors++;
-                    else
-                        adults++;
-                });
-
-            status.Population = adults + minors;
-            status.Adults = adults;
-            status.Minors = minors;
-            status.BirthsThisYear = economy.Life.BirthsThisYear;
-            status.BirthRate = adults + minors > 0
-                ? status.BirthsThisYear * 1_000m / (adults + minors)
-                : 0m;
-            status.NaturalChange = economy.Life.BirthsThisYear - economy.Life.DeathsThisYear;
-            status.InheritancePaidThisYear = economy.Life.InheritancePaidThisYear.Units;
-            status.TrustReleasedThisYear = economy.Life.TrustReleasedThisYear.Units;
-            status.MinorTrustTotal = trustService?.TotalHeld().Units ?? 0m;
-            var latestPopulation = economy.Life.MetricHistory.Count > 0
-                ? economy.Life.MetricHistory[^1]
-                : null;
-            status.Orphans = latestPopulation?.Orphans ?? 0;
-            status.StateCareChildren = latestPopulation?.StateCareChildren ?? 0;
-            status.ReplacementRate = latestPopulation?.ReplacementRate ?? 0m;
-            status.PairedGenoses = relationshipsCount(genos => relationshipIndex.PartnersOf(genos).Count > 0);
-            status.SingleAdults = Math.Max(0, adults - status.PairedGenoses);
-            status.PartnershipRate = adults > 0 ? status.PairedGenoses / (decimal)adults : 0m;
-            status.Traits = BuildTraitDistribution();
-            status.Households = BuildHouseholdCompositions();
-            status.Projection = new ProjectionStalenessStatus
-            {
-                Source = "live",
-                LiveTick = tick,
-                ProjectedTick = null,
-                IsStale = false,
-                Detail = "Family read model reads live simulation state; Marten projections are history."
-            };
-            status.Performance = BuildFamilyPerformanceStatus();
-
-            world.Query(in new QueryDescription().WithAll<Relationship>(),
-                (Entity _, ref Relationship relationship) =>
-                {
-                    switch (relationship.Kind)
-                    {
-                        case RelationshipKind.Parent:
-                            status.ParentEdges++;
-                            break;
-                        case RelationshipKind.Guardian:
-                            status.GuardianEdges++;
-                            break;
-                        case RelationshipKind.Partner:
-                            status.Partnerships++;
-                            break;
-                        case RelationshipKind.ExPartner:
-                            status.ExPartnerships++;
-                            break;
-                    }
-                });
-            status.Partnerships /= 2;
-            status.ExPartnerships /= 2;
-
-            var issues = new List<FamilyHealthCheckStatus>();
-            var traitIssues = TraitInvariants.Verify(world);
-            issues.AddRange(traitIssues.Select(issue => new FamilyHealthCheckStatus
-            {
-                Name = issue.Name,
-                Level = issue.Level,
-                Detail = issue.Detail
-            }));
-
-            var relationshipIssues = RelationshipInvariants.Verify(world, relationshipIndex);
-            if (relationshipIssues.Count == 0)
-            {
-                issues.Add(new FamilyHealthCheckStatus
-                {
-                    Name = "relationships",
-                    Level = "Pass",
-                    Detail = "Relationship edges and mirrors are consistent"
-                });
-            }
-            else
-            {
-                issues.AddRange(relationshipIssues.Select(issue => new FamilyHealthCheckStatus
-                {
-                    Name = issue.Name,
-                    Level = issue.Level,
-                    Detail = issue.Detail
-                }));
-            }
-
-            var reproductionIssues = ReproductionInvariants.Verify(world, relationshipIndex, economy);
-            issues.AddRange(reproductionIssues.Select(issue => new FamilyHealthCheckStatus
-            {
-                Name = issue.Name,
-                Level = issue.Level,
-                Detail = issue.Detail
-            }));
-
-            var continuityIssues = ContinuityInvariants.Verify(world, relationshipIndex, economy);
-            issues.AddRange(continuityIssues.Select(issue => new FamilyHealthCheckStatus
-            {
-                Name = issue.Name,
-                Level = issue.Level,
-                Detail = issue.Detail
-            }));
-
-            if (traitIssues.Count == 0)
-            {
-                issues.Add(new FamilyHealthCheckStatus
-                {
-                    Name = "traits",
-                    Level = "Pass",
-                    Detail = "Trait invariants pass"
-                });
-            }
-
-            var stateCare = 0;
-            world.Query(in new QueryDescription().WithAll<StateCare>(),
-                (Entity entity, ref StateCare care) =>
-                {
-                    stateCare++;
-                    if (world.Has<Alive>(entity) && world.Get<Alive>(entity).Age < economy.Life.Policy.WorkStartAge &&
-                        relationshipIndex.GuardiansOf(entity).Count == 0 &&
-                        relationshipIndex.ParentsOf(entity).Any(parent => world.IsAlive(parent) && !world.Has<Dead>(parent)))
-                    {
-                        issues.Add(new FamilyHealthCheckStatus
-                        {
-                            Name = "state-care-with-parent",
-                            Level = "Warn",
-                            Detail = "A child with a living parent is still in state care.",
-                            EntityNetworkId = GetNetworkId(world, entity),
-                            EntityKind = "genos",
-                            Link = $"/family?genos={GetNetworkId(world, entity)}"
-                        });
-                    }
-                });
-
-            issues.Add(new FamilyHealthCheckStatus
-            {
-                Name = "state-care",
-                Level = "Pass",
-                Detail = $"{stateCare} minor(s) in state care"
-            });
-
-            var candidateCount = relationshipCache.Candidates.Values.Sum(candidates => candidates.Count);
-            var candidateCap = relationshipOptions.MaxCandidatesPerGenos;
-            var eligibleSingles = relationshipCache.Candidates.Count;
-            issues.Add(new FamilyHealthCheckStatus
-            {
-                Name = "candidate-budget",
-                Level = eligibleSingles > 0 && candidateCount > eligibleSingles * candidateCap ? "Fail" : "Pass",
-                Detail = $"{candidateCount} candidate(s) across {eligibleSingles} eligible genos(s); cap {candidateCap} per genos."
-            });
-
-            issues.Add(new FamilyHealthCheckStatus
-            {
-                Name = "projection",
-                Level = status.Projection.IsStale ? "Warn" : "Pass",
-                Detail = status.Projection.Detail
-            });
-
-            status.Health = issues;
-            return status;
+            return familyQueries.BuildFamilyStatus();
         }
     }
 
-    public List<FamilyHealthCheckStatus> BuildFamilyHealth() => BuildFamilyStatus().Health;
+    public List<FamilyHealthCheckStatus> BuildFamilyHealth() =>
+        familyQueries.BuildFamilyHealth();
 
     public FamilyPerformanceStatus BuildFamilyPerformanceStatus()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            var snapshot = metrics.Snapshot();
-            var counts = relationshipCache.Candidates.Values
-                .Select(candidates => candidates.Count)
-                .OrderBy(count => count)
-                .ToList();
-            var worst = snapshot.Systems
-                .OrderByDescending(system => system.AverageMilliseconds)
-                .FirstOrDefault();
-
-            return new FamilyPerformanceStatus
-            {
-                LastTickMilliseconds = snapshot.LastTickMilliseconds,
-                P95TickMilliseconds = snapshot.P95TickMilliseconds,
-                P99TickMilliseconds = snapshot.P99TickMilliseconds,
-                AllocatedBytesPerTick = snapshot.AllocatedBytesPerTick,
-                CandidateGenoses = counts.Count,
-                CandidateAverage = counts.Count > 0 ? (int)Math.Round(counts.Average()) : 0,
-                CandidateP95 = Percentile(counts, 0.95),
-                CandidateMax = counts.Count > 0 ? counts[^1] : 0,
-                CandidateCap = relationshipOptions.MaxCandidatesPerGenos,
-                WorstSystem = worst?.Name ?? string.Empty,
-                WorstSystemAverageMilliseconds = worst?.AverageMilliseconds ?? 0
-            };
+            return familyQueries.BuildFamilyPerformanceStatus();
         }
     }
 
-    private static int Percentile(List<int> values, double percentile)
-    {
-        if (values.Count == 0)
-            return 0;
-        var rank = (int)Math.Ceiling(percentile * values.Count) - 1;
-        return values[Math.Clamp(rank, 0, values.Count - 1)];
-    }
 
     public TraitDistributionStatus BuildTraitDistribution()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            var result = new TraitDistributionStatus();
-            if (world is null)
-                return result;
-
-            var distribution = TraitDistribution.Calculate(world);
-            result.Population = distribution.Population;
-            result.WithTraits = distribution.WithTraits;
-            result.MissingTraits = distribution.MissingTraits;
-            result.FemaleShare = distribution.FemaleShare;
-            result.MutationEvents = 0;
-            result.Migrated = 0;
-
-            foreach (var category in distribution.Counts.OrderBy(pair => pair.Key, StringComparer.Ordinal))
-            {
-                var total = category.Value.Values.Sum();
-                result.Categories.Add(new TraitCategoryStatus
-                {
-                    Name = category.Key,
-                    Values = category.Value
-                        .OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                        .Select(pair => new TraitValueStatus
-                        {
-                            Value = pair.Key,
-                            Count = pair.Value,
-                            Share = total > 0 ? pair.Value / (decimal)total : 0m
-                        })
-                        .ToList()
-                });
-            }
-
-            return result;
+            return familyQueries.BuildTraitDistribution();
         }
     }
 
     public List<HouseholdCompositionStatus> BuildHouseholdCompositions()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            var result = new List<HouseholdCompositionStatus>();
-            if (world is null || economy is null)
-                return result;
-
-            var households = new List<Entity>();
-            world.Query(in new QueryDescription().WithAll<Household>(),
-                (Entity entity, ref Household _) => households.Add(entity));
-            households.Sort((a, b) => GetNetworkId(world, a).CompareTo(GetNetworkId(world, b)));
-
-            foreach (var householdEntity in households)
-            {
-                var household = world.Get<Household>(householdEntity);
-                var members = economy.Housing.GetMembers(householdEntity);
-                var children = 0;
-                var dependants = 0;
-                var earners = 0;
-                foreach (var member in members)
-                {
-                    if (!world.IsAlive(member))
-                        continue;
-                    if (world.Has<Alive>(member) && world.Get<Alive>(member).Age < 18)
-                        children++;
-                    if (PregnancyService.IsDependent(world, member))
-                        dependants++;
-                    if (world.Has<Employee>(member))
-                        earners++;
-                }
-
-                var unit = household.Unit != Entity.Null && world.IsAlive(household.Unit)
-                    ? world.Get<HousingUnit>(household.Unit)
-                    : default;
-                result.Add(new HouseholdCompositionStatus
-                {
-                    NetworkId = GetNetworkId(world, householdEntity),
-                    HeadNetworkId = GetNetworkId(world, household.Head),
-                    Head = NameOf(household.Head),
-                    Members = members.Count,
-                    Children = children,
-                    Dependants = dependants,
-                    Earners = earners,
-                    Capacity = household.Unit == Entity.Null ? 0 : unit.Capacity,
-                    OccupantCount = household.Unit == Entity.Null ? 0 : unit.OccupantCount,
-                    Overcrowded = household.Unit != Entity.Null && unit.IsOvercrowded,
-                    UnitNetworkId = household.Unit == Entity.Null ? null : GetNetworkId(world, household.Unit),
-                    Unit = household.Unit == Entity.Null ? string.Empty : $"Unit {GetNetworkId(world, household.Unit)}",
-                    Tenure = household.Tenure.ToString()
-                });
-            }
-
-            return result;
+            return familyQueries.BuildHouseholdCompositions();
         }
     }
 
     private int relationshipsCount(Func<Entity, bool> predicate)
     {
-        var count = 0;
-        world!.Query(in new QueryDescription().WithAll<Alive>().WithNone<Dead>(),
-            (Entity entity, ref Alive _) =>
-            {
-                if (predicate(entity))
-                    count++;
-            });
-        return count;
+            return familyQueries.relationshipsCount(predicate);
     }
 
-    public List<PregnancyStatusDto> BuildPregnancies() => BuildPregnancyPage().Pregnancies;
+    public List<PregnancyStatusDto> BuildPregnancies() =>
+        familyQueries.BuildPregnancies();
 
     public PregnancyPageStatus BuildPregnancyPage(bool activeOnly = false, int take = 500, int skip = 0)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            var page = new PregnancyPageStatus
-            {
-                ActiveOnly = activeOnly,
-                Take = Math.Clamp(take, 1, 500),
-                Skip = Math.Max(0, skip)
-            };
-            if (world is null || economy is null)
-                return page;
-
-            var pregnancies = new List<PregnancyStatusDto>();
-            world.Query(in new QueryDescription().WithAll<Pregnancy, NetworkId>(),
-                (Entity entity, ref Pregnancy pregnancy, ref NetworkId networkId) =>
-                {
-                    if (activeOnly &&
-                        pregnancy.Status is not (PregnancyStatus.Active or PregnancyStatus.ReadyToBirth))
-                        return;
-
-                    pregnancies.Add(BuildPregnancyStatus(pregnancy, networkId.Value));
-                });
-
-            pregnancies.Sort((a, b) => a.NetworkId.CompareTo(b.NetworkId));
-            page.Total = pregnancies.Count;
-            page.Pregnancies = pregnancies.Skip(page.Skip).Take(page.Take).ToList();
-            return page;
+            return familyQueries.BuildPregnancyPage(activeOnly, take, skip);
         }
     }
 
     public PregnancyStatusDto? BuildPregnancy(ulong pregnancyId)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null || economy is null ||
-                !networkIds.TryGetEntity(new NetworkId(pregnancyId), out var entity) ||
-                !world.IsAlive(entity) || !world.Has<Pregnancy>(entity))
-                return null;
-
-            return BuildPregnancyStatus(world.Get<Pregnancy>(entity), pregnancyId);
+            return familyQueries.BuildPregnancy(pregnancyId);
         }
     }
 
     public List<PregnancyStatusDto> BuildPregnanciesForGenos(ulong genosId)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            var result = new List<PregnancyStatusDto>();
-            if (world is null || economy is null ||
-                !networkIds.TryGetEntity(new NetworkId(genosId), out var genos))
-                return result;
-
-            world.Query(in new QueryDescription().WithAll<Pregnancy, NetworkId>(),
-                (Entity _, ref Pregnancy pregnancy, ref NetworkId networkId) =>
-                {
-                    if (pregnancy.CarryingParent != genos && pregnancy.OtherParent != genos)
-                        return;
-                    result.Add(BuildPregnancyStatus(pregnancy, networkId.Value));
-                });
-
-            result.Sort((a, b) => a.NetworkId.CompareTo(b.NetworkId));
-            return result;
+            return familyQueries.BuildPregnanciesForGenos(genosId);
         }
     }
 
     private PregnancyStatusDto BuildPregnancyStatus(Pregnancy pregnancy, ulong networkId)
     {
-        var remaining = Math.Max(
-            0,
-            (int)Math.Ceiling((pregnancy.DueTick - tick) / (double)economy!.Clock.TicksPerMonth));
-        return new PregnancyStatusDto
-        {
-            NetworkId = networkId,
-            CarryingParentNetworkId = NetworkIdOf(world!, pregnancy.CarryingParent),
-            OtherParentNetworkId = NetworkIdOf(world!, pregnancy.OtherParent),
-            CarryingParentName = NameOf(pregnancy.CarryingParent),
-            OtherParentName = NameOf(pregnancy.OtherParent),
-            ConceivedTick = pregnancy.ConceivedTick,
-            DueTick = pregnancy.DueTick,
-            MonthsRemaining = remaining,
-            RiskBasisPoints = pregnancy.RiskBasisPoints,
-            Status = pregnancy.Status.ToString(),
-            Source = pregnancy.Source.ToString(),
-            ChildrenExpected = pregnancy.ChildrenExpected,
-            Complications = pregnancy.Complications,
-            CareMonths = pregnancy.CareMonths,
-            MissedCareMonths = pregnancy.MissedCareMonths,
-            CarePaid = pregnancy.CarePaid.Units,
-            CareArrears = pregnancy.CareArrears.Units,
-            ResolvedTick = pregnancy.ResolvedTick
-        };
+            return familyQueries.BuildPregnancyStatus(pregnancy, networkId);
     }
 
-    public List<ChildStatusDto> BuildChildren() => BuildChildPage().Children;
+    public List<ChildStatusDto> BuildChildren() =>
+        familyQueries.BuildChildren();
 
     public ChildPageStatus BuildChildPage(
         string? ageBand = null,
@@ -6836,178 +3348,39 @@ private readonly NetworkIdRegistry networkIds = new();
         int take = 500,
         int skip = 0)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            var page = new ChildPageStatus
-            {
-                AgeBand = ageBand,
-                Take = Math.Clamp(take, 1, 500),
-                Skip = Math.Max(0, skip)
-            };
-            if (world is null || economy is null)
-                return page;
-
-            var workAge = economy.Life.Policy.WorkStartAge;
-            var children = new List<ChildStatusDto>();
-            world.Query(in new QueryDescription().WithAll<Alive, NetworkId>().WithNone<Dead>(),
-                (Entity entity, ref Alive alive, ref NetworkId networkId) =>
-                {
-                    if (alive.Age >= workAge)
-                        return;
-                    if (!MatchesAgeBand(alive.Age, ageBand))
-                        return;
-
-                    var guardian = relationshipIndex.GuardiansOf(entity).FirstOrNull();
-                    if (guardianId is not null && NetworkIdOf(world, guardian) != guardianId.Value)
-                        return;
-
-                    children.Add(BuildChildStatus(entity, alive, networkId.Value));
-                });
-
-            children.Sort((a, b) => a.NetworkId.CompareTo(b.NetworkId));
-            page.Total = children.Count;
-            page.Children = children.Skip(page.Skip).Take(page.Take).ToList();
-            return page;
+            return familyQueries.BuildChildPage(ageBand, guardianId, take, skip);
         }
     }
 
     public ChildStatusDto? BuildChild(ulong childId)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null || economy is null ||
-                !networkIds.TryGetEntity(new NetworkId(childId), out var entity) ||
-                !world.IsAlive(entity) || world.Has<Dead>(entity) ||
-                !world.Has<Alive>(entity) ||
-                world.Get<Alive>(entity).Age >= economy.Life.Policy.WorkStartAge)
-                return null;
-
-            return BuildChildStatus(entity, world.Get<Alive>(entity), childId);
+            return familyQueries.BuildChild(childId);
         }
     }
 
     public List<ChildStatusDto> BuildChildrenForGenos(ulong genosId)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            var result = new List<ChildStatusDto>();
-            if (world is null || economy is null ||
-                !networkIds.TryGetEntity(new NetworkId(genosId), out var genos))
-                return result;
-
-            var workAge = economy.Life.Policy.WorkStartAge;
-            world.Query(in new QueryDescription().WithAll<Alive, NetworkId>().WithNone<Dead>(),
-                (Entity entity, ref Alive alive, ref NetworkId networkId) =>
-                {
-                    if (alive.Age >= workAge)
-                        return;
-
-                    var parents = relationshipIndex.ParentsOf(entity);
-                    var guardian = relationshipIndex.GuardiansOf(entity).FirstOrNull();
-                    if (!parents.Contains(genos) && guardian != genos)
-                        return;
-
-                    result.Add(BuildChildStatus(entity, alive, networkId.Value));
-                });
-
-            result.Sort((a, b) => a.NetworkId.CompareTo(b.NetworkId));
-            return result;
+            return familyQueries.BuildChildrenForGenos(genosId);
         }
     }
 
     private ChildStatusDto BuildChildStatus(Entity entity, Alive alive, ulong networkId)
     {
-        var parents = relationshipIndex.ParentsOf(entity);
-        var guardian = relationshipIndex.GuardiansOf(entity).FirstOrNull();
-        var household = economy!.Housing.HouseholdOf(entity);
-        var householdId = household == Entity.Null ? 0 : GetNetworkId(world!, household);
-        var enrolled = world!.Has<Enrollment>(entity) &&
-                       !world.Get<Enrollment>(entity).IsUnenrolled;
-        var unenrolled = world.Has<Enrollment>(entity) &&
-                         world.Get<Enrollment>(entity).IsUnenrolled;
-        var school = world.Has<Enrollment>(entity)
-            ? world.Get<Enrollment>(entity).School
-            : Entity.Null;
-        var unit = household == Entity.Null ? Entity.Null : economy.Housing.UnitOf(household);
-        var overcrowded = unit != Entity.Null && world.Has<HousingUnit>(unit) &&
-                          world.Get<HousingUnit>(unit).IsOvercrowded;
-
-        return new ChildStatusDto
-        {
-            NetworkId = networkId,
-            Name = NameOf(entity),
-            Age = alive.Age,
-            ParentANetworkId = parents.Count > 0 ? NetworkIdOf(world, parents[0]) : null,
-            ParentBNetworkId = parents.Count > 1 ? NetworkIdOf(world, parents[1]) : null,
-            GuardianNetworkId = guardian == Entity.Null ? null : NetworkIdOf(world, guardian),
-            HouseholdNetworkId = householdId,
-            Household = householdId == 0 ? string.Empty : $"Household {householdId}",
-            Enrolled = enrolled,
-            Unenrolled = unenrolled,
-            School = school == Entity.Null ? string.Empty : NameOf(school),
-            Overcrowded = overcrowded,
-            InStateCare = world.Has<StateCare>(entity),
-            ChildCostsThisYear = 0m
-        };
+            return familyQueries.BuildChildStatus(entity, alive, networkId);
     }
 
-    private static bool MatchesAgeBand(int age, string? ageBand)
-    {
-        if (string.IsNullOrWhiteSpace(ageBand))
-            return true;
-
-        return ageBand.Trim().ToLowerInvariant() switch
-        {
-            "infant" or "under-1" => age < 1,
-            "toddler" or "1-4" => age is >= 1 and < 5,
-            "school" or "5-12" => age is >= 5 and < 13,
-            "teen" or "13-17" => age is >= 13 and < 18,
-            _ => true
-        };
-    }
 
     public List<GuardianshipStatusDto> BuildGuardianships()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            var result = new List<GuardianshipStatusDto>();
-            if (world is null)
-                return result;
-
-            world.Query(in new QueryDescription().WithAll<Relationship, NetworkId>(),
-                (Entity _, ref Relationship relationship, ref NetworkId __) =>
-                {
-                    if (relationship.Kind != RelationshipKind.Guardian)
-                        return;
-                    result.Add(new GuardianshipStatusDto
-                    {
-                        GuardianNetworkId = NetworkIdOf(world, relationship.From),
-                        GuardianName = NameOf(relationship.From),
-                        ChildNetworkId = NetworkIdOf(world, relationship.To),
-                        ChildName = NameOf(relationship.To),
-                        Source = relationship.Source.ToString(),
-                        SinceTick = relationship.SinceTick,
-                        StateCare = false
-                    });
-                });
-
-            world.Query(in new QueryDescription().WithAll<StateCare, NetworkId>(),
-                (Entity entity, ref StateCare care, ref NetworkId networkId) =>
-                {
-                    result.Add(new GuardianshipStatusDto
-                    {
-                        GuardianNetworkId = 0,
-                        GuardianName = "State care",
-                        ChildNetworkId = networkId.Value,
-                        ChildName = NameOf(entity),
-                        Source = "StateCare",
-                        SinceTick = care.SinceTick,
-                        StateCare = true
-                    });
-                });
-
-            result.Sort((a, b) => a.ChildNetworkId.CompareTo(b.ChildNetworkId));
-            return result;
+            return familyQueries.BuildGuardianships();
         }
     }
 
@@ -7020,112 +3393,17 @@ private readonly NetworkIdRegistry networkIds = new();
         ulong? householdId = null,
         string? name = null)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            var page = new FamilyGenosPage
-            {
-                Take = Math.Clamp(take, 1, 500),
-                Skip = Math.Max(0, skip)
-            };
-            if (world is null || economy is null)
-                return page;
-
-            LifeStage? stageFilter = Enum.TryParse<LifeStage>(stage, true, out var parsedStage)
-                ? parsedStage
-                : null;
-            var rows = new List<(ulong NetworkId, Entity Entity, Alive Alive, GenName Name, LifeStage Stage, Entity Household, ulong HouseholdId)>();
-            world.Query(in new QueryDescription().WithAll<Alive, GenName, NetworkId>().WithNone<Dead>(),
-                (Entity entity, ref Alive alive, ref GenName genosName, ref NetworkId networkId) =>
-                {
-                    var stageValue = world.Has<Lifecycle>(entity)
-                        ? world.Get<Lifecycle>(entity).Stage
-                        : economy.Life.Policy.StageFor(alive.Age);
-                    if (stageFilter is { } required && stageValue != required)
-                        return;
-                    if (!string.IsNullOrWhiteSpace(name) &&
-                        !genosName.Name.Contains(name, StringComparison.OrdinalIgnoreCase))
-                        return;
-
-                    var isPaired = relationshipIndex.HasPartner(entity);
-                    if (partnered is not null && isPaired != partnered.Value)
-                        return;
-
-                    var childCount = relationshipIndex.ChildrenOf(entity).Count;
-                    if (hasChildren is not null && (childCount > 0) != hasChildren.Value)
-                        return;
-
-                    var household = economy.Housing.HouseholdOf(entity);
-                    var householdNetworkId = household == Entity.Null ? 0 : GetNetworkId(world, household);
-                    if (householdId is not null && householdNetworkId != householdId.Value)
-                        return;
-
-                    rows.Add((networkId.Value, entity, alive, genosName, stageValue, household, householdNetworkId));
-                });
-
-            rows.Sort((a, b) => a.NetworkId.CompareTo(b.NetworkId));
-            page.Total = rows.Count;
-            page.Genoses = rows
-                .Skip(page.Skip)
-                .Take(page.Take)
-                .Select(row => BuildFamilyGenosStatus(
-                    row.Entity, row.Alive, row.Name, row.NetworkId, row.Stage, row.Household, row.HouseholdId))
-                .ToList();
-            return page;
+            return familyQueries.BuildFamilyGenoses(take, skip, stage, partnered, hasChildren, householdId, name);
         }
     }
 
     public FamilyGenosDetailStatus? BuildFamilyGenos(ulong genosId)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (world is null || economy is null ||
-                !networkIds.TryGetEntity(new NetworkId(genosId), out var entity) ||
-                !world.IsAlive(entity) || !world.Has<Alive>(entity))
-                return null;
-
-            var alive = world.Get<Alive>(entity);
-            var stageValue = world.Has<Lifecycle>(entity)
-                ? world.Get<Lifecycle>(entity).Stage
-                : economy.Life.Policy.StageFor(alive.Age);
-            var household = economy.Housing.HouseholdOf(entity);
-            var householdNetworkId = household == Entity.Null ? 0 : GetNetworkId(world, household);
-            var name = world.Has<GenName>(entity) ? world.Get<GenName>(entity).Name : string.Empty;
-
-            var relationships = new List<FamilyRelationshipStatus>();
-            world.Query(in new QueryDescription().WithAll<Relationship, NetworkId>(),
-                (Entity _, ref Relationship relationship, ref NetworkId relationshipId) =>
-                {
-                    if (relationship.From != entity && relationship.To != entity)
-                        return;
-                    relationships.Add(new FamilyRelationshipStatus
-                    {
-                        NetworkId = relationshipId.Value,
-                        FromGenosId = NetworkIdOf(world, relationship.From),
-                        FromName = NameOf(relationship.From),
-                        ToGenosId = NetworkIdOf(world, relationship.To),
-                        ToName = NameOf(relationship.To),
-                        Kind = relationship.Kind.ToString(),
-                        Source = relationship.Source.ToString(),
-                        SinceTick = relationship.SinceTick
-                    });
-                });
-            relationships.Sort((a, b) => a.NetworkId.CompareTo(b.NetworkId));
-
-            var detail = new FamilyGenosDetailStatus
-            {
-                Genos = BuildFamilyGenosStatus(entity, alive, new GenName(name), genosId, stageValue, household, householdNetworkId),
-                Relationships = relationships,
-                Pregnancies = BuildPregnanciesForGenos(genosId),
-                Children = BuildChildrenForGenos(genosId),
-                Guardianships = BuildGuardianships()
-                    .Where(guardian => guardian.GuardianNetworkId == genosId || guardian.ChildNetworkId == genosId)
-                    .ToList()
-            };
-
-            detail.Household = householdNetworkId == 0
-                ? null
-                : BuildHouseholdCompositions().FirstOrDefault(household => household.NetworkId == householdNetworkId);
-            return detail;
+            return familyQueries.BuildFamilyGenos(genosId);
         }
     }
 
@@ -7138,55 +3416,7 @@ private readonly NetworkIdRegistry networkIds = new();
         Entity household,
         ulong householdNetworkId)
     {
-        var partner = relationshipIndex.PartnersOf(entity).FirstOrNull();
-        var guardian = relationshipIndex.GuardiansOf(entity).FirstOrNull();
-        var parents = relationshipIndex.ParentsOf(entity);
-        var children = relationshipIndex.ChildrenOf(entity);
-        var isOrphan = alive.Age < economy!.Life.Policy.WorkStartAge &&
-                       !world!.Has<StateCare>(entity) &&
-                       !parents.Any(parent => world.IsAlive(parent) && !world.Has<Dead>(parent)) &&
-                       !relationshipsAlive(guardian);
-
-        var status = new FamilyGenosStatus
-        {
-            NetworkId = networkId,
-            Name = genosName.Name,
-            Age = alive.Age,
-            Stage = stage.ToString(),
-            Sex = world!.Has<Traits>(entity) ? world.Get<Traits>(entity).Sex.ToString() : string.Empty,
-            HouseholdNetworkId = householdNetworkId,
-            Household = householdNetworkId == 0 ? string.Empty : $"Household {householdNetworkId}",
-            PartnerNetworkId = partner == Entity.Null ? null : NetworkIdOf(world, partner),
-            PartnerName = partner == Entity.Null ? null : NameOf(partner),
-            GuardianNetworkId = guardian == Entity.Null ? null : NetworkIdOf(world, guardian),
-            IsPaired = partner != Entity.Null,
-            HasChildren = children.Count > 0,
-            IsOrphan = isOrphan,
-            InStateCare = world.Has<StateCare>(entity),
-            ParentCount = parents.Count,
-            ChildCount = children.Count
-        };
-
-        if (world.Has<Traits>(entity))
-        {
-            var traits = world.Get<Traits>(entity);
-            status.Traits =
-            [
-                new TraitValueStatus { Value = $"EyeColor={traits.EyeColor}", Count = 1 },
-                new TraitValueStatus { Value = $"HairColor={traits.HairColor}", Count = 1 },
-                new TraitValueStatus { Value = $"Handedness={traits.Handedness}", Count = 1 },
-                new TraitValueStatus { Value = $"Morphotype={traits.Morphotype}", Count = 1 },
-                new TraitValueStatus { Value = $"Aptitude={traits.Aptitude}", Count = 1 },
-                new TraitValueStatus { Value = $"HeightPotential={traits.HeightPotential}", Count = 1 },
-                new TraitValueStatus { Value = $"Sex={traits.Sex}", Count = 1 },
-                new TraitValueStatus { Value = $"Temperament={traits.Temperament}", Count = 1 }
-            ];
-        }
-
-        return status;
-
-        bool relationshipsAlive(Entity candidate) =>
-            candidate != Entity.Null && world!.IsAlive(candidate) && !world.Has<Dead>(candidate);
+            return familyQueries.BuildFamilyGenosStatus(entity, alive, genosName, networkId, stage, household, householdNetworkId);
     }
 
     public FamilyRelationshipPage BuildFamilyRelationships(
@@ -7196,765 +3426,111 @@ private readonly NetworkIdRegistry networkIds = new();
         int take = 100,
         int skip = 0)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            var page = new FamilyRelationshipPage
-            {
-                Take = Math.Clamp(take, 1, 500),
-                Skip = Math.Max(0, skip)
-            };
-            if (world is null)
-                return page;
-
-            RelationshipKind? kindFilter = Enum.TryParse<RelationshipKind>(kind, true, out var parsedKind)
-                ? parsedKind
-                : null;
-            RelationshipSource? sourceFilter = Enum.TryParse<RelationshipSource>(source, true, out var parsedSource)
-                ? parsedSource
-                : null;
-
-            var relationships = new List<(ulong NetworkId, FamilyRelationshipStatus Status)>();
-            world.Query(in new QueryDescription().WithAll<Relationship, NetworkId>(),
-                (Entity entity, ref Relationship relationship, ref NetworkId networkId) =>
-                {
-                    if (kindFilter is not null && relationship.Kind != kindFilter.Value)
-                        return;
-                    if (sourceFilter is not null && relationship.Source != sourceFilter.Value)
-                        return;
-
-                    var fromId = NetworkIdOf(world, relationship.From);
-                    var toId = NetworkIdOf(world, relationship.To);
-                    if (genosId is not null && genosId.Value != fromId && genosId.Value != toId)
-                        return;
-
-                    relationships.Add((networkId.Value, new FamilyRelationshipStatus
-                    {
-                        NetworkId = networkId.Value,
-                        FromGenosId = fromId,
-                        FromName = NameOf(relationship.From),
-                        ToGenosId = toId,
-                        ToName = NameOf(relationship.To),
-                        Kind = relationship.Kind.ToString(),
-                        Source = relationship.Source.ToString(),
-                        SinceTick = relationship.SinceTick
-                    }));
-                });
-
-            relationships.Sort((a, b) => a.NetworkId.CompareTo(b.NetworkId));
-            page.Total = relationships.Count;
-            page.Relationships = relationships
-                .Skip(page.Skip)
-                .Take(page.Take)
-                .Select(pair => pair.Status)
-                .ToList();
-            return page;
+            return familyQueries.BuildFamilyRelationships(genosId, kind, source, take, skip);
         }
     }
 
     private string NameOf(Entity entity) =>
-        world is not null && world.IsAlive(entity) && world.Has<GenName>(entity)
-            ? world.Get<GenName>(entity).Name
-            : string.Empty;
+        familyQueries.NameOf(entity);
 
     public AttractionExplanationStatus BuildAttractionExplanation(ulong genosId, ulong candidateId)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            var result = new AttractionExplanationStatus
-            {
-                GenosId = genosId,
-                CandidateId = candidateId
-            };
-            if (world is null || economy is null ||
-                !networkIds.TryGetEntity(new NetworkId(genosId), out var first) ||
-                !networkIds.TryGetEntity(new NetworkId(candidateId), out var second))
-            {
-                result.ReasonCode = "not-found";
-                result.Reason = "One or both genoses do not exist.";
-                return result;
-            }
-
-            var eligibility = EligibilityPolicy.Evaluate(
-                world,
-                relationshipIndex,
-                first,
-                second,
-                relationshipOptions,
-                (a, b) => relationshipCache.InCooldown(a, b, tick));
-            result.Eligible = eligibility.Eligible;
-            result.ReasonCode = eligibility.Code;
-            result.Reason = eligibility.Reason;
-            if (!eligibility.Eligible || !world.Has<Traits>(first) || !world.Has<Traits>(second))
-                return result;
-
-            var input = AttractionInputFactory.Create(
-                world,
-                economy,
-                first,
-                second,
-                !relationshipIndex.HasPartner(first) && !relationshipCache.InCooldown(first, second, tick),
-                !relationshipIndex.HasPartner(second) && !relationshipCache.InCooldown(first, second, tick));
-            var score = AttractionScorer.Score(input, eligibility, relationshipOptions);
-            result.Score = score.Score;
-            result.Components = score.Components
-                .Select(component => new AttractionComponentStatus
-                {
-                    Name = component.Name,
-                    Points = component.Points,
-                    Max = component.Max
-                })
-                .ToList();
-            return result;
+            return familyQueries.BuildAttractionExplanation(genosId, candidateId);
         }
     }
 
     public List<GenosLifecycleStatus> BuildLifecycleGenoses(int take = 500, int skip = 0, string? stageFilter = null)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            var result = new List<GenosLifecycleStatus>();
-            if (world is null || economy is null)
-                return result;
-
-            LifeStage? filter = Enum.TryParse<LifeStage>(stageFilter, ignoreCase: true, out var parsed)
-                ? parsed
-                : null;
-
-            world.Query(in new QueryDescription().WithAll<GenName, Alive, NetworkId>(),
-                (Entity entity, ref GenName name, ref Alive alive, ref NetworkId nid) =>
-                {
-                    var stage = world.Has<Lifecycle>(entity)
-                        ? world.Get<Lifecycle>(entity).Stage
-                        : economy.Life.Policy.StageFor(alive.Age);
-                    if (filter is { } required && stage != required)
-                        return;
-                    var row = new GenosLifecycleStatus
-                    {
-                        NetworkId = nid.Value,
-                        Name = name.Name,
-                        Age = alive.Age,
-                        Stage = stage.ToString(),
-                        Health = world.Has<Health>(entity) ? (decimal)world.Get<Health>(entity).Value : 0m,
-                        IsDead = world.Has<Dead>(entity)
-                    };
-
-                    if (world.Has<Lifecycle>(entity))
-                    {
-                        var lifecycle = world.Get<Lifecycle>(entity);
-                        row.AgeTicks = lifecycle.AgeTicks;
-                        row.StageEnteredTick = lifecycle.StageEnteredTick;
-                        row.LastTransitionCause = lifecycle.LastCause.ToString();
-                    }
-
-                    if (world.Has<SkillProfile>(entity))
-                    {
-                        var profile = world.Get<SkillProfile>(entity);
-                        row.SkillTotal = (decimal)profile.Total;
-                        row.TopSkill = TopSkill(profile);
-                    }
-
-                    if (world.Has<Enrollment>(entity))
-                    {
-                        var enrollment = world.Get<Enrollment>(entity);
-                        row.IsUnenrolled = enrollment.IsUnenrolled;
-                        row.IsEnrolled = !enrollment.IsUnenrolled;
-                        row.Attendance = (decimal)enrollment.Attendance;
-                        row.MonthsAttended = enrollment.MonthsAttended;
-                        if (world.IsAlive(enrollment.School) && world.Has<School>(enrollment.School))
-                        {
-                            row.School = world.Get<School>(enrollment.School).Name;
-                            row.SchoolNetworkId = GetNetworkId(world, enrollment.School);
-                        }
-                    }
-
-                    if (world.Has<Employee>(entity))
-                    {
-                        var employee = world.Get<Employee>(entity);
-                        row.IsEmployed = true;
-                        row.Position = employee.Position;
-                        row.Seniority = employee.Seniority.ToString();
-                        row.Salary = employee.SalaryPerCycle.Units;
-                        if (world.IsAlive(employee.Company) && world.Has<CompanyName>(employee.Company))
-                            row.Employer = world.Get<CompanyName>(employee.Company).Name;
-                    }
-
-                    if (world.Has<EmploymentRecord>(entity))
-                    {
-                        var record = world.Get<EmploymentRecord>(entity);
-                        row.Performance = (decimal)record.Performance;
-                        row.Warnings = record.Warnings;
-                    }
-
-                    if (world.Has<WorkSchedule>(entity))
-                        row.IsAtWork = world.Get<WorkSchedule>(entity).IsAtWork;
-
-                    row.IsLookingForWork = world.Has<JobSeeker>(entity);
-                    if (world.Has<RetirementIncome>(entity))
-                    {
-                        var income = world.Get<RetirementIncome>(entity);
-                        row.MonthlyPension = income.MonthlyPension.Units;
-                        row.RetirementFund = income.FundReference;
-                        row.PensionReduced = income.Reduced;
-                    }
-
-                    if (world.Has<UnemploymentRecord>(entity))
-                        row.UnemploymentCycle = world.Get<UnemploymentRecord>(entity).CyclesClaimed;
-
-                    if (economy.Housing.HouseholdByGenos.TryGetValue(entity, out var household))
-                        row.HouseholdNetworkId = GetNetworkId(world, household);
-
-                    if (world.Has<Traits>(entity))
-                    {
-                        var traits = world.Get<Traits>(entity);
-                        row.HasTraits = true;
-                        row.EyeColor = traits.EyeColor.ToString();
-                        row.HairColor = traits.HairColor.ToString();
-                        row.Handedness = traits.Handedness.ToString();
-                        row.Morphotype = traits.Morphotype.ToString();
-                        row.Aptitude = traits.Aptitude.ToString();
-                        row.HeightPotential = traits.HeightPotential.ToString();
-                        row.Sex = traits.Sex.ToString();
-                        row.Temperament = traits.Temperament.ToString();
-                    }
-
-                    result.Add(row);
-                });
-
-            return result
-                .OrderBy(row => row.Stage)
-                .ThenBy(row => row.NetworkId)
-                .Skip(Math.Max(0, skip))
-                .Take(Math.Clamp(take, 1, 2_000))
-                .ToList();
+            return lifecycleQueries.BuildLifecycleGenoses(take, skip, stageFilter);
         }
     }
 
     public List<SchoolStatus> BuildSchools()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            var result = new List<SchoolStatus>();
-            if (world is null)
-                return result;
-
-            var attendance = new Dictionary<Entity, (float Total, int Count)>();
-            world.Query(in new QueryDescription().WithAll<Enrollment>().WithNone<Dead>(),
-                (ref Enrollment enrollment) =>
-                {
-                    if (enrollment.IsUnenrolled)
-                        return;
-                    attendance.TryGetValue(enrollment.School, out var stat);
-                    attendance[enrollment.School] = (stat.Total + enrollment.Attendance, stat.Count + 1);
-                });
-
-            world.Query(in new QueryDescription().WithAll<School, NetworkId>(),
-                (Entity entity, ref School school, ref NetworkId nid) =>
-                {
-                    var owner = string.Empty;
-                    if (world.IsAlive(school.Owner) && world.Has<CompanyName>(school.Owner))
-                        owner = world.Get<CompanyName>(school.Owner).Name;
-
-                    var average = attendance.TryGetValue(entity, out var stat) && stat.Count > 0
-                        ? stat.Total / stat.Count
-                        : 0f;
-
-                    result.Add(new SchoolStatus
-                    {
-                        NetworkId = nid.Value,
-                        Name = school.Name,
-                        District = school.District,
-                        Capacity = school.Capacity,
-                        Enrolled = school.Enrolled,
-                        Attendance = (decimal)average,
-                        Quality = (decimal)school.Quality,
-                        Emphasis = school.Emphasis.ToString(),
-                        MonthlyCost = school.MonthlyCost.Units,
-                        OwnerNetworkId = school.Owner == Entity.Null ? null : GetNetworkId(world, school.Owner),
-                        Owner = owner
-                    });
-                });
-
-            return result.OrderBy(row => row.Name).ToList();
+            return lifecycleQueries.BuildSchools();
         }
     }
 
     public PensionStatus BuildPensions(bool includeMembers = true)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            var status = new PensionStatus();
-            if (world is null || economy is null)
-                return status;
-
-            status.FundBalance = economy.Pension.Balance.Units;
-            status.PaidThisCycle = economy.Pension.PayoutsThisCycle.Units;
-            status.ShortfallThisCycle = economy.Pension.Shortfall.Units;
-            status.FundingRatio = economy.Life.PensionFundingRatio(economy.Pension.Balance);
-
-            var pensionTotal = Money.Zero;
-            var pensionCount = 0;
-            var reduced = 0;
-
-            world.Query(in new QueryDescription().WithAll<GenName, Alive, NetworkId, PensionAccount>().WithNone<Dead>(),
-                (Entity entity, ref GenName name, ref Alive alive, ref NetworkId nid,
-                    ref PensionAccount account) =>
-                {
-                    var contributions = account.EmployeeContributions + account.EmployerContributions;
-                    status.Members++;
-                    status.TotalContributions += contributions.Units;
-                    status.ProjectedLiabilities += economy.Life.Pensions
-                        .ProjectedLiability(account, economy.Life.Policy).Units;
-
-                    if (world.Has<RetirementIncome>(entity))
-                    {
-                        var income = world.Get<RetirementIncome>(entity);
-                        pensionTotal += income.MonthlyPension;
-                        pensionCount++;
-                        if (income.Reduced)
-                            reduced++;
-                        if (includeMembers)
-                        {
-                            status.MemberDetail.Add(new PensionMemberStatus
-                            {
-                                NetworkId = nid.Value,
-                                Name = name.Name,
-                                Age = alive.Age,
-                                MonthlyPension = income.MonthlyPension.Units,
-                                Contributions = contributions.Units,
-                                ContributingCycles = account.ContributingCycles,
-                                MeansTested = income.MeansTested,
-                                Reduced = income.Reduced
-                            });
-                        }
-                    }
-                });
-
-            status.AverageMonthlyPension = pensionCount > 0
-                ? pensionTotal.Units / pensionCount
-                : 0m;
-            var monthsPerCycle = Math.Max(1, clock.TicksPerPayCycle / clock.TicksPerMonth);
-            var monthlyBase = economy.Life.Careers.BaseSalary.Units / monthsPerCycle;
-            status.ReplacementRate = monthlyBase > 0 ? status.AverageMonthlyPension / monthlyBase : 0m;
-            status.ReducedThisCycle = reduced;
-            status.MemberDetail = status.MemberDetail
-                .OrderByDescending(member => member.MonthlyPension)
-                .ThenBy(member => member.Name)
-                .ToList();
-            return status;
+            return lifecycleQueries.BuildPensions(includeMembers);
         }
     }
 
     public List<MortalityRecordStatus> BuildMortality(int take = 100)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (economy is null)
-                return new List<MortalityRecordStatus>();
-
-            return economy.Life.MortalityLog
-                .OrderByDescending(record => record.Tick)
-                .ThenByDescending(record => record.GenosNetworkId)
-                .Take(Math.Clamp(take, 1, 1000))
-                .Select(record => new MortalityRecordStatus
-                {
-                    Tick = record.Tick,
-                    GenosNetworkId = record.GenosNetworkId,
-                    Name = record.Name,
-                    Age = record.Age,
-                    Cause = record.Cause.ToString(),
-                    Wealth = record.Wealth
-                })
-                .ToList();
+            return lifecycleQueries.BuildMortality(take);
         }
     }
 
     public List<PopulationSnapshotStatus> BuildPopulationHistory(int years = 20)
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (economy is null)
-                return new List<PopulationSnapshotStatus>();
-
-            return economy.Life.MetricHistory
-                .TakeLast(Math.Clamp(years, 1, 50))
-                .Select(MapPopulation)
-                .ToList();
+            return lifecycleQueries.BuildPopulationHistory(years);
         }
     }
 
-    public LifecycleOverviewResponse BuildLifecycleOverview() => new()
-    {
-        Status = BuildLifecycleStatus(),
-        Schools = BuildSchools(),
-        Pensions = BuildPensions(),
-        Mortality = BuildMortality(100),
-        PopulationHistory = BuildPopulationHistory(20)
-    };
+    public LifecycleOverviewResponse BuildLifecycleOverview() =>
+        lifecycleQueries.BuildLifecycleOverview();
 
-    private static PopulationSnapshotStatus MapPopulation(PopulationSnapshot snapshot) => new()
-    {
-        Tick = snapshot.Tick,
-        Year = snapshot.Year,
-        Total = snapshot.Total,
-        Education = snapshot.Education,
-        Work = snapshot.Work,
-        Retirement = snapshot.Retirement,
-        Elderly = snapshot.Elderly,
-        StudentsEnrolled = snapshot.StudentsEnrolled,
-        GraduatesThisYear = snapshot.GraduatesThisYear,
-        Employed = snapshot.Employed,
-        Unemployed = snapshot.Unemployed,
-        RetiredThisYear = snapshot.RetiredThisYear,
-        DeathsThisYear = snapshot.DeathsThisYear,
-        ArrivalsThisYear = snapshot.ArrivalsThisYear,
-        AverageAge = snapshot.AverageAge,
-        MedianAge = snapshot.MedianAge,
-        AverageHealth = snapshot.AverageHealth,
-        AverageAgeAtDeath = snapshot.AverageAgeAtDeath,
-        LifeExpectancy = snapshot.LifeExpectancy,
-        PensionReplacementRate = snapshot.PensionReplacementRate,
-        PensionFundingRatio = snapshot.PensionFundingRatio,
-        WorkingAgeShare = snapshot.WorkingAgeShare,
-        OldAgeDependencyRatio = snapshot.OldAgeDependencyRatio,
-        PyramidBuckets = snapshot.PyramidBuckets.ToList(),
-        DeathCauses = snapshot.DeathCauses
-            .Select(cause => new DeathCauseStatus { Cause = cause.Cause, Count = cause.Count })
-            .ToList()
-    };
 
-    private static decimal Median(List<int> values)
-    {
-        if (values.Count == 0)
-            return 0m;
-        var middle = values.Count / 2;
-        return values.Count % 2 == 0
-            ? (values[middle - 1] + values[middle]) / 2m
-            : values[middle];
-    }
 
-    private static string TopSkill(SkillProfile profile)
-    {
-        var best = string.Empty;
-        var value = 0f;
-        foreach (var skill in SkillProfile.Families)
-        {
-            var proficiency = profile.Get(skill);
-            if (proficiency > value)
-            {
-                value = proficiency;
-                best = skill.ToString();
-            }
-        }
-        return best;
-    }
 
     public List<HousingPropertyStatus> BuildHousingProperties()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (economy is null || world is null)
-                return new List<HousingPropertyStatus>();
-
-            var currentWorld = world;
-            var registry = economy.Housing;
-            var allocator = new HousingAllocator(currentWorld, economy);
-            var result = new List<HousingPropertyStatus>();
-
-            var properties = new List<(Entity Entity, Property Property)>();
-            currentWorld.Query(in new QueryDescription().WithAll<Property>(),
-                (Entity entity, ref Property property) => properties.Add((entity, property)));
-            properties.Sort((a, b) => a.Entity.Id.CompareTo(b.Entity.Id));
-
-            foreach (var (entity, property) in properties)
-            {
-                var status = new HousingPropertyStatus
-                {
-                    NetworkId = GetNetworkId(currentWorld, entity),
-                    Name = property.Name,
-                    District = property.District,
-                    OwnerNetworkId = NullableId(currentWorld, property.Owner),
-                    Owner = OwnerName(currentWorld, property.Owner),
-                    OwnerType = OwnerType(currentWorld, property.Owner),
-                    UnitCount = property.UnitCount,
-                    Condition = property.Condition,
-                    Neighbourhood = property.NeighbourhoodScore,
-                    MonthlyUpkeep = property.MonthlyUpkeep.Units,
-                    IsShelter = property.IsShelter
-                };
-
-                if (registry.UnitsByProperty.TryGetValue(entity, out var units))
-                {
-                    foreach (var unitEntity in units)
-                    {
-                        if (!currentWorld.IsAlive(unitEntity) || !currentWorld.Has<HousingUnit>(unitEntity))
-                            continue;
-
-                        var unit = currentWorld.Get<HousingUnit>(unitEntity);
-                        var household = registry.HouseholdIn(unitEntity);
-                        var householdId = NullableId(currentWorld, household);
-                        status.Units.Add(new HousingUnitStatus
-                        {
-                            NetworkId = GetNetworkId(currentWorld, unitEntity),
-                            UnitNumber = unit.UnitNumber,
-                            Tier = unit.Tier.ToString(),
-                            Capacity = unit.Capacity,
-                            Occupants = registry.MemberCount(household),
-                            BaseRent = unit.BaseRent.Units,
-                            MarketRent = allocator.MarketRent(unitEntity).Units,
-                            PurchasePrice = unit.PurchasePrice.Units,
-                            Condition = unit.Condition,
-                            IsVacant = unit.IsVacant,
-                            IsOvercrowded = unit.IsOvercrowded,
-                            IsCondemned = unit.IsCondemned,
-                            HouseholdNetworkId = householdId,
-                            Household = household == Entity.Null ? string.Empty : HeadName(currentWorld, household)
-                        });
-
-                        if (unit.IsVacant)
-                            status.VacantUnits++;
-                        else
-                            status.OccupiedUnits++;
-                    }
-                }
-
-                status.UnitCount = status.Units.Count;
-                result.Add(status);
-            }
-
-            return result;
+            return housingQueries.BuildHousingProperties();
         }
     }
 
     public List<HouseholdStatus> BuildHouseholds()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (economy is null || world is null)
-                return new List<HouseholdStatus>();
-
-            var currentWorld = world;
-            var registry = economy.Housing;
-            var finance = new HouseholdFinanceService(currentWorld, economy);
-            var households = new List<(Entity Entity, Household Household)>();
-            currentWorld.Query(in new QueryDescription().WithAll<Household>(),
-                (Entity entity, ref Household household) => households.Add((entity, household)));
-            households.Sort((a, b) => a.Entity.Id.CompareTo(b.Entity.Id));
-
-            var result = new List<HouseholdStatus>();
-            foreach (var (entity, household) in households)
-            {
-                var unit = household.Unit;
-                var unitData = unit != Entity.Null && currentWorld.IsAlive(unit) && currentWorld.Has<HousingUnit>(unit)
-                    ? currentWorld.Get<HousingUnit>(unit)
-                    : default;
-                var property = unitData.Property != Entity.Null && currentWorld.IsAlive(unitData.Property) &&
-                               currentWorld.Has<Property>(unitData.Property)
-                    ? currentWorld.Get<Property>(unitData.Property)
-                    : default;
-
-                var members = new List<string>();
-                foreach (var member in registry.GetMembers(entity))
-                {
-                    if (currentWorld.IsAlive(member) && currentWorld.Has<GenName>(member))
-                        members.Add(currentWorld.Get<GenName>(member).Name);
-                }
-
-                result.Add(new HouseholdStatus
-                {
-                    NetworkId = GetNetworkId(currentWorld, entity),
-                    HeadNetworkId = GetNetworkId(currentWorld, household.Head),
-                    Head = Name(currentWorld, household.Head),
-                    UnitNetworkId = NullableId(currentWorld, unit),
-                    Unit = unitData.UnitNumber ?? string.Empty,
-                    District = property.District ?? string.Empty,
-                    Property = property.Name ?? string.Empty,
-                    Tenure = household.Tenure.ToString(),
-                    Members = registry.MemberCount(entity),
-                    Earners = finance.Earners(entity),
-                    MonthlyRent = household.MonthlyRent.Units,
-                    MonthlyIncome = finance.MonthlyIncome(entity).Units,
-                    RentArrears = household.RentArrears.Units,
-                    UtilityArrears = household.UtilityArrears.Units,
-                    Debt = household.Debt.Units,
-                    ArrearsCycles = household.ArrearsCycles,
-                    NoticeStage = household.NoticeStage,
-                    CureDeadlineTick = household.CureDeadlineTick,
-                    Overcrowded = unit != Entity.Null && unitData.OccupantCount > unitData.Capacity,
-                    NoUtilities = household.NoUtilities,
-                    Homeless = unit == Entity.Null,
-                    MembersList = members
-                });
-            }
-
-            return result;
+            return housingQueries.BuildHouseholds();
         }
     }
 
     public List<HousingRentRollStatus> BuildHousingRentRoll()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (economy is null || world is null)
-                return new List<HousingRentRollStatus>();
-
-            var currentWorld = world;
-            var registry = economy.Housing;
-            var result = new List<HousingRentRollStatus>();
-
-            foreach (var (owner, units) in registry.UnitsByOwner)
-            {
-                var status = new HousingRentRollStatus
-                {
-                    OwnerNetworkId = NullableId(currentWorld, owner),
-                    Owner = OwnerName(currentWorld, owner),
-                    OwnerType = OwnerType(currentWorld, owner)
-                };
-
-                foreach (var unit in units)
-                {
-                    if (!currentWorld.IsAlive(unit) || !currentWorld.Has<HousingUnit>(unit))
-                        continue;
-                    status.Units++;
-                    var household = registry.HouseholdIn(unit);
-                    if (household == Entity.Null || !currentWorld.IsAlive(household) ||
-                        !currentWorld.Has<Household>(household))
-                        continue;
-
-                    var data = currentWorld.Get<Household>(household);
-                    status.OccupiedUnits++;
-                    status.RentRoll += data.MonthlyRent.Units;
-                    status.RentArrears += data.RentArrears.Units;
-                    status.UtilityArrears += data.UtilityArrears.Units;
-                }
-
-                result.Add(status);
-            }
-
-            result.Sort((a, b) => b.RentRoll.CompareTo(a.RentRoll));
-            return result;
+            return housingQueries.BuildHousingRentRoll();
         }
     }
 
     public List<HousingConstructionStatus> BuildHousingConstructionProjects()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (economy is null || world is null)
-                return new List<HousingConstructionStatus>();
-
-            var currentWorld = world;
-            var result = new List<HousingConstructionStatus>();
-            currentWorld.Query(in new QueryDescription().WithAll<ConstructionProject>(),
-                (Entity entity, ref ConstructionProject project) =>
-                {
-                    result.Add(new HousingConstructionStatus
-                    {
-                        NetworkId = GetNetworkId(currentWorld, entity),
-                        DeveloperNetworkId = NullableId(currentWorld, project.Developer),
-                        Developer = OwnerName(currentWorld, project.Developer),
-                        District = project.District,
-                        Tier = project.Tier.ToString(),
-                        Units = project.Units,
-                        MonthsRemaining = project.MonthsRemaining,
-                        Cost = project.Cost.Units,
-                        PaidToDate = project.PaidToDate.Units
-                    });
-                });
-            return result;
+            return housingQueries.BuildHousingConstructionProjects();
         }
     }
 
     public List<HousingSnapshotStatus> BuildHousingMetricHistory(int years = 20)
     {
-        if (economy is null)
-            return new List<HousingSnapshotStatus>();
-
-        return economy.Housing.MetricHistory
-            .TakeLast(Math.Max(1, years))
-            .Select(snapshot => new HousingSnapshotStatus
-            {
-                Tick = snapshot.Tick,
-                Year = snapshot.Year,
-                Properties = snapshot.Properties,
-                Units = snapshot.Units,
-                OccupiedUnits = snapshot.OccupiedUnits,
-                VacantUnits = snapshot.VacantUnits,
-                ShelterBeds = snapshot.ShelterBeds,
-                ShelteredHouseholds = snapshot.ShelteredHouseholds,
-                HomelessHouseholds = snapshot.HomelessHouseholds,
-                OvercrowdedUnits = snapshot.OvercrowdedUnits,
-                UnitsBelowCondition = snapshot.UnitsBelowCondition,
-                VacancyRate = snapshot.VacancyRate,
-                RentIndex = snapshot.RentIndex,
-                RentRoll = snapshot.RentRoll.Units,
-                RentCollected = snapshot.RentCollected.Units,
-                RentArrears = snapshot.RentArrears.Units,
-                UtilityArrears = snapshot.UtilityArrears.Units,
-                UpkeepPaid = snapshot.UpkeepPaid.Units,
-                EvictionsThisYear = snapshot.EvictionsThisYear,
-                ConstructionUnits = snapshot.ConstructionUnits,
-                MedianRentBurden = snapshot.MedianRentBurden,
-                ShelterOccupancy = snapshot.ShelterOccupancy
-            })
-            .ToList();
+            return housingQueries.BuildHousingMetricHistory(years);
     }
 
-    private static decimal Median(List<decimal> values)
-    {
-        if (values.Count == 0)
-            return 0m;
-        values.Sort();
-        var middle = values.Count / 2;
-        return values.Count % 2 == 0
-            ? (values[middle - 1] + values[middle]) / 2m
-            : values[middle];
-    }
 
-    private static ulong? NullableId(World world, Entity entity)
-    {
-        var id = GetNetworkId(world, entity);
-        return id == 0 ? null : id;
-    }
 
-    private static string Name(World world, Entity entity)
-    {
-        if (entity == Entity.Null || !world.IsAlive(entity))
-            return string.Empty;
-        if (world.Has<GenName>(entity))
-            return world.Get<GenName>(entity).Name;
-        if (world.Has<CompanyName>(entity))
-            return world.Get<CompanyName>(entity).Name;
-        return string.Empty;
-    }
 
-    private static string HeadName(World world, Entity household)
-    {
-        if (!world.IsAlive(household) || !world.Has<Household>(household))
-            return string.Empty;
-        return Name(world, world.Get<Household>(household).Head);
-    }
 
-    private static string OwnerName(World world, Entity owner)
-    {
-        if (owner == Entity.Null || !world.IsAlive(owner))
-            return "Municipality";
-        if (world.Has<CompanyName>(owner))
-            return world.Get<CompanyName>(owner).Name;
-        if (world.Has<Household>(owner))
-            return HeadName(world, owner);
-        return "Municipality";
-    }
 
-    private static string OwnerType(World world, Entity owner)
-    {
-        if (owner == Entity.Null || !world.IsAlive(owner))
-            return "Municipality";
-        if (world.Has<CompanyName>(owner))
-            return "Company";
-        if (world.Has<Household>(owner))
-            return "Household";
-        return "Municipality";
-    }
 
     public MetricsSnapshot GetMetricsSnapshot()
     {
@@ -8067,78 +3643,7 @@ private readonly NetworkIdRegistry networkIds = new();
 
     private List<GenosStatus> BuildGenosSnapshots(World world)
     {
-        var genoses = new List<GenosStatus>();
-        var query = new QueryDescription().WithAll<GenName, Needs, CurrentAction>();
-
-        world.Query(in query, (Entity entity, ref GenName name, ref Needs needs, ref CurrentAction action) =>
-        {
-            var isPlayerControlled = world.Has<PlayerControlled>(entity);
-            var status = new GenosStatus
-            {
-                NetworkId = world.Has<NetworkId>(entity) ? world.Get<NetworkId>(entity).Value : 0,
-                Name = name.Name,
-                Age = world.TryGet<Alive>(entity, out var alive) ? alive.Age : 0,
-                IsPlayerControlled = isPlayerControlled,
-                Hunger = MathF.Round(needs.Hunger, 1),
-                Energy = MathF.Round(needs.Energy, 1),
-                Hygiene = MathF.Round(needs.Hygiene, 1),
-                Bladder = MathF.Round(needs.Bladder, 1),
-                CurrentAction = GetActionName(action.Type),
-                TimeRemaining = MathF.Round(action.TimeRemaining, 2)
-            };
-
-            status.Appearance = GetCachedAppearance(world, entity);
-
-            if (world.Has<Location>(entity))
-            {
-                ref var location = ref world.Get<Location>(entity);
-                status.X = MathF.Round(location.Position.X, 2);
-                status.Y = MathF.Round(location.Position.Y, 2);
-            }
-
-            if (world.Has<TilePosition>(entity))
-            {
-                var tile = world.Get<TilePosition>(entity).Tile;
-                status.TileX = tile.X;
-                status.TileY = tile.Y;
-            }
-
-            if (world.Has<MoveTarget>(entity))
-            {
-                var target = world.Get<MoveTarget>(entity);
-                status.HasMoveTarget = target.HasTarget;
-                status.MoveTargetX = target.Tile.X;
-                status.MoveTargetY = target.Tile.Y;
-            }
-
-            if (world.Has<Wallet>(entity))
-                status.WalletBalance = world.Get<Wallet>(entity).Balance.Units;
-            if (world.Has<SavingsAccount>(entity))
-                status.SavingsBalance = world.Get<SavingsAccount>(entity).Balance.Units;
-            if (world.Has<ConsumptionState>(entity))
-                status.UnmetDemand = world.Get<ConsumptionState>(entity).UnmetDemand.Units;
-
-            // Occupancy panel links: the office the genos works in (plus its position) and
-            // the property its housing unit sits in (plus the unit number). The building ids
-            // resolve through the network-id registry, so an unplaced, destroyed or
-            // unregistered entity yields null (the client's "unknown") instead of a dangling
-            // id. The string fields collapse empty values to null for the same reason.
-            if (world.TryGet<Employee>(entity, out var employee))
-            {
-                status.WorkplaceBuildingNetworkId = PlacedBuildingNetworkId(world, employee.Office);
-                status.JobPosition = Blank(employee.Position);
-            }
-            if (world.TryGet<Residence>(entity, out var residence) &&
-                world.TryGet<HousingUnit>(residence.Unit, out var unit))
-            {
-                status.HousingBuildingNetworkId = PlacedBuildingNetworkId(world, unit.Property);
-                status.HousingUnitNumber = Blank(unit.UnitNumber);
-            }
-
-            genoses.Add(status);
-        });
-
-        return genoses;
+            return genosReadModels.BuildGenosSnapshots(world);
     }
 
     /// <summary>
@@ -8182,134 +3687,17 @@ private readonly NetworkIdRegistry networkIds = new();
     /// </summary>
     public GenosPositionBatch BuildGenosPositions(int? minX, int? minY, int? maxX, int? maxY)
     {
-        var published = Volatile.Read(ref publishedPositions);
+        var published = genosReadModels.Published;
         if (published is not null)
-            return ProjectPositions(published, minX, minY, maxX, maxY);
+            return GenosSnapshotReadModels.ProjectPositions(published, minX, minY, maxX, maxY);
 
         using (WriteLock())
         {
-            return ProjectPositions(CollectPositions(world, tick), minX, minY, maxX, maxY);
+            return GenosSnapshotReadModels.ProjectPositions(GenosSnapshotReadModels.CollectPositions(world, tick), minX, minY, maxX, maxY);
         }
     }
 
-    /// <summary>
-    /// One agent's draw position as published with a snapshot. The tile is kept beside the
-    /// float position because the request-side rect filter is in TILE coordinates while the
-    /// client draws the float one; a missing <see cref="TilePosition"/> is carried as
-    /// <see cref="HasTile"/> = false rather than as a fabricated (0,0) tile.
-    /// </summary>
-    private readonly record struct PublishedPosition(
-        ulong NetworkId,
-        float X,
-        float Y,
-        bool HasTile,
-        int TileX,
-        int TileY);
 
-    /// <summary>The whole-population draw read published with one snapshot.</summary>
-    private sealed record PublishedPositions(long AsOfTick, IReadOnlyList<PublishedPosition> Rows);
-
-    /// <summary>
-    /// The whole-population scan. Must be called with the world held (the publish path holds
-    /// the read lock, the fallback holds the write lock).
-    /// </summary>
-    private static PublishedPositions CollectPositions(World? world, long asOfTick)
-    {
-        var rows = new List<PublishedPosition>();
-        if (world is not null)
-        {
-            var query = new QueryDescription().WithAll<GenName, Needs, CurrentAction, NetworkId>();
-            world.Query(in query, (Entity entity, ref GenName name, ref Needs needs, ref CurrentAction action, ref NetworkId id) =>
-            {
-                // Never fabricate a draw position. Every genos-creation path (initial
-                // population, immigration, admin add, restore) adds a Location, so a
-                // missing component means the world's positions were lost — a
-                // persistence/placement fault, not a valid (0,0). Serving the default
-                // would make a broken world look like real data (t_9ee2f1ba).
-                if (!world.TryGet<Location>(entity, out var location))
-                {
-                    throw new InvalidOperationException(
-                        $"Genos {id.Value} has no Location; refusing to serve a fabricated (0,0) draw position. "
-                        + "Agent positions are not loadable — this is a persistence fault, not valid data.");
-                }
-
-                var hasTile = world.TryGet<TilePosition>(entity, out var tilePosition);
-                rows.Add(new PublishedPosition(
-                    id.Value,
-                    location.Position.X,
-                    location.Position.Y,
-                    hasTile,
-                    hasTile ? tilePosition.Tile.X : 0,
-                    hasTile ? tilePosition.Tile.Y : 0));
-            });
-        }
-
-        return new PublishedPositions(asOfTick, rows);
-    }
-
-    /// <summary>
-    /// Applies the optional tile rectangle to a published copy and stamps it. The payload is
-    /// unchanged from the locked scan: <c>{ networkId, x, y }</c> per agent plus
-    /// <c>asOfTick</c>.
-    /// </summary>
-    private static GenosPositionBatch ProjectPositions(
-        PublishedPositions published,
-        int? minX,
-        int? minY,
-        int? maxX,
-        int? maxY)
-    {
-        var batch = new GenosPositionBatch { AsOfTick = published.AsOfTick };
-
-        var filter = minX.HasValue && minY.HasValue && maxX.HasValue && maxY.HasValue;
-        if (filter && (minX!.Value > maxX!.Value || minY!.Value > maxY!.Value))
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(minX),
-                $"The genos position rectangle ({minX},{minY})..({maxX},{maxY}) is inverted.");
-        }
-
-        foreach (var row in published.Rows)
-        {
-            if (filter)
-            {
-                if (!row.HasTile)
-                    continue;
-                if (row.TileX < minX!.Value || row.TileX > maxX!.Value ||
-                    row.TileY < minY!.Value || row.TileY > maxY!.Value)
-                    continue;
-            }
-
-            batch.Genoses.Add(new GenosPosition
-            {
-                NetworkId = row.NetworkId,
-                X = row.X,
-                Y = row.Y
-            });
-        }
-
-        // The whole-population read is the diagnostic shape: a world where every
-        // agent shares one position is degenerate (positions were never assigned),
-        // which is exactly how a failed write/placement presents. Refuse it loudly
-        // rather than hand a client a plausible array of (0,0)s. A rect read is not
-        // checked here — two agents can legitimately share a tile inside a viewport.
-        if (!filter && batch.Genoses.Count > 1
-            && batch.Genoses.Select(p => (p.X, p.Y)).Distinct().Count() == 1)
-        {
-            throw new InvalidOperationException(
-                $"All {batch.Genoses.Count} agents report the same draw position "
-                + $"({batch.Genoses[0].X},{batch.Genoses[0].Y}); the agent layer's positions are degenerate. "
-                + "Refusing to serve a plausible zero — this is a failed placement/persistence, not valid data.");
-        }
-
-        return batch;
-    }
-    /// Network id of a placed building entity, or null when the entity is missing,
-    /// dead, destroyed, unplaced or absent from the network-id registry. Callers
-    /// project this into a nullable client field where null means "unknown".
-    /// </summary>
-    private static string? Blank(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value;
 
     private ulong? PlacedBuildingNetworkId(World world, Entity building)
     {
@@ -8319,83 +3707,80 @@ private readonly NetworkIdRegistry networkIds = new();
         return networkIds.TryGetNetworkId(building, out var networkId) ? networkId.Value : null;
     }
 
-    /// <summary>
-    /// Derives a genos's appearance only when its inputs changed. The derivation
-    /// depends on traits, age band, appearance version and the stable key
-    /// (network id), so all four are part of the cache stamp.
-    /// </summary>
     private AppearanceDto? GetCachedAppearance(World world, Entity entity)
     {
-        if (!world.Has<Traits>(entity) || !world.Has<Alive>(entity))
-            return null;
-
-        var traits = world.Get<Traits>(entity);
-        var age = world.Get<Alive>(entity).Age;
-        var band = AgingAppearancePolicy.BandFor(age);
-        var version = AppearanceDescriptor.CurrentVersion;
-        var stableKey = AppearanceMapper.StableKey(world, entity);
-
-        if (appearanceCache.TryGetValue(entity, out var cached) &&
-            cached.Version == version &&
-            cached.Band == band &&
-            cached.StableKey == stableKey &&
-            cached.Traits.Equals(traits))
-        {
-            return cached.Dto;
-        }
-
-        if (!AppearanceMapper.TryDerive(world, entity, out var descriptor, version))
-            return null;
-
-        var dto = AppearanceMapper.ToDto(descriptor);
-        appearanceCache[entity] = new AppearanceCacheEntry(traits, band, version, stableKey, dto);
-        return dto;
+            return genosReadModels.GetCachedAppearance(world, entity);
     }
 
-    private readonly record struct AppearanceCacheEntry(
-        Traits Traits,
-        AgeBand Band,
-        byte Version,
-        ulong StableKey,
-        AppearanceDto Dto);
 
-    private static List<CompanyStatus> BuildCompanySnapshots(World world, EmploymentIndex index)
+    internal static decimal Median(List<decimal> values)
     {
-        var companies = new List<CompanyStatus>();
-        var query = new QueryDescription().WithAll<CompanyName>();
-
-        // One office pass per snapshot keeps this O(companies + offices) instead
-        // of running an Office query inside the company loop.
-        var officesByCompany = CompanyOfficeCounter.CountOpenByCompany(world);
-
-        world.Query(in query, (Entity entity, ref CompanyName companyName) =>
-        {
-            var status = new CompanyStatus
-            {
-                NetworkId = world.Has<NetworkId>(entity) ? world.Get<NetworkId>(entity).Value : 0,
-                Name = companyName.Name,
-                EmployeeCount = index.CountEmployees(entity),
-                OfficeCount = officesByCompany.GetValueOrDefault(entity)
-            };
-
-            if (world.Has<CompanyAccount>(entity))
-            {
-                var financials = CompanyFinancialSnapshot.From(world.Get<CompanyAccount>(entity));
-                status.Balance = financials.Balance;
-                status.ReservedForPayroll = financials.ReservedForPayroll;
-                status.Arrears = financials.Arrears;
-                status.RevenueLastCycle = financials.RevenueLastCycle;
-                status.WagesLastCycle = financials.WagesLastCycle;
-                status.Solvency = financials.Solvency;
-            }
-
-            companies.Add(status);
-        });
-
-        return companies;
+        if (values.Count == 0)
+            return 0m;
+        values.Sort();
+        var middle = values.Count / 2;
+        return values.Count % 2 == 0
+            ? (values[middle - 1] + values[middle]) / 2m
+            : values[middle];
     }
 
-    private static ulong GetNetworkId(World world, Entity entity)
+    internal static decimal Median(List<int> values)
+    {
+        if (values.Count == 0)
+            return 0m;
+        var middle = values.Count / 2;
+        return values.Count % 2 == 0
+            ? (values[middle - 1] + values[middle]) / 2m
+            : values[middle];
+    }
+
+    internal static ulong? NullableId(World world, Entity entity)
+    {
+        var id = GetNetworkId(world, entity);
+        return id == 0 ? null : id;
+    }
+
+    internal static string Name(World world, Entity entity)
+    {
+        if (entity == Entity.Null || !world.IsAlive(entity))
+            return string.Empty;
+        if (world.Has<GenName>(entity))
+            return world.Get<GenName>(entity).Name;
+        if (world.Has<CompanyName>(entity))
+            return world.Get<CompanyName>(entity).Name;
+        return string.Empty;
+    }
+
+    internal static string HeadName(World world, Entity household)
+    {
+        if (!world.IsAlive(household) || !world.Has<Household>(household))
+            return string.Empty;
+        return Name(world, world.Get<Household>(household).Head);
+    }
+
+    internal static string OwnerName(World world, Entity owner)
+    {
+        if (owner == Entity.Null || !world.IsAlive(owner))
+            return "Municipality";
+        if (world.Has<CompanyName>(owner))
+            return world.Get<CompanyName>(owner).Name;
+        if (world.Has<Household>(owner))
+            return HeadName(world, owner);
+        return "Municipality";
+    }
+
+    internal static string OwnerType(World world, Entity owner)
+    {
+        if (owner == Entity.Null || !world.IsAlive(owner))
+            return "Municipality";
+        if (world.Has<CompanyName>(owner))
+            return "Company";
+        if (world.Has<Household>(owner))
+            return "Household";
+        return "Municipality";
+    }
+
+    internal static ulong GetNetworkId(World world, Entity entity)
     {
         if (entity.Equals(Entity.Null))
             return 0UL;
@@ -8449,11 +3834,6 @@ private readonly NetworkIdRegistry networkIds = new();
         return Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
     }
 
-    private static string GetActionName(ActionType action)
-    {
-        var index = (int)action;
-        return (uint)index < (uint)ActionNames.Length ? ActionNames[index] : action.ToString();
-    }
 
     public void Dispose()
     {
@@ -8470,119 +3850,13 @@ private readonly NetworkIdRegistry networkIds = new();
             if (world == null || economy == null)
                 throw new InvalidOperationException("Simulation is not running");
 
-            var capture = new IncrementalSnapshot(this, world, networkIds, int.MaxValue, null, null);
+            var capture = new WorldSnapshotCapture.IncrementalSnapshot(this, world, networkIds, int.MaxValue, null, null);
             capture.Step();
             return capture.ToResult().State!;
         }
     }
 
-    private TileCoord ResolveRestoredTile(PersistedGenos genos)
-    {
-        if (mapContext is null)
-            return new TileCoord(genos.TileX, genos.TileY);
 
-        var tile = genos.HasTilePosition
-            ? new TileCoord(genos.TileX, genos.TileY)
-            : mapContext.Options.ToTile(genos.X, genos.Y);
-
-        if (!mapContext.Options.Bounds.Contains(tile) || !mapContext.Map.IsWalkable(tile))
-            tile = MapSpawner.FindSpawn(mapContext, genos.NetworkId);
-
-        return tile;
-    }
-
-    private void RestorePlacements(
-        PersistedWorldState state,
-        Dictionary<ulong, Entity> properties,
-        Dictionary<ulong, Entity> offices,
-        Dictionary<ulong, Entity> schools)
-    {
-        if (mapContext is null || world is null)
-            return;
-
-        var entities = new Dictionary<ulong, Entity>();
-        foreach (var pair in properties)
-            entities[pair.Key] = pair.Value;
-        foreach (var pair in offices)
-            entities[pair.Key] = pair.Value;
-        foreach (var pair in schools)
-            entities[pair.Key] = pair.Value;
-
-        foreach (var persisted in state.Placements)
-        {
-            if (!entities.TryGetValue(persisted.NetworkId, out var entity) || !world.IsAlive(entity))
-                continue;
-            if (world.Has<Placement>(entity))
-                continue;
-
-            var kind = Enum.TryParse<BuildingKind>(persisted.Kind, out var parsedKind)
-                ? parsedKind
-                : BuildingKind.Residential;
-            var placement = new Placement(
-                new TileCoord(persisted.X, persisted.Y),
-                new Footprint(persisted.Width, persisted.Height),
-                new TileCoord(persisted.EntryX, persisted.EntryY),
-                kind,
-                persisted.Rotation);
-
-            var result = mapContext.Placement.RestorePlacement(
-                entity,
-                new NetworkId(persisted.NetworkId),
-                placement);
-            if (!result.Success)
-                throw new InvalidOperationException(
-                    $"Map restore rejected building {persisted.NetworkId}: {result.Error} {result.Message}");
-        }
-
-        foreach (var pair in entities.OrderBy(pair => pair.Key))
-        {
-            var entity = pair.Value;
-            if (!world.IsAlive(entity) || world.Has<Placement>(entity))
-                continue;
-
-            var networkId = new NetworkId(pair.Key);
-            BuildingKind kind;
-            Footprint footprint;
-            string district;
-
-            if (world.Has<Property>(entity))
-            {
-                var property = world.Get<Property>(entity);
-                kind = property.IsShelter ? BuildingKind.Civic : BuildingKind.Residential;
-                footprint = BuildingFootprints.ForProperty(property.UnitCount, property.IsShelter);
-                district = property.District;
-            }
-            else if (world.Has<Office>(entity))
-            {
-                var office = world.Get<Office>(entity);
-                kind = BuildingKind.Office;
-                footprint = BuildingFootprints.ForOffice(office.Capacity);
-                district = "Central";
-            }
-            else if (world.Has<School>(entity))
-            {
-                var school = world.Get<School>(entity);
-                kind = BuildingKind.School;
-                footprint = BuildingFootprints.ForSchool(school.Capacity);
-                district = school.District;
-            }
-            else
-            {
-                continue;
-            }
-
-            var result = mapContext.Placement.TryPlace(entity, networkId, kind, footprint, district);
-            if (!result.Success)
-                throw new InvalidOperationException(
-                    $"Map migration could not place building {pair.Key}: {result.Error} {result.Message}");
-        }
-
-        var issues = mapContext.Map.Reconcile(world);
-        if (issues.Count > 0)
-            throw new InvalidOperationException(
-                "Map restore verification failed: " +
-                string.Join("; ", issues.Take(10).Select(issue => $"{issue.Code}: {issue.Message}")));
-    }
 
     public void Restore(PersistedWorldState state, NetworkIdRegistry networkIds)
     {
@@ -8660,1597 +3934,14 @@ private readonly NetworkIdRegistry networkIds = new();
                 state.FamilyHousingPolicy,
                 state.InheritanceOptions,
                 state.GuardianshipOptions);
-
-            // Schema v17+ persists the world as its spec; the map is rebuilt on restore. From v19 on,
-            // the save also carries the store's edits, which are rehydrated on top of that rebuilt base.
-            if (plan is not null)
-            {
-                // The plane Initialize just built from the saved spec (validated above: the generator
-                // identity, the field-by-field options and the signature's own digests), so the tiles
-                // are the ones a creation of this world makes — no second run, no second generator.
-                var generated = mapContext!.Generated;
-
-                if (plan.HasEdits)
-                {
-                    var store = generated.ChunkStore
-                        ?? throw new InvalidOperationException(
-                            "The persisted world carries edits, but the regenerated map has no chunk store to apply them to.");
-
-                    // Baked records + journal deltas + revisions, with no materialisation. The grid may
-                    // have cached base chunks while spawning; those predate the edits and must go.
-                    store.Rehydrate(plan.Store);
-                    generated.Tiles.InvalidateAll();
-                }
-
-                mapContext.LoadRestored(generated, plan.LayoutVersion);
-            }
-
-            var genosEntities = new Dictionary<ulong, Entity>();
-            var companyEntities = new Dictionary<ulong, Entity>();
-            var officeEntities = new Dictionary<ulong, Entity>();
-            var postingEntities = new Dictionary<ulong, Entity>();
-
-            foreach (var company in state.Companies)
-            {
-                var entity = world!.Create(new CompanyName(company.Name));
-                var networkId = new NetworkId(company.NetworkId);
-                world.Add(entity, networkId);
-                networkIds.AllocateWithValue(entity, networkId);
-                companyEntities[company.NetworkId] = entity;
-
-                var account = CompanyAccount.Create(new Money(company.BalanceCents), company.StateChangedTick);
-                account.ReservedForPayroll = new Money(company.ReservedCents);
-                account.RevenueLastCycle = new Money(company.RevenueLastCycleCents);
-                account.WagesLastCycle = new Money(company.WagesLastCycleCents);
-                account.CostsLastCycle = new Money(company.CostsLastCycleCents);
-                account.InterestPaidLastCycle = new Money(company.InterestPaidLastCycleCents);
-                account.RevenueThisCycle = new Money(company.RevenueThisCycleCents);
-                account.WagesThisCycle = new Money(company.WagesThisCycleCents);
-                account.CostsThisCycle = new Money(company.CostsThisCycleCents);
-                account.InterestPaidThisCycle = new Money(company.InterestPaidThisCycleCents);
-                account.Arrears = new Money(company.ArrearsCents);
-                account.TaxArrears = new Money(company.TaxArrearsCents);
-                account.LossCarryForward = new Money(company.LossCarryForwardCents);
-                account.LossCarryForwardExpiresAtTick = company.LossCarryForwardExpiresAtTick;
-                account.ArrearsCycles = company.ArrearsCycles;
-                account.InsolventCycles = company.InsolventCycles;
-                account.HiringFrozen = company.HiringFrozen;
-                if (Enum.TryParse<CompanySolvency>(company.Solvency, out var solvency))
-                    account.State = solvency;
-                world.Add(entity, account);
-            }
-
-            foreach (var office in state.Offices)
-            {
-                if (!companyEntities.TryGetValue(office.CompanyNetworkId, out var company))
-                    continue;
-                var entity = world!.Create(new Office(
-                    office.Name,
-                    company,
-                    office.Capacity,
-                    new Money(office.OperatingCostCents),
-                    office.SeatsUsed,
-                    office.IsClosed));
-                var networkId = new NetworkId(office.NetworkId);
-                world.Add(entity, networkId);
-                networkIds.AllocateWithValue(entity, networkId);
-                officeEntities[office.NetworkId] = entity;
-            }
-
-            foreach (var posting in state.Postings)
-            {
-                if (!companyEntities.TryGetValue(posting.CompanyNetworkId, out var company))
-                    continue;
-                if (!officeEntities.TryGetValue(posting.OfficeNetworkId, out var office))
-                    continue;
-
-                var entity = world!.Create(new JobPosting(
-                    company,
-                    office,
-                    posting.Position,
-                    new Money(posting.SalaryCents),
-                    (Skill)posting.Requirements,
-                    posting.OpenSeats,
-                    posting.TotalSeats,
-                    posting.PostedAtTick,
-                    posting.IsClosed));
-                var networkId = new NetworkId(posting.NetworkId);
-                world.Add(entity, networkId);
-                networkIds.AllocateWithValue(entity, networkId);
-                postingEntities[posting.NetworkId] = entity;
-
-                for (var i = 0; i < posting.OpenSeats; i++)
-                    world.Create(new OpenPosition(entity));
-            }
-
-            var schoolEntities = new Dictionary<ulong, Entity>();
-            foreach (var school in state.Schools)
-            {
-                Entity owner = Entity.Null;
-                if (school.OwnerNetworkId != 0)
-                    companyEntities.TryGetValue(school.OwnerNetworkId, out owner);
-
-                var component = new Genelife.Components.Life.School(
-                    school.Name,
-                    school.District,
-                    school.Capacity,
-                    school.Quality,
-                    (Skill)school.Emphasis,
-                    new Money(school.MonthlyCostCents),
-                    owner)
-                {
-                    Enrolled = school.Enrolled
-                };
-                var entity = world!.Create(component);
-                var networkId = new NetworkId(school.NetworkId);
-                world.Add(entity, networkId);
-                networkIds.AllocateWithValue(entity, networkId);
-                schoolEntities[school.NetworkId] = entity;
-            }
-
-            var restoredTick = state.Tick;
-            foreach (var genos in state.Genoses)
-            {
-                var stage = Enum.TryParse<LifeStage>(genos.Stage, out var savedStage)
-                    ? savedStage
-                    : LifecycleClassifier.Classify(genos.Age, economy.Life.Policy);
-                var ageTicks = genos.AgeTicks > 0
-                    ? genos.AgeTicks
-                    : LifecycleFactory.Create(genos.Age, restoredTick, clock, economy.Life.Policy, genos.NetworkId.GetHashCode()).AgeTicks;
-                var cause = Enum.TryParse<StageTransitionCause>(genos.StageCause, out var savedCause)
-                    ? savedCause
-                    : StageTransitionCause.Restored;
-                var lastAgedTick = !state.LifecycleMigrated && genos.LastAgedTick == 0
-                    ? restoredTick
-                    : genos.LastAgedTick;
-
-                var profile = new SkillProfile
-                {
-                    Programming = genos.SkillProgramming,
-                    Art = genos.SkillArt,
-                    Cooking = genos.SkillCooking,
-                    Medical = genos.SkillMedical,
-                    Engineering = genos.SkillEngineering,
-                    Sales = genos.SkillSales
-                };
-
-                Traits traits;
-                if (!genos.TraitsMigrated)
-                {
-                    traits = TraitsGenerator.Create(
-                        RandomSeed, genos.NetworkId, TraitSource.Migration, economy.Genetics);
-                    TraitValidation.EnsureValid(traits, genos.NetworkId);
-                    // Persist the generated values on the in-memory state so a second
-                    // restore of the same object cannot backfill a different trait set.
-                    genos.EyeColor = (int)traits.EyeColor;
-                    genos.HairColor = (int)traits.HairColor;
-                    genos.Handedness = (int)traits.Handedness;
-                    genos.Morphotype = (int)traits.Morphotype;
-                    genos.Aptitude = (int)traits.Aptitude;
-                    genos.HeightPotential = (int)traits.HeightPotential;
-                    genos.Sex = (int)traits.Sex;
-                    genos.Temperament = (int)traits.Temperament;
-                    genos.SkinTone = (int)traits.SkinTone;
-                    genos.FaceShape = (int)traits.FaceShape;
-                    genos.AppearanceVersion = AppearanceDescriptor.CurrentVersion;
-                    genos.AppearanceMigrated = true;
-                    genos.TraitsMigrated = true;
-                }
-                else
-                {
-                    if (!genos.AppearanceMigrated)
-                    {
-                        var (skin, face) = AppearanceDerivation.BackfillGenes(
-                            RandomSeed, genos.NetworkId, AppearanceDescriptor.CurrentVersion);
-                        genos.SkinTone = (int)skin;
-                        genos.FaceShape = (int)face;
-                        genos.AppearanceVersion = AppearanceDescriptor.CurrentVersion;
-                        genos.AppearanceMigrated = true;
-                        economy?.Emit(new AppearanceMigrated(
-                            genos.NetworkId,
-                            AppearanceDescriptor.CurrentVersion,
-                            genos.SkinTone,
-                            genos.FaceShape,
-                            0));
-                    }
-
-                    if (genos.AppearanceVersion > AppearanceDescriptor.CurrentVersion)
-                    {
-                        throw new InvalidOperationException(
-                            $"Genos {genos.NetworkId} has appearance version {genos.AppearanceVersion}, " +
-                            $"newer than supported version {AppearanceDescriptor.CurrentVersion}.");
-                    }
-
-                    traits = new Traits
-                    {
-                        EyeColor = (EyeColor)genos.EyeColor,
-                        HairColor = (HairColor)genos.HairColor,
-                        Handedness = (Handedness)genos.Handedness,
-                        Morphotype = (Morphotype)genos.Morphotype,
-                        Aptitude = (Aptitude)genos.Aptitude,
-                        HeightPotential = (HeightPotential)genos.HeightPotential,
-                        Sex = (Sex)genos.Sex,
-                        Temperament = (Temperament)genos.Temperament,
-                        SkinTone = (SkinTone)genos.SkinTone,
-                        FaceShape = (FaceShape)genos.FaceShape
-                    };
-                    TraitValidation.EnsureValid(traits, genos.NetworkId);
-
-                    var descriptor = AppearanceDerivation.Derive(
-                        traits,
-                        genos.Age,
-                        genos.NetworkId,
-                        (byte)genos.AppearanceVersion);
-                    AppearanceValidation.EnsureValid(descriptor, $"network id {genos.NetworkId}");
-                }
-
-                var spawnTile = ResolveRestoredTile(genos);
-                var (spawnX, spawnY) = mapContext is not null
-                    ? mapContext.Options.ToWorld(spawnTile)
-                    : (genos.X, genos.Y);
-
-                var entity = world!.Create(
-                    new GenName(genos.Name),
-                    new Needs { Hunger = genos.Hunger, Energy = genos.Energy, Hygiene = genos.Hygiene, Bladder = genos.Bladder },
-                    new CurrentAction(
-                        Enum.TryParse<ActionType>(genos.ActionType, out var at) ? at : ActionType.Idle,
-                        genos.TimeRemaining),
-                    new Alive(genos.Age),
-                    new Location(spawnX, spawnY),
-                    profile,
-                    new Health(genos.HealthValue <= 0f ? HealthSystem.InitialForAge(genos.Age) : genos.HealthValue)
-                    {
-                        DeclineRate = genos.HealthDeclineRate,
-                        LastCareTick = genos.HealthLastCareTick,
-                        ChronicConditions = genos.ChronicConditions
-                    },
-                    new Lifecycle(stage, ageTicks, genos.StageEnteredTick, cause, lastAgedTick)
-                    {
-                        MaxAgeFlagged = genos.MaxAgeFlagged
-                    },
-                    traits
-                );
-
-                var walletCents = genos.WalletBalanceCents != 0
-                    ? genos.WalletBalanceCents
-                    : (long)Math.Round((decimal)genos.WalletBalance * 100m);
-                if (genos.HasWallet || walletCents != 0 || genos.EmployerNetworkId != 0)
-                    world.Add(entity, new Wallet(new Money(walletCents)));
-
-                if (genos.SavingsBalanceCents != 0)
-                    world.Add(entity, new SavingsAccount(new Money(genos.SavingsBalanceCents)));
-
-                if (genos.UnmetDemandCents != 0 || genos.LastSpendCents != 0 || genos.ConsumptionLifetimeCents != 0)
-                {
-                    world.Add(entity, new ConsumptionState
-                    {
-                        UnmetDemand = new Money(genos.UnmetDemandCents),
-                        LastCycleSpent = new Money(genos.LastSpendCents),
-                        LifetimeSpent = new Money(genos.ConsumptionLifetimeCents),
-                        LastSpendTick = state.Tick
-                    });
-                }
-
-                if (genos.PensionEmployeeCents != 0 || genos.PensionEmployerCents != 0)
-                {
-                    world.Add(entity, new PensionAccount
-                    {
-                        EmployeeContributions = new Money(genos.PensionEmployeeCents),
-                        EmployerContributions = new Money(genos.PensionEmployerCents),
-                        ContributingCycles = genos.PensionCycles
-                    });
-                }
-
-                var networkId = new NetworkId(genos.NetworkId);
-                world.Add(entity, networkId);
-                networkIds.AllocateWithValue(entity, networkId);
-                genosEntities[genos.NetworkId] = entity;
-
-                if (genos.BirthPregnancyNetworkId != 0)
-                {
-                    world.Add(entity, new BirthRecord
-                    {
-                        PregnancyNetworkId = genos.BirthPregnancyNetworkId,
-                        BornTick = genos.BirthTick
-                    });
-                }
-
-                if (mapContext is not null)
-                {
-                    world.Add(entity, new TilePosition(spawnTile));
-                    if (genos.HasMoveTarget)
-                        world.Add(entity, new MoveTarget(new TileCoord(genos.MoveTargetX, genos.MoveTargetY)));
-
-                    var movement = new MovementState(MovementOptions.PlayerSpeedTilesPerSecond);
-                    if (genos.MoveProgress > 0f || genos.MoveToX != 0 || genos.MoveToY != 0)
-                    {
-                        movement.From = new TileCoord(genos.MoveFromX, genos.MoveFromY);
-                        movement.To = new TileCoord(genos.MoveToX, genos.MoveToY);
-                        movement.Progress = genos.MoveProgress;
-                        movement.IsMoving = genos.MoveProgress > 0f;
-                    }
-                    world.Add(entity, movement);
-                }
-
-                if (genos.IsLookingForWork)
-                    world.Add(entity, new JobSeeker(
-                        true,
-                        profile.ToMask(),
-                        genos.DesiredSalaryCents > 0 ? new Money(genos.DesiredSalaryCents) : Money.FromUnits(1000m)));
-
-                if (genos.PlayerId != null)
-                    world.Add(entity, new PlayerControlled(genos.PlayerId));
-
-                if (genos.EnrollmentSchoolNetworkId != 0 || genos.IsUnenrolled)
-                {
-                    var schoolEntity = genos.EnrollmentSchoolNetworkId != 0 &&
-                                       schoolEntities.TryGetValue(genos.EnrollmentSchoolNetworkId, out var school)
-                        ? school
-                        : Entity.Null;
-                    world.Add(entity, new Enrollment(
-                        schoolEntity,
-                        genos.StageEnteredTick,
-                        genos.EnrollmentAttendance <= 0f ? 0.5f : genos.EnrollmentAttendance,
-                        genos.IsUnenrolled || schoolEntity == Entity.Null)
-                    {
-                        MonthsAttended = genos.EnrollmentMonths
-                    });
-                }
-
-                if (genos.IsDead)
-                {
-                    world.Add(entity, new Dead(
-                        genos.DeathTick == 0 ? restoredTick : genos.DeathTick,
-                        Enum.TryParse<DeathCause>(genos.DeathCause, out var deathCause) ? deathCause : DeathCause.Other));
-                }
-            }
-
-            foreach (var genos in state.Genoses)
-            {
-                if (!genosEntities.TryGetValue(genos.NetworkId, out var entity))
-                    continue;
-                if (genos.EmployerNetworkId == 0 || genos.SalaryCents <= 0)
-                    continue;
-                if (!companyEntities.TryGetValue(genos.EmployerNetworkId, out var company))
-                    continue;
-                officeEntities.TryGetValue(genos.OfficeNetworkId, out var office);
-
-                var employee = new Employee(
-                    company,
-                    office,
-                    genos.Position,
-                    new Money(genos.SalaryCents))
-                {
-                    Seniority = Enum.TryParse<Seniority>(genos.Seniority, out var seniority)
-                        ? seniority
-                        : Seniority.Associate,
-                    HiredAtTick = genos.HiredAtTick
-                };
-                world!.Add(entity, employee);
-                if (genos.WagePaidDay > 0)
-                    world.Add(entity, new WageDay { LastPaidDay = genos.WagePaidDay });
-                world.Add(entity, new EmploymentRecord(genos.HiredAtTick)
-                {
-                    Attendance = genos.EmploymentAttendance,
-                    Performance = genos.EmploymentPerformance,
-                    TenureCycles = genos.EmploymentTenureCycles,
-                    Warnings = genos.EmploymentWarnings,
-                    ShiftsCompleted = genos.EmploymentShiftsCompleted,
-                    ShiftsExpected = genos.EmploymentShiftsExpected,
-                    Interruptions = genos.EmploymentInterruptions,
-                    ConsecutiveLowMonths = genos.EmploymentConsecutiveLowMonths,
-                    HighPerformanceMonths = genos.EmploymentHighPerformanceMonths,
-                    LastReviewTick = genos.EmploymentLastReviewTick
-                });
-                if (genos.WorkOfficeNetworkId != 0 &&
-                    officeEntities.TryGetValue(genos.WorkOfficeNetworkId, out var workOffice))
-                {
-                    world.Add(entity, new WorkSchedule(workOffice)
-                    {
-                        IsAtWork = genos.IsAtWork,
-                        ShiftTicksRemaining = genos.ShiftTicksRemaining,
-                        LastShiftStartTick = genos.LastShiftStartTick,
-                        LastShiftEndTick = genos.LastShiftEndTick,
-                        ShiftsCompleted = genos.WorkShiftsCompleted,
-                        ShiftsInterrupted = genos.WorkShiftsInterrupted
-                    });
-                }
-                else
-                {
-                    world.Add(entity, new WorkSchedule(office));
-                }
-                employmentIndex!.Add(company, entity);
-            }
-
-            foreach (var genos in state.Genoses)
-            {
-                if (!genosEntities.TryGetValue(genos.NetworkId, out var entity))
-                    continue;
-                if (genos.ClaimCompanyNetworkId == 0)
-                    continue;
-                if (!companyEntities.TryGetValue(genos.ClaimCompanyNetworkId, out var claimCompany))
-                    continue;
-                if (genos.UnpaidNetCents == 0 && genos.UnpaidGrossCents == 0 && genos.SeveranceCents == 0)
-                    continue;
-
-                world!.Add(entity, new WageClaim(
-                    claimCompany,
-                    new Money(genos.UnpaidGrossCents),
-                    new Money(genos.UnpaidNetCents),
-                    genos.ClaimFirstTick)
-                {
-                    Severance = new Money(genos.SeveranceCents),
-                    CyclesInArrears = genos.ClaimCycles
-                });
-            }
-
-            foreach (var genos in state.Genoses)
-            {
-                if (!genosEntities.TryGetValue(genos.NetworkId, out var entity))
-                    continue;
-
-                if (genos.RetirementMonthlyCents != 0)
-                {
-                    world!.Add(entity, new RetirementIncome(
-                        new Money(genos.RetirementMonthlyCents),
-                        genos.RetirementStartedTick,
-                        genos.RetirementFund,
-                        genos.RetirementMeansTested)
-                    {
-                        Reduced = genos.RetirementReduced
-                    });
-                }
-
-                if (genos.UnemploymentMaxCycles > 0 || genos.UnemploymentBenefitCents != 0)
-                {
-                    world.Add(entity, new UnemploymentRecord(
-                        genos.UnemploymentStartedTick,
-                        new Money(genos.UnemploymentBenefitCents),
-                        genos.UnemploymentMaxCycles,
-                        genos.UnemploymentEligible)
-                    {
-                        CyclesClaimed = genos.UnemploymentCyclesClaimed,
-                        UnpaidCycles = genos.UnemploymentUnpaidCycles
-                    });
-                }
-            }
-
-            foreach (var application in state.Applications)
-            {
-                if (!genosEntities.TryGetValue(application.ApplicantNetworkId, out var applicant))
-                    continue;
-                if (!postingEntities.TryGetValue(application.PostingNetworkId, out var posting))
-                    continue;
-                companyEntities.TryGetValue(application.CompanyNetworkId, out var company);
-
-                var component = new JobApplication(applicant, posting, application.Position, company, application.MatchScore, application.CreatedTick)
-                {
-                    ApplicationDate = application.ApplicationDate,
-                    Status = Enum.TryParse<ApplicationStatus>(application.Status, out var status)
-                        ? status
-                        : ApplicationStatus.Pending
-                };
-                world!.Create(component);
-            }
-
-            foreach (var loan in state.Loans)
-            {
-                if (!companyEntities.TryGetValue(loan.CompanyNetworkId, out var company))
-                    continue;
-                var model = new Loan
-                {
-                    LoanId = loan.LoanId,
-                    Company = company,
-                    CompanyNetworkId = loan.CompanyNetworkId,
-                    Principal = new Money(loan.PrincipalCents),
-                    Outstanding = new Money(loan.OutstandingCents),
-                    AnnualRate = loan.AnnualRate,
-                    TermCycles = loan.TermCycles,
-                    CyclesRemaining = loan.CyclesRemaining,
-                    PaymentPerCycle = new Money(loan.PaymentPerCycleCents),
-                    MissedPayments = loan.MissedPayments,
-                    IssuedAtTick = loan.IssuedAtTick,
-                    State = Enum.TryParse<LoanState>(loan.State, out var loanState)
-                        ? loanState
-                        : LoanState.Active
-                };
-                economy!.Loans.Add(model);
-            }
-
-            var propertyEntities = new Dictionary<ulong, Entity>();
-            var unitEntities = new Dictionary<ulong, Entity>();
-            var householdEntities = new Dictionary<ulong, Entity>();
-
-            foreach (var household in state.Households)
-            {
-                if (!genosEntities.TryGetValue(household.HeadNetworkId, out var head))
-                    continue;
-
-                var entity = world!.Create(new Household
-                {
-                    Head = head,
-                    Unit = Entity.Null,
-                    Tenure = Enum.TryParse<Tenure>(household.Tenure, out var tenure)
-                        ? tenure
-                        : Tenure.Renter,
-                    MonthlyRent = new Money(household.MonthlyRentCents),
-                    MoveInTick = household.MoveInTick,
-                    ArrearsCycles = household.ArrearsCycles,
-                    RentArrears = new Money(household.RentArrearsCents),
-                    UtilityArrears = new Money(household.UtilityArrearsCents),
-                    Debt = new Money(household.DebtCents),
-                    LastRentTick = household.LastRentTick,
-                    LastUtilityTick = household.LastUtilityTick,
-                    NoticeStage = household.NoticeStage,
-                    NoticeStartedTick = household.NoticeStartedTick,
-                    CureDeadlineTick = household.CureDeadlineTick,
-                    LastMoveTick = household.LastMoveTick,
-                    OverburdenMonths = household.OverburdenMonths,
-                    NoUtilities = household.NoUtilities,
-                    MemberCount = household.MemberCount
-                });
-                var networkId = new NetworkId(household.NetworkId);
-                world.Add(entity, networkId);
-                networkIds.AllocateWithValue(entity, networkId);
-                householdEntities[household.NetworkId] = entity;
-            }
-
-            Entity ResolveHousingOwner(ulong networkId)
-            {
-                if (networkId == 0)
-                    return Entity.Null;
-                if (companyEntities.TryGetValue(networkId, out var company))
-                    return company;
-                if (householdEntities.TryGetValue(networkId, out var household))
-                    return household;
-                return Entity.Null;
-            }
-
-            foreach (var property in state.Properties)
-            {
-                var entity = world!.Create(new Property(
-                    property.Name,
-                    property.District,
-                    ResolveHousingOwner(property.OwnerNetworkId),
-                    property.UnitCount,
-                    property.Condition,
-                    property.Neighbourhood,
-                    new Money(property.MonthlyUpkeepCents),
-                    property.IsShelter));
-                var networkId = new NetworkId(property.NetworkId);
-                world.Add(entity, networkId);
-                networkIds.AllocateWithValue(entity, networkId);
-                propertyEntities[property.NetworkId] = entity;
-            }
-
-            foreach (var unit in state.HousingUnits)
-            {
-                if (!propertyEntities.TryGetValue(unit.PropertyNetworkId, out var property))
-                    continue;
-
-                var entity = world!.Create(new HousingUnit(
-                    property,
-                    unit.UnitNumber,
-                    Enum.TryParse<HousingTier>(unit.Tier, out var tier)
-                        ? tier
-                        : HousingTier.Basic,
-                    unit.Capacity,
-                    new Money(unit.BaseRentCents),
-                    unit.Condition,
-                    unit.IsVacant,
-                    ResolveHousingOwner(unit.OwnerNetworkId),
-                    new Money(unit.PurchasePriceCents))
-                {
-                    OccupantCount = unit.OccupantCount,
-                    IsCondemned = unit.IsCondemned
-                });
-                var networkId = new NetworkId(unit.NetworkId);
-                world.Add(entity, networkId);
-                networkIds.AllocateWithValue(entity, networkId);
-                unitEntities[unit.NetworkId] = entity;
-            }
-
-            foreach (var household in state.Households)
-            {
-                if (!householdEntities.TryGetValue(household.NetworkId, out var entity))
-                    continue;
-                var data = world!.Get<Household>(entity);
-                if (household.UnitNetworkId != 0 &&
-                    unitEntities.TryGetValue(household.UnitNetworkId, out var unit))
-                    data.Unit = unit;
-                world!.Get<Household>(entity) = data;
-            }
-
-            foreach (var member in state.HouseholdMembers)
-            {
-                if (!householdEntities.TryGetValue(member.HouseholdNetworkId, out var household))
-                    continue;
-                if (!genosEntities.TryGetValue(member.GenosNetworkId, out var genos))
-                    continue;
-                if (world!.Has<HouseholdMember>(genos))
-                    continue;
-
-                world.Add(genos, new HouseholdMember(
-                    household,
-                    Enum.TryParse<HouseholdRole>(member.Role, out var role)
-                        ? role
-                        : HouseholdRole.Other));
-            }
-
-            foreach (var persisted in state.Relationships)
-            {
-                if (!genosEntities.TryGetValue(persisted.FromGenosNetworkId, out var from) ||
-                    !genosEntities.TryGetValue(persisted.ToGenosNetworkId, out var to))
-                {
-                    // Legacy saves may contain edges whose endpoint was destroyed
-                    // before the old estate cleanup ran. Prune them instead of
-                    // blocking startup; unknown kinds/sources still fail below.
-                    continue;
-                }
-                if (!Enum.TryParse<RelationshipKind>(persisted.Kind, out var kind))
-                    throw new InvalidOperationException(
-                        $"Relationship {persisted.NetworkId} has unknown kind '{persisted.Kind}'.");
-                if (!Enum.TryParse<RelationshipSource>(persisted.Source, out var source))
-                    throw new InvalidOperationException(
-                        $"Relationship {persisted.NetworkId} has unknown source '{persisted.Source}'.");
-
-                var sinceTick = kind == RelationshipKind.ExPartner && persisted.EndedTick is { } endedTick
-                    ? endedTick
-                    : persisted.SinceTick;
-                var edge = world!.Create(new Relationship
-                {
-                    From = from,
-                    To = to,
-                    Kind = kind,
-                    Source = source,
-                    SinceTick = sinceTick
-                });
-                var relationshipNetworkId = new NetworkId(persisted.NetworkId);
-                world.Add(edge, relationshipNetworkId);
-                networkIds.AllocateWithValue(edge, relationshipNetworkId);
-            }
-
-            foreach (var persisted in state.Pregnancies)
-            {
-                if (!Enum.TryParse<PregnancyStatus>(persisted.Status, out var status))
-                    throw new InvalidOperationException(
-                        $"Pregnancy {persisted.NetworkId} has unknown status '{persisted.Status}'.");
-                if (!Enum.TryParse<PregnancySource>(persisted.Source, out var source))
-                    throw new InvalidOperationException(
-                        $"Pregnancy {persisted.NetworkId} has unknown source '{persisted.Source}'.");
-
-                if (!genosEntities.TryGetValue(persisted.CarryingParentNetworkId, out var carrying) ||
-                    !genosEntities.TryGetValue(persisted.OtherParentNetworkId, out var other))
-                {
-                    // Resolved pregnancies are retained as history. A parent may
-                    // legitimately have been destroyed since resolution, so drop
-                    // that history instead of making the whole save unrestorable.
-                    if (status is PregnancyStatus.Active or PregnancyStatus.ReadyToBirth)
-                        throw new InvalidOperationException(
-                            $"Active pregnancy {persisted.NetworkId} references a missing parent " +
-                            $"({persisted.CarryingParentNetworkId}, {persisted.OtherParentNetworkId}).");
-                    continue;
-                }
-
-                var pregnancy = world!.Create(new Pregnancy
-                {
-                    CarryingParent = carrying,
-                    OtherParent = other,
-                    ConceivedTick = persisted.ConceivedTick,
-                    DueTick = persisted.DueTick,
-                    RiskBasisPoints = persisted.RiskBasisPoints,
-                    HealthAtConception = persisted.HealthAtConception,
-                    Status = status,
-                    Source = source,
-                    LastProgressTick = persisted.LastProgressTick,
-                    ChildrenExpected = Math.Max(1, persisted.ChildrenExpected),
-                    Complications = persisted.Complications,
-                    CarePaid = new Money(persisted.CarePaidCents),
-                    CareArrears = new Money(persisted.CareArrearsCents),
-                    CareMonths = persisted.CareMonths,
-                    MissedCareMonths = persisted.MissedCareMonths,
-                    ResolvedTick = persisted.ResolvedTick
-                });
-                var pregnancyNetworkId = new NetworkId(persisted.NetworkId);
-                world.Add(pregnancy, pregnancyNetworkId);
-                networkIds.AllocateWithValue(pregnancy, pregnancyNetworkId);
-            }
-
-            foreach (var persisted in state.Trusts)
-            {
-                if (!genosEntities.TryGetValue(persisted.BeneficiaryNetworkId, out var beneficiary))
-                    throw new InvalidOperationException(
-                        $"Trust {persisted.NetworkId} references a missing beneficiary " +
-                        $"{persisted.BeneficiaryNetworkId}.");
-                Entity guardian = Entity.Null;
-                if (persisted.GuardianNetworkId != 0 &&
-                    !genosEntities.TryGetValue(persisted.GuardianNetworkId, out guardian))
-                    throw new InvalidOperationException(
-                        $"Trust {persisted.NetworkId} references a missing guardian " +
-                        $"{persisted.GuardianNetworkId}.");
-
-                var trust = world!.Create(new TrustAccount
-                {
-                    Balance = new Money(persisted.BalanceCents),
-                    Beneficiary = beneficiary,
-                    Guardian = guardian,
-                    CreatedTick = persisted.CreatedTick,
-                    ReleaseAgeTicks = persisted.ReleaseAgeTicks,
-                    SourceGenosNetworkId = persisted.SourceGenosNetworkId
-                });
-                var trustNetworkId = new NetworkId(persisted.NetworkId);
-                world.Add(trust, trustNetworkId);
-                networkIds.AllocateWithValue(trust, trustNetworkId);
-            }
-
-            foreach (var persisted in state.StateCare)
-            {
-                if (!genosEntities.TryGetValue(persisted.ChildNetworkId, out var child))
-                    throw new InvalidOperationException(
-                        $"State care row references a missing child {persisted.ChildNetworkId}.");
-                world!.Add(child, new StateCare
-                {
-                    SinceTick = persisted.SinceTick,
-                    CaseWorker = Entity.Null,
-                    MonthlyCost = new Money(persisted.MonthlyCostCents)
-                });
-            }
-
-            playerRegistry.Clear();
-            foreach (var persisted in state.PlayerProfiles)
-            {
-                Entity genos = Entity.Null;
-                if (persisted.GenosNetworkId != 0 &&
-                    genosEntities.TryGetValue(persisted.GenosNetworkId, out var resolvedGenos))
-                    genos = resolvedGenos;
-
-                var profile = playerRegistry.GetOrCreate(persisted.PlayerId, genos, persisted.CreatedTick);
-                profile.ContinuationPolicy = Enum.TryParse<PlayerContinuationPolicy>(
-                    persisted.ContinuationPolicy, ignoreCase: true, out var policy)
-                    ? policy
-                    : PlayerContinuationPolicy.Respawn;
-                profile.AwaitingContinuation = persisted.AwaitingContinuation || genos == Entity.Null;
-                profile.Observer = persisted.Observer;
-                profile.CreatedTick = persisted.CreatedTick;
-                profile.LastActionTick = persisted.LastActionTick;
-                profile.LastSequence = persisted.LastSequence;
-                profile.LastGenosNetworkId = persisted.GenosNetworkId;
-                profile.LastGenosName = persisted.LastGenosName;
-                profile.LastGenosAge = persisted.LastGenosAge;
-                profile.LastGenosTraits = persisted.LastGenosTraits;
-                profile.LastGenosHouseholdNetworkId = persisted.LastGenosHouseholdNetworkId;
-                profile.LastGenosDeathTick = persisted.LastGenosDeathTick;
-                profile.PendingRespawnGenosNetworkId = persisted.PendingRespawnGenosNetworkId;
-
-                if (genos != Entity.Null && world!.IsAlive(genos) && !world.Has<Dead>(genos) &&
-                    !persisted.AwaitingContinuation && !world.Has<PlayerControlled>(genos))
-                {
-                    world.Add(genos, new PlayerControlled(persisted.PlayerId));
-                }
-            }
-
-            socialGraph.Restore(new Genelife.Social.SocialGraphSnapshot(
-                state.SocialEdges.Select(edge => new Genelife.Social.SocialEdge
-                {
-                    FromPlayerId = edge.FromPlayerId,
-                    ToPlayerId = edge.ToPlayerId,
-                    Kind = edge.Kind,
-                    SinceTick = edge.SinceTick,
-                    Source = edge.Source
-                }).ToArray(),
-                state.SocialRequests.Select(request => new Genelife.Social.SocialRequest
-                {
-                    Id = request.Id,
-                    FromPlayerId = request.FromPlayerId,
-                    ToPlayerId = request.ToPlayerId,
-                    Kind = request.Kind,
-                    Status = request.Status,
-                    CreatedTick = request.CreatedTick,
-                    ExpiresTick = request.ExpiresTick
-                }).ToArray(),
-                socialGraph.Reports())
-            {
-                Restrictions = state.SocialRestrictions.Select(restriction =>
-                    new Genelife.Social.SocialRestriction(
-                        restriction.ActionId,
-                        restriction.PlayerId,
-                        restriction.UntilTick,
-                        restriction.ChatBlocked,
-                        restriction.ActivityBlocked,
-                        restriction.InvitationsBlocked,
-                        restriction.Reason,
-                        restriction.CreatedTick)).ToArray()
-            });
-
-            socialPrivacy?.Restore(state.SocialSettings.Select(setting =>
-                new Genelife.Social.SocialPrivacySetting(
-                    setting.PlayerId,
-                    setting.ShowDisplayName,
-                    setting.AllowNearbyForNonFriends,
-                    setting.FriendsOnlyMessages)));
-
-            playerRelationships?.RestoreInvitations(state.PlayerRelationshipInvitations
-                .Select(invitation => new Genelife.Family.PlayerRelationshipInvitation
-                {
-                    Id = invitation.Id,
-                    FromPlayerId = invitation.FromPlayerId,
-                    ToPlayerId = invitation.ToPlayerId,
-                    Kind = Enum.TryParse<Genelife.Components.Family.FamilyInvitationKind>(
-                        invitation.Kind, out var kind) ? kind : Genelife.Components.Family.FamilyInvitationKind.Partnership,
-                    Status = Enum.TryParse<Genelife.Components.Family.FamilyInvitationStatus>(
-                        invitation.Status, out var status) ? status : Genelife.Components.Family.FamilyInvitationStatus.Cancelled,
-                    CreatedTick = invitation.CreatedTick,
-                    ExpiresTick = invitation.ExpiresTick
-                }));
-
-            foreach (var persisted in state.PlayerLives)
-            {
-                if (!genosEntities.TryGetValue(persisted.GenosNetworkId, out var genos) || !world!.IsAlive(genos))
-                    continue;
-
-                if (persisted.HasEmployment)
-                {
-                    Entity office = Entity.Null;
-                    if (persisted.EmploymentOfficeNetworkId != 0)
-                        officeEntities.TryGetValue(persisted.EmploymentOfficeNetworkId, out office);
-                    if (office == Entity.Null && world.Has<Employee>(genos))
-                        office = world.Get<Employee>(genos).Office;
-
-                    world.Add(genos, new PlayerEmployment(
-                        office,
-                        persisted.HiredTick,
-                        Enum.TryParse<PlayerEmploymentSource>(persisted.EmploymentSource, out var source)
-                            ? source
-                            : PlayerEmploymentSource.PlayerApplied)
-                    {
-                        LastAttendedTick = persisted.LastAttendedTick,
-                        ConsecutiveMissedShifts = persisted.ConsecutiveMissedShifts,
-                        AttendedThisMonth = persisted.AttendedThisMonth
-                    });
-                }
-
-                Entity household = Entity.Null;
-                if (persisted.HouseholdNetworkId != 0)
-                    householdEntities.TryGetValue(persisted.HouseholdNetworkId, out household);
-                Entity unit = Entity.Null;
-                if (persisted.UnitNetworkId != 0)
-                    unitEntities.TryGetValue(persisted.UnitNetworkId, out unit);
-
-                if (household != Entity.Null)
-                {
-                    world.Add(genos, new PlayerHousing(
-                        household,
-                        unit,
-                        persisted.LeaseStartTick,
-                        new Money(persisted.DepositCents))
-                    {
-                        LeaseActive = persisted.LeaseActive
-                    });
-
-                    if (!world.Has<HouseholdPantry>(household))
-                    {
-                        world.Add(household, new HouseholdPantry
-                        {
-                            FoodUnits = persisted.FoodUnits,
-                            HouseholdGoods = persisted.HouseholdGoods,
-                            LastPurchaseTick = persisted.LastPurchaseTick
-                        });
-                    }
-                }
-                else if (!world.Has<HouseholdPantry>(genos) &&
-                         (persisted.FoodUnits != 0 || persisted.HouseholdGoods != 0))
-                {
-                    world.Add(genos, new HouseholdPantry
-                    {
-                        FoodUnits = persisted.FoodUnits,
-                        HouseholdGoods = persisted.HouseholdGoods,
-                        LastPurchaseTick = persisted.LastPurchaseTick
-                    });
-                }
-
-                if (persisted.JobOfferId != Guid.Empty &&
-                    postingEntities.TryGetValue(persisted.JobOfferPostingNetworkId, out var posting))
-                {
-                    officeEntities.TryGetValue(persisted.JobOfferOfficeNetworkId, out var offerOffice);
-                    world.Add(genos, new PlayerJobOffer
-                    {
-                        OfferId = persisted.JobOfferId,
-                        Posting = posting,
-                        Office = offerOffice,
-                        Position = persisted.JobOfferPosition,
-                        SalaryPerCycle = new Money(persisted.JobOfferSalaryCents),
-                        CreatedTick = persisted.JobOfferCreatedTick,
-                        ExpiresTick = persisted.JobOfferExpiresTick
-                    });
-                }
-
-                if (persisted.LeaseOfferId != Guid.Empty &&
-                    unitEntities.TryGetValue(persisted.LeaseOfferUnitNetworkId, out var offerUnit))
-                {
-                    propertyEntities.TryGetValue(persisted.LeaseOfferPropertyNetworkId, out var offerProperty);
-                    world.Add(genos, new PlayerLeaseOffer
-                    {
-                        OfferId = persisted.LeaseOfferId,
-                        Unit = offerUnit,
-                        Property = offerProperty,
-                        MonthlyRent = new Money(persisted.LeaseOfferRentCents),
-                        CreatedTick = persisted.LeaseOfferCreatedTick,
-                        ExpiresTick = persisted.LeaseOfferExpiresTick
-                    });
-                }
-            }
-
-            foreach (var persisted in state.FamilyInvitations)
-            {
-                if (!genosEntities.TryGetValue(persisted.FromGenosNetworkId, out var from) ||
-                    !genosEntities.TryGetValue(persisted.ToGenosNetworkId, out var to))
-                    continue;
-                if (!Enum.TryParse<FamilyInvitationKind>(persisted.Kind, out var kind) ||
-                    !Enum.TryParse<FamilyInvitationStatus>(persisted.Status, out var status))
-                    continue;
-
-                var entity = world!.Create(new FamilyInvitation(
-                    persisted.Id,
-                    from,
-                    to,
-                    kind,
-                    persisted.CreatedTick,
-                    persisted.ExpiresTick)
-                {
-                    Status = status
-                });
-                if (persisted.NetworkId != 0)
-                {
-                    var invitationId = new NetworkId(persisted.NetworkId);
-                    world.Add(entity, invitationId);
-                    networkIds.AllocateWithValue(entity, invitationId);
-                }
-                else
-                {
-                    world.Add(entity, networkIds.Allocate(entity));
-                }
-            }
-
-            var utilityNetworkEntities = new Dictionary<ulong, Entity>();
-            foreach (var persisted in state.UtilityNetworks)
-            {
-                var entity = world!.Create(new UtilityNetwork
-                {
-                    Service = Enum.TryParse<UtilityService>(persisted.Service, out var service)
-                        ? service
-                        : UtilityService.Water,
-                    Production = Math.Max(0, persisted.Production),
-                    Capacity = Math.Max(0, persisted.Capacity),
-                    Load = Math.Max(0, persisted.Load),
-                    Reserve = Math.Max(0, persisted.Reserve),
-                    State = Enum.TryParse<UtilityNetworkState>(persisted.State, out var networkState)
-                        ? networkState
-                        : UtilityNetworkState.Normal
-                });
-                var networkId = new NetworkId(persisted.NetworkId);
-                world.Add(entity, networkId);
-                networkIds.AllocateWithValue(entity, networkId);
-                utilityNetworkEntities[persisted.NetworkId] = entity;
-            }
-
-            foreach (var persisted in state.ServiceLinks)
-            {
-                Entity building = Entity.Null;
-                if (!propertyEntities.TryGetValue(persisted.BuildingNetworkId, out building))
-                    officeEntities.TryGetValue(persisted.BuildingNetworkId, out building);
-                if (building == Entity.Null ||
-                    !utilityNetworkEntities.TryGetValue(persisted.UtilityNetworkId, out var network) ||
-                    !Enum.TryParse<UtilityService>(persisted.Service, out var service))
-                    continue;
-
-                var entity = world!.Create(
-                    new BuildingServiceLink
-                    {
-                        Network = network,
-                        Service = service,
-                        Demand = Math.Max(0, persisted.Demand),
-                        Connected = persisted.Connected,
-                        Priority = persisted.Priority
-                    },
-                    new ServiceLinkOwner { Building = building });
-                var linkId = persisted.NetworkId != 0
-                    ? new NetworkId(persisted.NetworkId)
-                    : networkIds.Allocate(entity);
-                world.Add(entity, linkId);
-                if (persisted.NetworkId != 0)
-                    networkIds.AllocateWithValue(entity, linkId);
-            }
-
-            foreach (var persisted in state.HouseholdMeters)
-            {
-                if (!householdEntities.TryGetValue(persisted.HouseholdNetworkId, out var household))
-                    continue;
-                world!.Add(household, new HouseholdMeter
-                {
-                    WaterUsage = Math.Max(0, persisted.WaterUsage),
-                    ElectricityUsage = Math.Max(0, persisted.ElectricityUsage),
-                    WaterLevel = Enum.TryParse<ServiceLevel>(persisted.WaterLevel, out var waterLevel)
-                        ? waterLevel
-                        : ServiceLevel.Full,
-                    ElectricityLevel = Enum.TryParse<ServiceLevel>(persisted.ElectricityLevel, out var electricityLevel)
-                        ? electricityLevel
-                        : ServiceLevel.Full,
-                    Arrears = new Money(persisted.ArrearsCents),
-                    LastReadingTick = persisted.LastReadingTick,
-                    ConsecutivePoorMonths = Math.Max(0, persisted.ConsecutivePoorMonths),
-                    LastCutOffTick = persisted.LastCutOffTick
-                });
-            }
-
-            foreach (var persisted in state.StoreInventories)
-            {
-                if (!officeEntities.TryGetValue(persisted.StoreNetworkId, out var store))
-                    continue;
-                var entity = world!.Create(
-                    new StoreInventory
-                    {
-                        ItemIndex = persisted.ItemIndex,
-                        Stock = Math.Max(0, persisted.Stock),
-                        CurrentPrice = new Money(persisted.CurrentPriceCents),
-                        LastRestockTick = persisted.LastRestockTick
-                    },
-                    new StoreStockLink { Store = store });
-                var inventoryId = persisted.NetworkId != 0
-                    ? new NetworkId(persisted.NetworkId)
-                    : networkIds.Allocate(entity);
-                world.Add(entity, inventoryId);
-                if (persisted.NetworkId != 0)
-                    networkIds.AllocateWithValue(entity, inventoryId);
-            }
-
-            foreach (var persisted in state.Nutrition)
-            {
-                if (!genosEntities.TryGetValue(persisted.GenosNetworkId, out var genos))
-                    continue;
-                world!.Add(genos, new NutritionState
-                {
-                    Balance = Math.Clamp(persisted.Balance, -100, 100),
-                    ConsecutivePoorDays = Math.Max(0, persisted.ConsecutivePoorDays),
-                    LastMealTick = persisted.LastMealTick
-                });
-            }
-
-            var consumptionBootstrap = new Genelife.Consumption.UtilityNetworkService(
-                world!,
-                economy!,
-                entity => networkIds.AllocateInfrastructure(entity));
-            consumptionBootstrap.EnsureNetworks();
-            consumptionBootstrap.EnsureBuildingLinks();
-            foreach (var (_, householdEntity) in householdEntities)
-            {
-                if (!world!.Has<HouseholdMeter>(householdEntity))
-                    world.Add(householdEntity, new HouseholdMeter
-                    {
-                        WaterLevel = ServiceLevel.Full,
-                        ElectricityLevel = ServiceLevel.Full
-                    });
-            }
-
-            var groceryBootstrap = new Genelife.Consumption.GroceryStoreService(
-                world!,
-                economy!,
-                entity => networkIds.AllocateInfrastructure(entity));
-            foreach (var (_, officeEntity) in officeEntities)
-                groceryBootstrap.EnsureInventory(officeEntity, tick);
-
-            relationshipIndex.Rebuild(world!);
-            relationshipCache.Clear();
-            pregnancyIndex.Rebuild(world!);
-
-            foreach (var project in state.ConstructionProjects)
-            {
-                var entity = world!.Create(new ConstructionProject
-                {
-                    ProjectId = project.ProjectId,
-                    Developer = ResolveHousingOwner(project.DeveloperNetworkId),
-                    District = project.District,
-                    Tier = Enum.TryParse<HousingTier>(project.Tier, out var tier)
-                        ? tier
-                        : HousingTier.Basic,
-                    Units = project.Units,
-                    Cost = new Money(project.CostCents),
-                    PaidToDate = new Money(project.PaidToDateCents),
-                    MonthsRemaining = project.MonthsRemaining,
-                    TotalMonths = project.TotalMonths,
-                    StartedAtTick = project.StartedAtTick
-                });
-                var networkId = new NetworkId(project.ProjectId);
-                world.Add(entity, networkId);
-                networkIds.AllocateWithValue(entity, networkId);
-            }
-
-            RestorePlacements(state, propertyEntities, officeEntities, schoolEntities);
-            EmitMapGenerated(state.Tick);
-            EmitAllMapBuildings(state.Tick);
-            RebuildMovementRequests();
-
-            economy!.Housing.Rebuild(world!);
-
-            world!.Query(in new QueryDescription().WithAll<ConstructionProject, NetworkId>(),
-                (Entity entity, ref ConstructionProject _, ref NetworkId nid) =>
-                    economy.Housing.AttachNetworkId(entity, nid));
-
-            var market = state.HousingMarket ?? new PersistedHousingMarket();
-            economy.Housing.Market.Index = market.Index;
-            economy.Housing.Market.LastUpdatedTick = market.LastUpdatedTick;
-            economy.Housing.Market.EvictionsThisYear = market.EvictionsThisYear;
-            economy.Housing.Market.MovesThisYear = market.MovesThisYear;
-            economy.Housing.Market.CompletionsThisYear = market.CompletionsThisYear;
-            economy.Housing.Market.RentCollectedThisMonth = new Money(market.RentCollectedThisMonthCents);
-            economy.Housing.Market.UtilityCollectedThisMonth = new Money(market.UtilityCollectedThisMonthCents);
-            economy.Housing.Market.UpkeepPaidThisMonth = new Money(market.UpkeepPaidThisMonthCents);
-            economy.Housing.Market.RentCollectedThisYear = new Money(market.RentCollectedThisYearCents);
-            economy.Housing.Market.UtilityCollectedThisYear = new Money(market.UtilityCollectedThisYearCents);
-            economy.Housing.Market.UpkeepPaidThisYear = new Money(market.UpkeepPaidThisYearCents);
-            foreach (var district in market.Districts)
-            {
-                economy.Housing.Market.DistrictCapacity[district.Name] = district.Capacity;
-                economy.Housing.Market.DistrictUnits[district.Name] = district.Units;
-            }
-
-            foreach (var snapshot in state.HousingMetricHistory)
-            {
-                economy.Housing.MetricHistory.Add(new HousingSnapshot(
-                    snapshot.Tick,
-                    snapshot.Year,
-                    snapshot.Properties,
-                    snapshot.Units,
-                    snapshot.OccupiedUnits,
-                    snapshot.VacantUnits,
-                    snapshot.ShelterBeds,
-                    snapshot.ShelteredHouseholds,
-                    snapshot.HomelessHouseholds,
-                    snapshot.OvercrowdedUnits,
-                    snapshot.UnitsBelowCondition,
-                    snapshot.VacancyRate,
-                    snapshot.RentIndex,
-                    new Money(snapshot.RentRollCents),
-                    new Money(snapshot.RentCollectedCents),
-                    new Money(snapshot.RentArrearsCents),
-                    new Money(snapshot.UtilityArrearsCents),
-                    new Money(snapshot.UpkeepPaidCents),
-                    snapshot.EvictionsThisYear,
-                    snapshot.ConstructionUnits,
-                    snapshot.MedianRentBurden,
-                    snapshot.ShelterOccupancy));
-            }
-
-            if (!state.HousingMigrated && state.Households.Count == 0)
-            {
-                var assigner = new HouseholdAssigner(world!, networkIds, economy);
-                assigner.AssignExistingHomeless(state.RandomSeed, state.Tick);
-            }
-
-            economy.Life.Immigration.TargetPopulation = state.Immigration.TargetPopulation;
-            economy.Life.Immigration.Enabled = state.Immigration.Enabled;
-            economy.Life.ImmigrationState.ArrivalsThisYear = state.Immigration.ArrivalsThisYear;
-            economy.Life.ImmigrationState.ArrivalBudget = state.Immigration.ArrivalBudget;
-            economy.Life.ImmigrationState.Year = state.Immigration.Year;
-            economy.Life.ImmigrationState.CancelledThisYear = state.Immigration.CancelledThisYear;
-            economy.Life.ImmigrationState.Paused = state.Immigration.Paused;
-            foreach (var pending in state.Immigration.Pending)
-            {
-                economy.Life.ImmigrationState.Pending.Add(new PendingArrival
-                {
-                    Name = pending.Name,
-                    Age = pending.Age,
-                    QueuedTick = pending.QueuedTick,
-                    ExpiresTick = pending.ExpiresTick,
-                    Profile = new SkillProfile
-                    {
-                        Programming = pending.SkillProgramming,
-                        Art = pending.SkillArt,
-                        Cooking = pending.SkillCooking,
-                        Medical = pending.SkillMedical,
-                        Engineering = pending.SkillEngineering,
-                        Sales = pending.SkillSales
-                    }
-                });
-            }
-
-            foreach (var row in state.MortalityLog)
-            {
-                economy.Life.MortalityLog.Add(new MortalityRecord(
-                    row.Tick,
-                    row.GenosNetworkId,
-                    row.Name,
-                    row.Age,
-                    Enum.TryParse<DeathCause>(row.Cause, out var deathCause) ? deathCause : DeathCause.Other,
-                    row.Wealth));
-            }
-
-            foreach (var row in state.LifecycleMetricHistory)
-            {
-                economy.Life.MetricHistory.Add(new PopulationSnapshot(
-                    row.Tick,
-                    row.Year,
-                    row.Total,
-                    row.Education,
-                    row.Work,
-                    row.Retirement,
-                    row.Elderly,
-                    row.StudentsEnrolled,
-                    row.GraduatesThisYear,
-                    row.Employed,
-                    row.Unemployed,
-                    row.RetiredThisYear,
-                    row.DeathsThisYear,
-                    row.ArrivalsThisYear,
-                    row.AverageAge,
-                    row.MedianAge,
-                    row.AverageHealth,
-                    row.AverageAgeAtDeath,
-                    row.LifeExpectancy,
-                    row.PensionReplacementRate,
-                    row.PensionFundingRatio,
-                    row.WorkingAgeShare,
-                    row.OldAgeDependencyRatio,
-                    row.PyramidBuckets,
-                    row.DeathCauses.Select(cause => new DeathCauseCount(cause.Cause, cause.Count)).ToList(),
-                    row.BirthsThisYear,
-                    row.BirthRate,
-                    row.NaturalChange,
-                    row.NetMigration,
-                    row.ReplacementRate,
-                    row.Children,
-                    row.ChildrenUnderSchoolAge,
-                    row.AverageHouseholdSize,
-                    row.Orphans,
-                    row.StateCareChildren,
-                    row.GuardianCoverage,
-                    new Money(row.MinorTrustTotalCents),
-                    new Money(row.InheritancePaidCents),
-                    new Money(row.TrustReleasedCents)));
-            }
-
-            if (!state.LifecycleMigrated)
-            {
-                foreach (var genos in state.Genoses)
-                {
-                    if (!genosEntities.TryGetValue(genos.NetworkId, out var entity) || genos.IsDead)
-                        continue;
-
-                    var stage = economy.Life.Policy.StageFor(genos.Age);
-                    if (stage != LifeStage.Work && world!.Has<Employee>(entity))
-                    {
-                        LifeSystemHelpers.RemoveEmployment(
-                            world,
-                            employmentIndex!,
-                            economy,
-                            entity,
-                            state.Tick);
-                    }
-
-                    if (stage != LifeStage.Work && world.Has<JobSeeker>(entity))
-                        world.Remove<JobSeeker>(entity);
-                    if (stage != LifeStage.Work && world.Has<UnemploymentRecord>(entity))
-                        world.Remove<UnemploymentRecord>(entity);
-
-                    if (stage is LifeStage.Retirement or LifeStage.Elderly &&
-                        !world.Has<RetirementIncome>(entity))
-                    {
-                        var account = world.Has<PensionAccount>(entity)
-                            ? world.Get<PensionAccount>(entity)
-                            : default;
-                        var (pension, meansTested) = economy.Life.Pensions.EntitlementFor(
-                            account,
-                            economy.Life.Policy);
-                        world.Add(entity, new RetirementIncome(
-                            pension,
-                            state.Tick,
-                            meansTested ? "means-tested" : "statement",
-                            meansTested));
-                    }
-
-                    if (stage == LifeStage.Work && !world.Has<Employee>(entity) &&
-                        !world.Has<JobSeeker>(entity))
-                    {
-                        var profile = world.Has<SkillProfile>(entity)
-                            ? world.Get<SkillProfile>(entity)
-                            : new SkillProfile();
-                        world.Add(entity, new JobSeeker(
-                            true,
-                            profile.ToMask(),
-                            economy.Life.Careers.SalaryForSkills(profile.Total)));
-                    }
-                }
-            }
-
-            var estateRequests = new List<EstateRequest>();
-            var queuedDeaths = new HashSet<ulong>();
-            foreach (var row in state.EstateQueue)
-            {
-                if (!genosEntities.TryGetValue(row.GenosNetworkId, out var deadGenos) ||
-                    !world!.IsAlive(deadGenos))
-                    continue;
-
-                Entity household = Entity.Null;
-                Entity unit = Entity.Null;
-                Entity ownedUnit = Entity.Null;
-                if (row.HouseholdNetworkId != 0)
-                    householdEntities.TryGetValue(row.HouseholdNetworkId, out household);
-                if (row.UnitNetworkId != 0)
-                    unitEntities.TryGetValue(row.UnitNetworkId, out unit);
-                if (row.OwnedUnitNetworkId != 0)
-                    unitEntities.TryGetValue(row.OwnedUnitNetworkId, out ownedUnit);
-
-                var heirs = new List<Entity>();
-                foreach (var heirId in row.Heirs)
-                {
-                    if (genosEntities.TryGetValue(heirId, out var heir) && world.IsAlive(heir))
-                        heirs.Add(heir);
-                }
-
-                estateRequests.Add(new EstateRequest
-                {
-                    Genos = deadGenos,
-                    Household = household,
-                    Unit = unit,
-                    OwnedUnit = ownedUnit,
-                    Tick = row.Tick,
-                    Name = row.Name,
-                    GenosNetworkId = row.GenosNetworkId,
-                    Age = row.Age,
-                    Cause = Enum.TryParse<DeathCause>(row.Cause, out var estateCause)
-                        ? estateCause
-                        : DeathCause.Other,
-                    Heirs = heirs,
-                    HouseholdRentArrears = row.HouseholdRentArrears,
-                    HouseholdUtilityArrears = row.HouseholdUtilityArrears
-                });
-                queuedDeaths.Add(row.GenosNetworkId);
-            }
-
-            foreach (var genos in state.Genoses.Where(genos => genos.IsDead))
-            {
-                if (queuedDeaths.Contains(genos.NetworkId) ||
-                    !genosEntities.TryGetValue(genos.NetworkId, out var deadGenos) ||
-                    !world!.IsAlive(deadGenos))
-                    continue;
-
-                economy.Life.DeathQueue.Add(deadGenos);
-            }
-
-            if (economy.Life.DeathQueue.Count > 0)
-                new DeathProcessingSystem(
-                    world!,
-                    economy,
-                    relationships: relationshipService,
-                    relationshipIndex: relationshipIndex,
-                    guardianship: guardianshipService,
-                    inheritanceOptions: inheritanceOptions,
-                    trusts: trustService,
-                    pregnancies: pregnancyService).Update(state.Tick);
-
-            economy.Life.EstateQueue.AddRange(estateRequests);
-            if (economy.Life.EstateQueue.Count > 0)
-                new EstateSettlementSystem(
-                    world!,
-                    economy,
-                    relationshipIndex: relationshipIndex,
-                    relationshipService: relationshipService,
-                    inheritanceOptions: inheritanceOptions,
-                    trusts: trustService).Update(state.Tick);
-
-            foreach (var genos in state.Genoses.Where(genos => genos.IsDead))
-            {
-                if (genosEntities.TryGetValue(genos.NetworkId, out var deadGenos) && world!.IsAlive(deadGenos))
-                    economy.Life.QueueDestroy(deadGenos, restoredTick + 1);
-            }
-
-            economy.Life.Index.Rebuild(world!);
-
-            if (state.LifecycleMigrated)
-                new StageProgressionSystem(world!, economy).Update(state.Tick, clock);
-
-            economy.Life.Index.Rebuild(world!);
-
-            world!.Query(in new QueryDescription().WithAll<Alive, Lifecycle>().WithNone<Dead>(),
-                (Entity entity, ref Alive alive, ref Lifecycle lifecycle) =>
-                {
-                    if (lifecycle.Stage != economy.Life.Policy.StageFor(alive.Age))
-                        throw new InvalidOperationException(
-                            "Lifecycle restore mismatch for genos " +
-                            $"{GetNetworkId(world!, entity)}: {lifecycle.Stage} at age {alive.Age}");
-                });
-
-            state.LifecycleMigrated = true;
-
-            var lifecycleIssues = LifecycleInvariants.Verify(world!, economy.Life.Policy);
-            if (lifecycleIssues.Count > 0)
-                throw new InvalidOperationException("Lifecycle restore validation failed: " +
-                                                    string.Join("; ", lifecycleIssues));
-
-            var issues = economy.Housing.Verify();
-            if (issues.Count > 0)
-                throw new InvalidOperationException(
-                    "Housing restore verification failed: " + string.Join("; ", issues.Take(10)));
-
-            state.HousingMigrated = true;
-
-            economy!.Government.Balance = new Money(state.Fiscal.GovernmentBalanceCents);
-            economy.Government.IncomeTaxCollected = new Money(state.Fiscal.IncomeTaxCollectedCents);
-            economy.Government.CorporateTaxCollected = new Money(state.Fiscal.CorporateTaxCollectedCents);
-            economy.Government.BenefitsPaid = new Money(state.Fiscal.BenefitsPaidCents);
-            economy.Government.OfficeCostsCollected = new Money(state.Fiscal.OfficeCostsCollectedCents);
-            economy.Pension.Balance = new Money(state.Fiscal.PensionBalanceCents);
-            economy.Pension.ContributionsThisCycle = new Money(state.Fiscal.PensionContributionsCents);
-            economy.Bank.Balance = new Money(state.Fiscal.BankBalanceCents);
-            economy.Bank.InterestPool = new Money(state.Fiscal.BankInterestPoolCents);
-            economy.WagesPaidThisYear = new Money(state.Fiscal.WagesPaidThisYearCents);
-            economy.RevenueThisYear = new Money(state.Fiscal.RevenueThisYearCents);
-            economy.TaxThisYear = new Money(state.Fiscal.TaxThisYearCents);
-            economy.BasicIncomeThisYear = new Money(state.Fiscal.BasicIncomeThisYearCents);
-            economy.ConsumptionThisYear = new Money(state.Fiscal.ConsumptionThisYearCents);
-            economy.CompaniesFailedThisYear = state.Fiscal.CompaniesFailedThisYear;
-
-            foreach (var snapshot in state.MetricHistory)
-            {
-                economy!.MetricHistory.Add(new Genelife.Economy.EconomySnapshot(
-                    snapshot.Tick,
-                    snapshot.Year,
-                    new Money(snapshot.HouseholdCashCents),
-                    new Money(snapshot.HouseholdSavingsCents),
-                    new Money(snapshot.CompanyCashCents),
-                    new Money(snapshot.CompanyDebtCents),
-                    new Money(snapshot.PensionFundCents),
-                    new Money(snapshot.GovernmentFundCents),
-                    new Money(snapshot.BankFundsCents),
-                    new Money(snapshot.TotalMoneySupplyCents),
-                    new Money(snapshot.WagesPaidCents),
-                    new Money(snapshot.RevenueCents),
-                    new Money(snapshot.TaxCents),
-                    new Money(snapshot.BasicIncomeCents),
-                    new Money(snapshot.ArrearsCents),
-                    snapshot.UnemploymentRate,
-                    snapshot.VacancyRate,
-                    snapshot.WageShare,
-                    snapshot.ProfitShare,
-                    snapshot.Gini,
-                    snapshot.HomelessHouseholds,
-                    snapshot.BankruptCompanies,
-                    snapshot.CompanyFailureRate));
-            }
-
-            foreach (var pending in state.PendingRevenue)
-            {
-                var amount = new Money(pending.AmountCents);
-                if (companyEntities.TryGetValue(pending.CompanyNetworkId, out var company))
-                {
-                    economy.BookRevenue(company, pending.Category, pending.GenosNetworkId, amount, pending.Tick);
-                }
-                else
-                {
-                    economy.Government.Balance += amount;
-                }
-            }
-
-            tick = state.Tick;
-
-            if (!state.BalanceBackfilled)
-                BackfillBalanceStock(state, tick);
-
-            // A load starts with NOBODY connected: every restored player-owned genos
-            // is absent until its owner logs in (MarkPlayerConnected, which also drops
-            // PlayerPresenceSystem's derived marker). Without this the marker would
-            // only ever appear on a disconnect, so a restart left every offline
-            // player decaying and undecided — the bug this rule fixes.
-            EstablishAbsenceForLoadedPlayers();
+            // The rebuild itself is WorldRestore's: one collaborator, called with the world lock
+            // already held (Initialize has just built the world from the saved spec).
+            worldRestore.Restore(state, networkIds, plan);
         }
     }
 
-    /// <summary>
-    /// Marks every player-owned genos absent at the end of a world load. Nobody is
-    /// connected during a load, so this is the correct initial state, and it is
-    /// established here rather than waiting for the first tick so the marker is
-    /// already correct before any system runs. <c>MarkPlayerConnected</c> clears it
-    /// on login (and <see cref="PlayerPresenceSystem"/> keeps it in step afterwards).
-    ///
-    /// This is the fix for the load/reset case: without it, a genos was only ever
-    /// marked on a disconnect, so a server restart left every offline player's genos
-    /// decaying and undecided — exactly the state the offline-continuity rule exists
-    /// to prevent.
-    /// </summary>
-    private void EstablishAbsenceForLoadedPlayers()
-    {
-        if (world is null)
-            return;
 
-        var owned = new List<Entity>();
-        world.Query(in PlayerOwnedQuery, (Entity entity, ref PlayerControlled _) => owned.Add(entity));
 
-        foreach (var entity in owned)
-        {
-            if (!world.IsAlive(entity) || !world.Has<PlayerControlled>(entity))
-                continue;
-
-            if (string.IsNullOrWhiteSpace(world.Get<PlayerControlled>(entity).PlayerId))
-                continue;
-
-            if (!world.Has<Absent>(entity))
-                world.Add(entity, new Absent(tick));
-        }
-    }
-
-    private static readonly QueryDescription PlayerOwnedQuery =
-        new QueryDescription().WithAll<PlayerControlled>();
-
-    /// <summary>
-    /// One-time migration for saves created before the 2026-11 balance pass.
-    /// New saves are captured with <see cref="PersistedWorldState.BalanceBackfilled"/>
-    /// set, so this only runs for legacy snapshots.
-    /// </summary>
-    private void BackfillBalanceStock(PersistedWorldState state, long tick)
-    {
-        var living = economy!.Life.Index.TotalLiving;
-        var pensionSeed = economy.Options.SeededPensionFundPerGenos * living;
-        if (!economy.Pension.Balance.IsPositive && pensionSeed.IsPositive &&
-            economy.Government.Balance >= pensionSeed)
-        {
-            economy.Government.Balance -= pensionSeed;
-            economy.Pension.Balance += pensionSeed;
-            economy.Ledger.Record(
-                Guid.NewGuid(),
-                tick,
-                LedgerKind.PensionContribution,
-                EconomyAccountIds.Government,
-                EconomyAccountIds.PensionFund,
-                pensionSeed,
-                "restore.pension.backfill");
-        }
-
-        var companies = new List<Entity>();
-        world!.Query(in new QueryDescription().WithAll<CompanyName, NetworkId>(),
-            (Entity entity, ref CompanyName _, ref NetworkId _) => companies.Add(entity));
-        companies.Sort((a, b) =>
-        {
-            var hasA = networkIds.TryGetNetworkId(a, out var idA);
-            var hasB = networkIds.TryGetNetworkId(b, out var idB);
-            if (hasA && hasB)
-                return idA.Value.CompareTo(idB.Value);
-            return a.Id.CompareTo(b.Id);
-        });
-
-        var companyOwnedProperties = 0;
-        world!.Query(in new QueryDescription().WithAll<Property>(),
-            (ref Property property) =>
-            {
-                if (property.Owner != Entity.Null)
-                    companyOwnedProperties++;
-            });
-
-        if (companyOwnedProperties == 0 && companies.Count > 0)
-        {
-            var basicProperties = new List<Entity>();
-            world!.Query(in new QueryDescription().WithAll<Property>(),
-                (Entity entity, ref Property property) =>
-                {
-                    if (property.Owner == Entity.Null && !property.IsShelter &&
-                        property.Name.Contains("Basic", StringComparison.OrdinalIgnoreCase))
-                        basicProperties.Add(entity);
-                });
-
-            for (var i = 0; i < basicProperties.Count; i++)
-            {
-                var owner = companies[i % companies.Count];
-                economy.Housing.SetPropertyOwner(basicProperties[i], owner);
-                var data = world!.Get<Property>(basicProperties[i]);
-                data.Owner = owner;
-                world.Get<Property>(basicProperties[i]) = data;
-            }
-        }
-
-        // Legacy saves keep the old 2-company stock. Run one growth year now;
-        // subsequent years are handled by the registered JobGrowthSystem.
-        new JobGrowthSystem(world!, networkIds, economy, employmentIndex!, mapContext).Update(tick);
-
-        state.BalanceBackfilled = true;
-    }
 }
 /// <summary>Why an operator placement did or did not happen (GLF-88).</summary>
 public enum AdminPlaceGenosOutcome

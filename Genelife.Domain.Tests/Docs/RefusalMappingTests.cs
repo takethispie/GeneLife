@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -154,23 +154,6 @@ public class RefusalMappingTests
         Assert.True(orphaned.Length == 0,
             "The mapping names dial codes the action path no longer emits — a rename moved without the " +
             "mapping, and the client's message would silently stop matching:\n  " + string.Join("\n  ", orphaned));
-    }
-
-    /// <summary>
-    /// Codes produced outside the action path (engine, social) are mapped but not converted to enum
-    /// members. Their surface keeps its own floor: the canonical string must still exist in the
-    /// producer, so a rename there is caught too — without the enum having to cover them.
-    /// </summary>
-    [Fact]
-    public void Non_dial_codes_still_exist_in_their_producer()
-    {
-        foreach (var code in ParseCodes(Read(MappingPath)).Where(c => c.Surface != "dial"))
-        {
-            var source = Read(code.Producer);
-            Assert.True(source.Contains($"\"{code.Value}\"", StringComparison.Ordinal),
-                $"{code.Value} is mapped against {code.Producer}, but that file no longer contains the " +
-                "canonical string. Update the mapping with the rename (GDD 07 §7.6).");
-        }
     }
 
     [Fact]

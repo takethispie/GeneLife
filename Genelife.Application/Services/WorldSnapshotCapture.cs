@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Arch.Core;
@@ -54,14 +54,26 @@ public sealed record WorldSaveSnapshot(
     double CaptureMilliseconds,
     double WorstSliceMilliseconds);
 
-public partial class SimulationEngine
+/// <summary>
+/// The periodic world-save state machine: requests, the bounded slice-per-tick capture and
+/// the result hand-off. It owns the capture state and never takes the world lock — the
+/// engine drives <see cref="BeginSlice"/>, steps the capture inside its own write-lock
+/// scope and reports the outcome back through <see cref="CompleteSlice"/>.
+/// </summary>
+internal sealed class WorldSnapshotCapture
 {
     /// <summary>
     /// Entities materialised per tick while a periodic save is capturing. Small enough
     /// that one slice stays far inside the tick budget, large enough that an 11k-entity
     /// world is captured in a couple of seconds.
     /// </summary>
-    public const int DefaultSnapshotSliceEntities = 256;
+    public const int DefaultSnapshotSliceEntities = SimulationEngine.DefaultSnapshotSliceEntities;
+
+    private readonly SimulationEngine engine;
+
+    public WorldSnapshotCapture(SimulationEngine engine) => this.engine = engine;
+
+    private static ulong GetNetworkId(World world, Entity entity) => SimulationEngine.GetNetworkId(world, entity);
 
     private readonly object snapshotCaptureGate = new();
     private IncrementalSnapshot? activeSnapshotCapture;
@@ -130,61 +142,48 @@ public partial class SimulationEngine
         result?.TrySetResult(null);
     }
 
-    /// <summary>
-    /// Runs one bounded slice of the requested capture. Called by the tick thread at the
-    /// end of every tick, so the world lock is taken for a slice and never for the whole
-    /// world. No-op when nothing was requested.
-    /// </summary>
-    private void AdvanceSnapshotCapture()
-    {
-        // Hot path: a tick with no capture pending must not take a lock at all.
-        if (Volatile.Read(ref snapshotCaptureActive) == 0)
-            return;
+    /// <summary>True when a capture is requested or already in flight. Lock-free hot path.</summary>
+    public bool HasWork => Volatile.Read(ref snapshotCaptureActive) != 0;
 
-        IncrementalSnapshot? capture;
+    /// <summary>
+    /// Starts the capture the tick asked for, if the request is still pending. The engine
+    /// calls this from its tick and steps the returned capture inside its write lock.
+    /// </summary>
+    public IncrementalSnapshot? BeginSlice(
+        World world,
+        IWorldPersistence? worldPersistence,
+        Genelife.Components.Employment.EmploymentIndex? employmentIndex)
+    {
         lock (snapshotCaptureGate)
         {
-            if (snapshotRequested && activeSnapshotCapture is null && world is not null && snapshotNetworkIds is not null)
+            if (snapshotRequested && activeSnapshotCapture is null)
             {
                 snapshotRequested = false;
                 activeSnapshotCapture = new IncrementalSnapshot(
-                    this,
+                    engine,
                     world,
-                    snapshotNetworkIds,
+                    snapshotNetworkIds!,
                     snapshotSliceEntities,
                     worldPersistence,
                     employmentIndex);
             }
 
-            capture = activeSnapshotCapture;
+            return activeSnapshotCapture;
         }
+    }
 
-        if (capture is null)
-            return;
-
-        var sliceStart = Stopwatch.GetTimestamp();
-        bool finished;
-        try
-        {
-            using (WriteLock())
-            {
-                finished = capture.Step();
-            }
-        }
-        catch (Exception ex)
-        {
-            AbandonSnapshotWithError(ex);
-            return;
-        }
-
-        capture.RecordSliceMilliseconds(Stopwatch.GetElapsedTime(sliceStart).TotalMilliseconds);
-
+    /// <summary>Publishes the finished capture — or waits for the next slice.</summary>
+    public void CompleteSlice(IncrementalSnapshot capture, bool finished)
+    {
         if (!finished)
             return;
 
         TaskCompletionSource<WorldSaveSnapshot?>? result;
         lock (snapshotCaptureGate)
         {
+            if (!ReferenceEquals(activeSnapshotCapture, capture))
+                return;
+
             activeSnapshotCapture = null;
             snapshotNetworkIds = null;
             result = pendingSnapshotResult;
@@ -195,7 +194,8 @@ public partial class SimulationEngine
         result?.TrySetResult(capture.ToResult());
     }
 
-    private void AbandonSnapshotWithError(Exception ex)
+    /// <summary>Drops the in-flight capture after a failed slice, faulting the waiting save.</summary>
+    public void Fail(Exception ex)
     {
         TaskCompletionSource<WorldSaveSnapshot?>? result;
         lock (snapshotCaptureGate)
@@ -221,7 +221,7 @@ public partial class SimulationEngine
     /// save, and it is the trade that keeps the world lock free for the tick loop. No lock
     /// is ever held across a slice boundary.
     /// </summary>
-    private sealed class IncrementalSnapshot
+    internal sealed class IncrementalSnapshot
     {
         private readonly SimulationEngine owner;
         private readonly World world;
@@ -275,7 +275,7 @@ public partial class SimulationEngine
             this.world = world;
             this.networkIds = networkIds;
             this.sliceSize = Math.Max(1, sliceSize);
-            this.pinnedTick = Volatile.Read(ref owner.tick);
+            this.pinnedTick = owner.TickUnlocked;
             batchBuilder = worldPersistence is not null && employmentIndex is not null
                 ? worldPersistence.BeginBuild(world, employmentIndex)
                 : null;
@@ -963,7 +963,7 @@ public partial class SimulationEngine
         /// </summary>
         private void Complete()
         {
-            var economy = owner.economy!;
+            var economy = owner.EconomyUnlocked!;
 
             foreach (var (postingEntity, posting, nid) in postingCandidates)
             {
@@ -1212,7 +1212,7 @@ public partial class SimulationEngine
 
             var mapState = new PersistedMap();
             var persistedPlacements = new List<PersistedPlacement>();
-            var mapContext = owner.mapContext;
+            var mapContext = owner.MapContextUnlocked;
             if (mapContext is not null)
             {
                 var options = mapContext.Options;
@@ -1246,7 +1246,7 @@ public partial class SimulationEngine
 
             var playerProfiles = new List<PersistedPlayerProfile>();
             var playerLives = new List<PersistedPlayerLife>();
-            var playerRegistry = owner.playerRegistry;
+            var playerRegistry = owner.PlayerRegistryUnlocked;
             foreach (var profile in playerRegistry.All().OrderBy(p => p.PlayerId, StringComparer.Ordinal))
             {
                 playerProfiles.Add(new PersistedPlayerProfile
@@ -1339,7 +1339,7 @@ public partial class SimulationEngine
                 playerLives.Add(life);
             }
 
-            var socialSnapshot = owner.socialGraph.Export();
+            var socialSnapshot = owner.SocialGraphUnlocked.Export();
             var socialEdges = socialSnapshot.Edges
                 .Select(edge => new PersistedSocialEdge
                 {
@@ -1375,7 +1375,7 @@ public partial class SimulationEngine
                     CreatedTick = restriction.CreatedTick
                 })
                 .ToList();
-            var socialPrivacy = owner.socialPrivacy;
+            var socialPrivacy = owner.SocialPrivacyUnlocked;
             if (socialPrivacy is not null)
             {
                 foreach (var profile in playerRegistry.All())
@@ -1390,7 +1390,7 @@ public partial class SimulationEngine
                     FriendsOnlyMessages = setting.FriendsOnlyMessages
                 })
                 .ToList() ?? [];
-            var relationshipInvitations = owner.playerRelationships?.ExportInvitations()
+            var relationshipInvitations = owner.PlayerRelationshipsUnlocked?.ExportInvitations()
                 .Select(invitation => new PersistedPlayerRelationshipInvitation
                 {
                     Id = invitation.Id,
@@ -1412,11 +1412,11 @@ public partial class SimulationEngine
                 EconomyOptions = economy.Options,
                 HousingOptions = economy.HousingOptions,
                 GeneticsOptions = economy.Genetics,
-                RelationshipOptions = owner.relationshipOptions,
-                ReproductionOptions = owner.reproductionOptions,
-                FamilyHousingPolicy = owner.familyHousingPolicy,
-                InheritanceOptions = owner.inheritanceOptions,
-                GuardianshipOptions = owner.guardianshipOptions,
+                RelationshipOptions = owner.RelationshipOptionsUnlocked,
+                ReproductionOptions = owner.ReproductionOptionsUnlocked,
+                FamilyHousingPolicy = owner.FamilyHousingPolicyUnlocked,
+                InheritanceOptions = owner.InheritanceOptionsUnlocked,
+                GuardianshipOptions = owner.GuardianshipOptionsUnlocked,
                 AttractionModelVersion = AttractionCoefficients.CurrentVersion,
                 Map = mapState,
                 Placements = persistedPlacements,
