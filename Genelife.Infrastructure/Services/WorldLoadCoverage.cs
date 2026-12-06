@@ -384,38 +384,132 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "pregnancy",
             "PregnancyDocument",
-            "PersistedWorldState.Pregnancies",
+            "PersistedWorldState.Pregnancies (written, NOT read since P1n)",
             [
-                Snapshot("NetworkId", "PersistedPregnancy"),
-                Snapshot("Pregnancy", "PersistedPregnancy"),
+                Document("NetworkId", "PregnancyDocument.PregnancyNetworkId (pregnancy_started)"),
+                Document("Pregnancy", "PregnancyDocument (pregnancy_started / pregnancy_progressed / pregnancy_lost / pregnancy_cancelled / birth_recorded)"),
+                Document("Pregnancy.CarryingParent", "PregnancyDocument.CarryingParentNetworkId (pregnancy_started) resolved against GenosDocument; an unresolved pregnancy naming a genos with no document refuses"),
+                Document("Pregnancy.OtherParent", "PregnancyDocument.OtherParentNetworkId (pregnancy_started) resolved against GenosDocument; an unresolved pregnancy naming a genos with no document refuses"),
+                Document("Pregnancy.CarePaid / CareArrears / CareMonths / MissedCareMonths / Complications", "PregnancyDocument (pregnancy_progressed after-values — the month's care pass is their only writer)"),
+                Derived("Pregnancy.Status (ReadyToBirth)", "Active && tick >= DueTick, the comparison PregnancySystem sets it with and BirthSystem births it on"),
+                Derived("Pregnancy.ChildrenExpected", "one, which every creation site sets and nothing moves"),
             ],
-            "The document holds identity, parents, dates, risk, status and money, but not " +
-            "HealthAtConception, Complications, LastProgressTick, CareMonths or MissedCareMonths — all " +
-            "rewritten by the pregnancy system and stated by no fact. Snapshot-sourced until the " +
-            "document carries them."),
+            "P1n: every pregnancy component is produced by PregnancyDocument and the facts its projection folds, and the " +
+            "loader reads no pregnancy field from the world snapshot — the blob's pregnancies collection is still " +
+            "written (P2 removes it) but is no longer read at load. What the family was missing was not a document " +
+            "(it existed) but facts: pregnancy_started carried no HealthAtConception and nothing stated the monthly " +
+            "care at all, so five columns had no writer — pregnancy_started now states the health at conception, and " +
+            "pregnancy_progressed carries the month's after-values (care paid and owed, months, missed months, " +
+            "complications), emitted before the loss roll so a pregnancy's final month still records the care it was " +
+            "given. ReadyToBirth is DERIVED on purpose rather than given a fact: the writer sets it on the one " +
+            "comparison both readers make, so a fact would restate DueTick. A resolved pregnancy whose parent was " +
+            "destroyed is history and is counted and dropped; an UNRESOLVED one naming a parent with no document " +
+            "refuses by name, because a live pregnancy cannot outlive a parent."),
 
         new EntityLoadCoverage(
             "estate",
             "EstateDocument",
-            "PersistedWorldState.EstateQueue",
+            "PersistedWorldState.EstateQueue (written, NOT read since P1n)",
             [
-                Snapshot("NetworkId", "PersistedEstateRequest"),
-                Snapshot("EstateRequest", "PersistedEstateRequest"),
+                Document("EstateRequest.Genos", "EstateDocument.DeceasedNetworkId (estate_settlement_requested) resolved against GenosDocument; an estate whose genos has no document refuses"),
+                Document("EstateRequest", "EstateDocument (estate_settlement_requested states the whole request; estate_settled closes it)"),
+                Document("EstateRequest.Household / Unit / OwnedUnit", "EstateDocument.HouseholdNetworkId / UnitNetworkId / OwnedUnitNetworkId (estate_settlement_requested)"),
+                Document("EstateRequest.Heirs", "EstateDocument.HeirNetworkIds (estate_settlement_requested) — the death pass's decision, re-derived at settlement only when the index is available"),
+                Document("estate settlement summary", "EstateDocument (estate_settled / inheritance_paid / escheat_recorded / trust_opened)"),
             ],
-            "EstateDocument is a settlement summary (assets, debts, distributed, escheat); the queue the " +
-            "restore replays also carries the heir list and the pending-settlement state. " +
-            "Snapshot-sourced until the document carries the queue."),
+            "P1n: the estate queue is the one place in this family that is NOT a per-tick transient. DeathProcessingSystem " +
+            "queues a request and EstateSettlementSystem settles it on a MONTHLY cadence, so a death's estate waits up to " +
+            "a month and a save can catch it waiting — which is why the queue's content is stated rather than dropped. " +
+            "estate_settlement_requested carried only the genos and the tick; it now carries the whole EstateRequest " +
+            "(household, unit, owned unit, name, age, cause, both arrears in cents, and the heir list), because none of " +
+            "it is derivable at load: the heirs are resolved after the partnerships have ended and the arrears are read " +
+            "once, at the death, as the estate's debts. The summary columns the settlement writes are the settlement's " +
+            "own facts. The blob's estateQueue collection is still written (P2 removes it) but is no longer read."),
 
         new EntityLoadCoverage(
             "trust",
-            null,
-            "PersistedWorldState.Trusts",
+            "TrustDocument",
+            "PersistedWorldState.Trusts (written, NOT read since P1n)",
             [
-                Snapshot("NetworkId", "PersistedTrust"),
-                Snapshot("TrustAccount", "PersistedTrust"),
+                Document("NetworkId", "TrustDocument.TrustNetworkId (trust_opened)"),
+                Document("TrustAccount", "TrustDocument (trust_opened / trust_guardian_reassigned)"),
+                Document("TrustAccount.Beneficiary", "TrustDocument.BeneficiaryNetworkId (trust_opened) resolved against GenosDocument; a trust whose beneficiary has no document refuses"),
+                Document("TrustAccount.Guardian", "TrustDocument.GuardianNetworkId (trust_opened / trust_guardian_reassigned) resolved against GenosDocument; a trust whose guardian has no document refuses — 0 is the stated no-guardian value"),
+                Derived("TrustAccount.Balance", "the ledger fold: trust_opened states the opening balance the deposit leg funded (that leg is written before the trust exists), and each TrustRelease leg subtracts the money that left — TrustService is the single writer and writes a leg for every movement"),
             ],
-            "No document, although TrustOpened/TrustReleased are facts: the release age and the balance " +
-            "accrue per tick. Snapshot-sourced."),
+            "P1n: every trust component is produced by TrustDocument and its facts, and the loader reads no trust field " +
+            "from the world snapshot — the blob's trusts collection is still written (P2 removes it) but is no longer " +
+            "read. THE BALANCE IS THE PHASE'S FINDING and it was already event-sourced: TrustService is the single writer " +
+            "of TrustAccount.Balance and it records a ledger entry for every movement, so the trust's money is a fold of " +
+            "the legs it is a party to, exactly as a company's cash is (P1g) — the old coverage note's claim that the " +
+            "balance accrues per tick was wrong. What the facts were missing: trust_opened carried no ReleaseAgeTicks, " +
+            "and the guardian pointer's replacement when a guardian dies emitted NOTHING (trust_guardian_reassigned is " +
+            "new), so a reloaded trust pointed at a dead genos and the guard would have refused it by name. A released " +
+            "trust has no document: trust_released deletes it, because the service destroys the entity."),
+
+        new EntityLoadCoverage(
+            "state care",
+            "StateCareDocument (keyed by the child it belongs to)",
+            "PersistedWorldState.StateCare (written, NOT read since P1n)",
+            [
+                Document("StateCare", "StateCareDocument (state_care_opened / state_care_closed)"),
+                Document("StateCare.Child", "StateCareDocument.ChildNetworkId resolved against GenosDocument; a placement whose child has no document refuses"),
+                Document("StateCare.SinceTick / MonthlyCostCents", "StateCareDocument (state_care_opened states both)"),
+            ],
+            "P1n: StateCare is a component OF THE CHILD — GuardianshipService adds it to the minor when nobody can take " +
+            "them and removes it when someone does — so the child's network id is the document's identity and the " +
+            "placement has no id of its own, exactly the shape HouseholdMeterDocument has on its household (P1e). TWO " +
+            "existing facts state the whole placement and neither needed extending: state_care_opened carries the since " +
+            "tick and the monthly cost, state_care_closed ends it and the document goes with the component. " +
+            "MonthlyCostCents is stated, NOT a policy read: it is GuardianshipOptions.StateCareMonthlyCost at the " +
+            "moment of the placement, and reading the option at load would silently reprice every existing placement " +
+            "whenever the setting changed. GuardianshipOptions and InheritanceOptions are SETTINGS, not entity state, " +
+            "and stay world-scoped snapshot fields. The guardian edge a placement closes into is a Relationship (P1f's " +
+            "document), not a second state-care fact: guardianship_assigned names the guardian, and the edge it creates " +
+            "is what the RelationshipIndex is rebuilt from."),
+
+        new EntityLoadCoverage(
+            "family invitation",
+            "FamilyInvitationDocument (keyed by the invitation's Guid)",
+            "PersistedWorldState.FamilyInvitations (written, NOT read since P1n)",
+            [
+                Document("FamilyInvitation.Id", "FamilyInvitationDocument.Id (player_invited) — the Guid the world mints and the client answers with"),
+                Document("FamilyInvitation", "FamilyInvitationDocument (player_invited / player_invitation_responded)"),
+                Document("FamilyInvitation.From / To", "FamilyInvitationDocument.FromGenosNetworkId / ToGenosNetworkId (player_invited) resolved against GenosDocument; an invitation whose party is gone is counted and dropped, not refused"),
+                Derived("FamilyInvitation.Status (Expired)", "tick > ExpiresTick — the comparison every reader makes; nothing writes Expired, so the document carries the deadline and the load restores the status a fact stated"),
+            ],
+            "P1n: an invitation carries an identity (a Guid) and a lifetime it is resolved by, so it gets its own document " +
+            "rather than a list on either genos's — the same decision SocialRequestDocument made (P1f). The facts already " +
+            "existed (player_invited / player_invitation_responded) but ONE OF THEM WAS AMBIGUOUS: player_invited is " +
+            "emitted both for this entity and for the player-keyed PlayerRelationshipInvitation, which has no entity at " +
+            "all, so the fact now carries the entity's network id and the fold writes a document only for the non-zero " +
+            "one — otherwise a player-keyed invitation would have been rebuilt as an entity the world never had. " +
+            "player_invitation_responded applies only to a document that exists, the same split by another route. " +
+            "Expiry is derived at read and deliberately not written into the component at load: one of the two " +
+            "lookups tests the status alone, so materialising Expired would change behaviour across a restart. An " +
+            "invitation whose party was destroyed is counted and dropped — invitations are never destroyed either, and " +
+            "the family reads them by the entity they target."),
+
+        new EntityLoadCoverage(
+            "player profile",
+            "PlayerDocument (the profile columns) — no second player document",
+            "PersistedWorldState.PlayerProfiles (written, NOT read since P1n)",
+            [
+                Document("PlayerProfile", "PlayerDocument (player_profile_created / player_command_applied / genos_died / player_awaiting_continuation / player_continuation_applied / player_respawn_child_created)"),
+                Document("PlayerProfile.PlayerId", "PlayerDocument.Id — the document's identity IS the player id, which is why the profile folds here"),
+                Derived("PlayerProfile.LastGenosTraits", "the last life's own GenosDocument trait payload (the same values, not a second copy)"),
+            ],
+            "P1n: PersistedPlayerProfile was a second row per player keyed by the player id, which is exactly the identity " +
+            "PlayerDocument already has, so it folds into that document rather than a new one — the argument P1f made " +
+            "for the social settings and the edges. Four facts state its columns: player_profile_created the creation " +
+            "tick, player_command_applied the last action tick, genos_died the previous life's name, age, household and " +
+            "death tick, player_continuation_applied the clear after a continuation attaches the new life. Two things " +
+            "had no fact at all: the pending respawn child (player_respawn_child_created is new — child_born and " +
+            "birth_recorded describe the child's parents, not the player's pointer at it) and LastGenosTraits, which is " +
+            "DERIVED from the dead genos's own document instead of being stored twice. LastSequence is carried and " +
+            "folded from nothing because NOTHING WRITES IT — no code assigns it, so it is always 0; the finding is " +
+            "stated rather than fixed. PlayerLives and PlayerRelationshipInvitations are not this entry and are still " +
+            "read from the snapshot."),
     ];
 
     /// <summary>

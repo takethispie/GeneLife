@@ -250,6 +250,12 @@ internal sealed class PlayerIdentity
             ? TraitsPayload.From(world.Get<Traits>(child.Entity),
                 Genelife.Appearance.AppearanceDescriptor.CurrentVersion)
             : null;
+        // P1n: the player's pointer at the child it is waiting on, which neither of the child's own facts states.
+        economy.Emit(new PlayerRespawnChildCreated(
+            playerId,
+            profile.LastGenosNetworkId,
+            childNetworkId,
+            tick));
         economy.Emit(new BirthRecorded(childNetworkId, 0, child.Name, tick, childTraits));
 
         return AttachRespawnChild(playerId, profile, child.Entity);

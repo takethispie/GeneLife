@@ -15,6 +15,8 @@ public sealed partial class PlayerProjection : EventProjection
     {
         var doc = await GetOrCreate(ops, e.PlayerId);
         doc.GenosNetworkId = e.GenosNetworkId;
+        // P1n: the profile's own creation tick, which no column carried before the profile folded onto this document.
+        doc.CreatedTick = e.Tick;
         doc.UpdatedTick = e.Tick;
         doc.UpdatedAt = DateTimeOffset.UtcNow;
         ops.Store(doc);
@@ -97,6 +99,14 @@ public sealed partial class PlayerProjection : EventProjection
         doc.GenosNetworkId = e.NewGenosNetworkId;
         doc.Employed = false;
         doc.Housed = false;
+        // P1n: a continuation attaches the pending respawn child and clears the previous life's record, which is
+        // exactly what PlayerIdentity.AttachRespawnChild does to the profile — so the document must clear it too or
+        // a reloaded player would still point at a child they already control.
+        doc.PendingRespawnGenosNetworkId = 0;
+        doc.LastGenosName = null;
+        doc.LastGenosAge = 0;
+        doc.LastGenosHouseholdNetworkId = 0;
+        doc.LastGenosDeathTick = 0;
         doc.UpdatedTick = e.Tick;
         doc.UpdatedAt = DateTimeOffset.UtcNow;
         ops.Store(doc);
@@ -111,6 +121,8 @@ public sealed partial class PlayerProjection : EventProjection
         doc.LastCommandStatus = e.Status;
         doc.LastCommandCode = e.Code;
         doc.LastCommandTick = e.Tick;
+        // P1n: PlayerProfile.LastActionTick is the tick of the last action the world applied.
+        doc.LastActionTick = e.Tick;
         if (string.Equals(e.Status, "Applied", StringComparison.Ordinal))
             doc.CommandsApplied++;
         doc.UpdatedTick = e.Tick;

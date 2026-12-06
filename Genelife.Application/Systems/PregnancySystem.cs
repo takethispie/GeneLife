@@ -124,6 +124,28 @@ public sealed class PregnancySystem : ISimulationSystem
                 tick);
             service.Progress(entity, tick, risk);
 
+            var monthsRemaining = Math.Max(
+                0,
+                (int)Math.Ceiling((data.DueTick - tick) / (double)economy.Clock.TicksPerMonth));
+
+            // P1n: the month's care and progress are stated BEFORE the loss roll, and with their after-values, so the
+            // final month of a pregnancy that ends in a loss still records the care it was given. The values come off
+            // the component the two calls above just wrote ("what this pass left"), which is what PregnancyService
+            // is the single writer of.
+            if (service.TryRead(entity, out var after))
+            {
+                economy.Emit(new PregnancyProgressed(
+                    NetworkIdOf(entity),
+                    risk,
+                    monthsRemaining,
+                    tick,
+                    after.CarePaid.Cents,
+                    after.CareArrears.Cents,
+                    after.CareMonths,
+                    after.MissedCareMonths,
+                    after.Complications));
+            }
+
             var monthKey = $"{economy.Clock.YearOf(tick)}.{economy.Clock.MonthOfYear(tick)}";
             var lossRoll = economy.Random
                 .For($"reproduction.risk.{NetworkIdOf(entity)}.{monthKey}")
@@ -132,17 +154,7 @@ public sealed class PregnancySystem : ISimulationSystem
             {
                 service.Lose(entity, tick);
                 economy.Emit(new PregnancyLost(NetworkIdOf(entity), "risk", tick));
-                continue;
             }
-
-            var monthsRemaining = Math.Max(
-                0,
-                (int)Math.Ceiling((data.DueTick - tick) / (double)economy.Clock.TicksPerMonth));
-            economy.Emit(new PregnancyProgressed(
-                NetworkIdOf(entity),
-                risk,
-                monthsRemaining,
-                tick));
         }
     }
 

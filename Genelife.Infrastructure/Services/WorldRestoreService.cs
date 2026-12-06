@@ -34,6 +34,8 @@ namespace Genelife.Api.Services;
 /// <item>build every property, unit and household meter from its document the same way (P1e);</item>
 /// <item>build every relationship edge and the player-keyed social state from their documents (P1f);</item>
 /// <item>build every company, office, posting, application and loan from its document the same way (P1g);</item>
+/// <item>build every pregnancy, trust, state-care placement, family invitation, queued estate and player profile from
+/// its document the same way (P1n, see <c>WorldRestoreService.Family.cs</c>);</item>
 /// <item>hand the state to the engine, which builds the world and rebuilds the derived indices.</item>
 /// </list>
 ///
@@ -102,6 +104,21 @@ namespace Genelife.Api.Services;
 /// </para>
 ///
 /// <para>
+/// <b>P1n: the estate and family family loads from documents too.</b> <c>Pregnancy</c>, <c>TrustAccount</c>,
+/// <c>StateCare</c>, <c>FamilyInvitation</c>, the estate queue's <c>EstateRequest</c> rows and the player profiles are
+/// built here from <see cref="PregnancyDocument"/>, <see cref="TrustDocument"/>, <see cref="StateCareDocument"/>,
+/// <see cref="FamilyInvitationDocument"/>, <see cref="EstateDocument"/> and the players' own
+/// <see cref="PlayerDocument"/>s — see <c>WorldRestoreService.Family.cs</c> for the per-component account, the two
+/// derived values and every refusal — and the blob's <c>Pregnancies</c>, <c>Trusts</c>, <c>StateCare</c>,
+/// <c>FamilyInvitations</c>, <c>EstateQueue</c> and <c>PlayerProfiles</c> collections are still <b>written</b> and are
+/// <b>no longer read</b> at load. Two collections of the family's neighbourhood do <b>not</b> move, and each says why:
+/// <c>MortalityLog</c> is world-scoped history that the population metrics read at load (and that every
+/// <c>genos_died</c> restates, so it is a stated P2 debt rather than this phase's), and <c>PlayerLives</c> /
+/// <c>PlayerRelationshipInvitations</c> are the player-keyed life and invitation state that is still read from the
+/// snapshot.
+/// </para>
+///
+/// <para>
 /// <b>One stated non-refusal on the meter.</b> A meter document is created by the household's first reading
 /// (the generator emits one) and deleted when the household dissolves, so a meter with no household is a
 /// refusal — but a <i>household</i> with no meter document is not. A household formed after the last reading
@@ -157,6 +174,12 @@ public sealed partial class WorldRestoreService : IWorldLoader
         var postingDocuments = await session.Query<JobPostingDocument>().ToListAsync();
         var applicationDocuments = await session.Query<JobApplicationDocument>().ToListAsync();
         var loanDocuments = await session.Query<LoanDocument>().ToListAsync();
+        // P1n: the estate and family family's documents.
+        var pregnancyDocuments = await session.Query<PregnancyDocument>().ToListAsync();
+        var trustDocuments = await session.Query<TrustDocument>().ToListAsync();
+        var stateCareDocuments = await session.Query<StateCareDocument>().ToListAsync();
+        var invitationDocuments = await session.Query<FamilyInvitationDocument>().ToListAsync();
+        var estateDocuments = await session.Query<EstateDocument>().ToListAsync();
 
         var genosById = IndexByNetworkId(genosDocuments, document => document.NetworkId, notes, "GenosDocument");
         var companiesById = IndexByNetworkId(companyDocuments, document => document.NetworkId, notes, "CompanyDocument");
@@ -224,6 +247,35 @@ public sealed partial class WorldRestoreService : IWorldLoader
 
         var loans = BuildLoans(snapshot, loanDocuments, companiesById, notes);
         snapshot.Loans = loans;
+
+        // ---- P1n: the estate and family family, from its documents alone ---------------------------------
+        var snapshotPregnancies = snapshot.Pregnancies.Count;
+        var snapshotTrusts = snapshot.Trusts.Count;
+        var snapshotStateCare = snapshot.StateCare.Count;
+        var snapshotInvitations = snapshot.FamilyInvitations.Count;
+        var snapshotEstateQueue = snapshot.EstateQueue.Count;
+        var snapshotPlayerProfiles = snapshot.PlayerProfiles.Count;
+
+        var (pregnancies, droppedPregnancies) =
+            BuildPregnancies(snapshot, pregnancyDocuments, genosById, notes);
+        snapshot.Pregnancies = pregnancies;
+
+        var trusts = BuildTrusts(snapshot, trustDocuments, genosById, notes);
+        snapshot.Trusts = trusts;
+
+        var stateCare = BuildStateCare(snapshot, stateCareDocuments, genosById, notes);
+        snapshot.StateCare = stateCare;
+
+        var (invitations, droppedInvitations) =
+            BuildFamilyInvitations(snapshot, invitationDocuments, genosById, notes);
+        snapshot.FamilyInvitations = invitations;
+
+        var estateQueue = BuildEstateQueue(snapshot, estateDocuments, genosById, notes);
+        snapshot.EstateQueue = estateQueue;
+
+        var playerProfiles =
+            BuildPlayerProfiles(snapshot, playerDocuments, genosById, notes, out var derivedProfileTraits);
+        snapshot.PlayerProfiles = playerProfiles;
 
         // The genos half of the state is replaced, not merged: the document is the carrier. The snapshot's
         // Genoses collection is deliberately not consulted (P1c) and is not handed to the engine.
@@ -326,6 +378,49 @@ public sealed partial class WorldRestoreService : IWorldLoader
                   "the snapshot on purpose: it is COMPANY-scoped (EconomyContext keys it by company) but it is a " +
                   "transient buffer of consumer demand settled every pay cycle, and stating it per sale would add " +
                   "one fact per purchase to a log that empties the buffer again a cycle later (P2 debt).");
+
+        notes.Add($"family: {pregnancies.Count} pregnancy/pregnancies, {trusts.Count} trust(s), {stateCare.Count} " +
+                  $"state-care placement(s) and {invitations.Count} family invitation(s) built from their documents; " +
+                  $"the snapshot's {snapshotPregnancies}/{snapshotTrusts}/{snapshotStateCare}/" +
+                  $"{snapshotInvitations} record(s) were not read " +
+                  $"({droppedPregnancies} resolved pregnancy/pregnancies and {droppedInvitations} invitation(s) were " +
+                  "folded but not restored)");
+        notes.Add("family: the blob's pregnancies, trusts, stateCare and familyInvitations collections are still " +
+                  "written and are no longer read at load (P1n; P2 removes them from the save schema). A pregnancy's " +
+                  "ReadyToBirth status is DERIVED at load from DueTick — the same comparison PregnancySystem sets it " +
+                  "with and BirthSystem births it on — and an invitation's expiry is not a status at all: every reader " +
+                  "compares tick > ExpiresTick, so the document carries the deadline and the load restores the status a " +
+                  "fact stated. A trust's BalanceCents is the fold of the ledger legs the trust is a party to, exactly " +
+                  "as a company's balance is (P1g).");
+        notes.Add($"estates: {estateQueue.Count} queued settlement(s) built from EstateDocument, {snapshotEstateQueue} " +
+                  "snapshot record(s) not read; the blob's estateQueue collection is still written and is no longer " +
+                  "read at load (P1n; P2 removes it).");
+        notes.Add($"players: {playerProfiles.Count} profile(s) built from the players' own PlayerDocuments, " +
+                  $"{snapshotPlayerProfiles} snapshot profile record(s) not read, {derivedProfileTraits} with the last " +
+                  "life's traits derived from its GenosDocument; the blob's playerProfiles collection is still " +
+                  "written and is no longer read at load (P1n; P2 removes it). PlayerLives and " +
+                  "PlayerRelationshipInvitations are NOT in this family and are still read from the snapshot.");
+        notes.Add("mortality: the mortality log is world-scoped history, not entity state and not a per-entity " +
+                  "document — every field of a record is restated by genos_died — but the population metrics and " +
+                  "/api/simulation/lifecycle read it at load, so it stays in the snapshot's non-entity half and P2 " +
+                  "cannot drop it until the metrics fold the death facts instead.");
+        logger?.LogInformation(
+            "World load: {PregnancyCount} pregnancies, {TrustCount} trusts, {StateCareCount} state-care placements, " +
+            "{InvitationCount} family invitations, {EstateCount} queued estates and {ProfileCount} player profiles " +
+            "built from their documents (the snapshot's {SnapshotPregnancies}/{SnapshotTrusts}/{SnapshotStateCare}/" +
+            "{SnapshotInvitations}/{SnapshotEstates}/{SnapshotProfiles} record(s) were not read)",
+            pregnancies.Count,
+            trusts.Count,
+            stateCare.Count,
+            invitations.Count,
+            estateQueue.Count,
+            playerProfiles.Count,
+            snapshotPregnancies,
+            snapshotTrusts,
+            snapshotStateCare,
+            snapshotInvitations,
+            snapshotEstateQueue,
+            snapshotPlayerProfiles);
 
         foreach (var line in WorldLoadCoverage.Describe())
             notes.Add("coverage " + line);

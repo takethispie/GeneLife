@@ -63,13 +63,15 @@ public sealed class TrustService
             networkId.Value,
             amount,
             "estate.trust-deposit");
+        // P1n: no fact carried the release age, so a reloaded trust could not say when it would be released.
         economy.Emit(new TrustOpened(
             networkId.Value,
             NetworkIdOf(beneficiary),
             NetworkIdOf(guardian),
             amount.Cents,
             sourceGenosNetworkId,
-            tick));
+            tick,
+            releaseAgeTicks));
         return trust;
     }
 
@@ -166,6 +168,13 @@ public sealed class TrustService
 
             account.Guardian = replacement;
             world.Get<TrustAccount>(entity) = account;
+
+            // P1n: the pointer moved and nothing stated it, so a reloaded trust pointed at a dead guardian. A
+            // replacement of Entity.Null is "no guardian left" — a value the fact states as 0, not a missing row.
+            economy.Emit(new TrustGuardianReassigned(
+                NetworkIdOf(entity),
+                NetworkIdOf(replacement),
+                tick));
         }
     }
 

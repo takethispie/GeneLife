@@ -21,6 +21,16 @@ namespace Genelife.Api.Models;
 /// in the graph, so each direction is written on its own player's document and the loader flattens every
 /// document's list back into the directed edge list. Nothing is inferred at load and no edge is doubled.
 /// </para>
+///
+/// <para>
+/// <b>P1n: the player's <i>profile</i> lives here too.</b> <c>PersistedPlayerProfile</c> was a second row per player
+/// keyed by the player id — the very key this document <b>is</b> — so folding it in is not a new document but the same
+/// one carrying what it already had a key for. The columns P1n adds are the profile's own: when it was created, the
+/// last action it applied, the last life it lost (name, age, household, death tick) and the respawn child it is
+/// waiting on. <c>LastGenosTraits</c> is <b>not</b> a column: the profile's copy of the dead genos's traits is the same
+/// trait payload the genos's own <see cref="GenosDocument"/> carries, so the loader derives it from there rather than
+/// storing a second copy that could disagree.
+/// </para>
 /// </summary>
 public sealed class PlayerDocument
 {
@@ -75,4 +85,39 @@ public sealed class PlayerDocument
 
     /// <summary>The tick the social columns were last moved by a fact.</summary>
     public long SocialUpdatedTick { get; set; }
+
+    // ---- P1n: the player's profile, folded in from PersistedPlayerProfile ----------------------------
+
+    /// <summary>When the player profile was opened (<c>player_profile_created</c>).</summary>
+    public long CreatedTick { get; set; }
+
+    /// <summary>The tick of the last player command the world applied (<c>player_command_applied</c>).</summary>
+    public long LastActionTick { get; set; }
+
+    /// <summary>
+    /// <c>PlayerProfile.LastSequence</c>. Captured and restored since long before this phase and <b>written by
+    /// nothing</b> — no code assigns it, so it is always 0. It is carried so the column is stated rather than a
+    /// default, and the finding is recorded rather than fixed (what it was meant to sequence is not this family's
+    /// question).
+    /// </summary>
+    public long LastSequence { get; set; }
+
+    /// <summary>The previous life's name (<c>genos_died</c>).</summary>
+    public string? LastGenosName { get; set; }
+
+    /// <summary>The previous life's age (<c>genos_died</c>).</summary>
+    public int LastGenosAge { get; set; }
+
+    /// <summary>The household the previous life lived in (<c>genos_died</c>).</summary>
+    public ulong LastGenosHouseholdNetworkId { get; set; }
+
+    /// <summary>When the previous life died (<c>genos_died</c>). 0 means no life has been lost yet.</summary>
+    public long LastGenosDeathTick { get; set; }
+
+    /// <summary>
+    /// The respawn child created for this player while they await a continuation, 0 when none is pending
+    /// (<c>player_respawn_child_created</c>). It is a pointer of the player's, not a property of the child, which is
+    /// why it has a fact of its own rather than riding <c>child_born</c>.
+    /// </summary>
+    public ulong PendingRespawnGenosNetworkId { get; set; }
 }

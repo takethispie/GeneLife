@@ -73,6 +73,25 @@ public static class AggregateStreams
     private static string PlayerOrWorld(string playerId) =>
         string.IsNullOrWhiteSpace(playerId) ? WorldKey : Player(playerId);
 
+    /// <summary>
+    /// P1n: a trust. One entity per depositing estate, with its own network id and a lifetime (deposit at creation,
+    /// release and destruction) that no other aggregate owns, so the trust is the aggregate its facts belong to — the
+    /// same argument the loan identity makes for a company's loan.
+    /// </summary>
+    public static string Trust(ulong networkId) => "trust-" + networkId;
+
+    /// <summary>
+    /// P1n: a family invitation, keyed by the Guid the world mints for it. Both of the invitation's facts carry that
+    /// Guid — the creation and the response — so it is the invitation's stable identity even when the player-keyed
+    /// <c>PlayerRelationshipInvitation</c> is the one being resolved (that one has no network id at all). A Guid is
+    /// the aggregate key here for the reason P1g gave an application one: the invitation is what the facts are about,
+    /// it is created by one action and resolved by another, and it is answered by its id.
+    /// </summary>
+    public static string FamilyInvitation(Guid invitationId) => "family-invitation-" + invitationId.ToString("N");
+
+    private static string FamilyInvitationOrWorld(Guid invitationId) =>
+        invitationId == Guid.Empty ? WorldKey : FamilyInvitation(invitationId);
+
     /// <summary>The stream id for an aggregate key. Deterministic: the same key is the same stream, forever.</summary>
     public static Guid IdFor(string aggregateKey)
     {
@@ -137,6 +156,13 @@ public static class AggregateStreams
         GuardianshipAssigned e => Genos(e.ChildNetworkId),
         StateCareOpened e => Genos(e.ChildNetworkId),
         StateCareClosed e => Genos(e.ChildNetworkId),
+        // P1n: a trust is its own aggregate; an estate's request and settlement are the deceased genos's.
+        TrustOpened e => Trust(e.TrustNetworkId),
+        TrustGuardianReassigned e => Trust(e.TrustNetworkId),
+        TrustReleased e => Trust(e.TrustNetworkId),
+        // P1n: an invitation is keyed by the Guid both of its facts carry.
+        PlayerInvited e => FamilyInvitationOrWorld(e.InvitationId),
+        PlayerInvitationResponded e => FamilyInvitationOrWorld(e.InvitationId),
         SavingsDeposited e => Genos(e.GenosId),
         SavingsWithdrawn e => Genos(e.GenosId),
         SavingsInterestPaid e => Genos(e.GenosId),
@@ -232,7 +258,8 @@ public static class AggregateStreams
         LoanPaymentMissed e => Company(e.CompanyId),
         LoanDefaulted e => Company(e.CompanyId),
 
-        // ---- player-scoped facts (P1f) --------------------------------------------------------
+        // ---- player-scoped facts (P1f, and P1n's profile facts) --------------------------------
+        PlayerRespawnChildCreated e => PlayerOrWorld(e.PlayerId),
         // The social family: a mirrored edge emits one fact per direction, so each direction lands on its own
         // player's stream. A request, a restriction and a setting are all keyed by the player they are about.
         SocialEdgeFormed e => PlayerOrWorld(e.FromPlayerId),

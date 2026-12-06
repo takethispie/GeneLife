@@ -427,7 +427,8 @@ public sealed partial class PlayerActionService
             NetworkIdOf(other),
             tick,
             due,
-            tick));
+            tick,
+            health));
         economy.Emit(new ConceptionOccurred(
             NetworkIdOf(carrying),
             NetworkIdOf(other),

@@ -340,6 +340,20 @@ public sealed partial class RelationshipProjection : EventProjection
             });
 }
 
+/// <summary>
+/// The pregnancy fold (P1n, <c>docs/plans/event-sourced-world-state.md</c> §5). Identity, both parents and the dates come
+/// from <c>pregnancy_started</c> — which now also states the parent's health at conception — and everything the monthly
+/// pass moves comes from <c>pregnancy_progressed</c>'s after-values: the risk, the prenatal care paid and in arrears, the
+/// months counted and missed, the complications and the progress tick. The three resolutions are the facts that always
+/// stated them (<c>pregnancy_lost</c>, <c>pregnancy_cancelled</c>, and <c>birth_recorded</c> completing it).
+///
+/// <para>
+/// <b>Two values are not folded because they are not state:</b> <c>ReadyToBirth</c> is derived from <c>DueTick</c> (see
+/// <see cref="PregnancyDocument"/>), and <c>ChildrenExpected</c> is one at every creation site and moves nowhere. The
+/// care columns fold as after-values because <c>PregnancyService.RecordCare</c> is their only writer and one fact per
+/// pregnancy per month is emitted regardless of which of them moved.
+/// </para>
+/// </summary>
 public sealed partial class PregnancyProjection : EventProjection
 {
     public async Task Project(PregnancyStarted e, IDocumentOperations ops)
@@ -351,6 +365,9 @@ public sealed partial class PregnancyProjection : EventProjection
         doc.DueTick = e.DueTick;
         doc.Status = "Active";
         doc.ChildrenExpected = 1;
+        doc.HealthAtConception = e.HealthAtConception;
+        // PregnancyService.TryStart sets LastProgressTick = conceivedTick
+        doc.LastProgressTick = e.ConceivedTick;
         doc.UpdatedAt = DateTimeOffset.UtcNow;
         ops.Store(doc);
     }
@@ -359,6 +376,12 @@ public sealed partial class PregnancyProjection : EventProjection
     {
         var doc = await GetOrCreate(ops, e.PregnancyNetworkId);
         doc.RiskBasisPoints = e.RiskBasisPoints;
+        doc.CarePaidCents = e.CarePaidCents;
+        doc.CareArrearsCents = e.CareArrearsCents;
+        doc.CareMonths = e.CareMonths;
+        doc.MissedCareMonths = e.MissedCareMonths;
+        doc.Complications = e.Complications;
+        doc.LastProgressTick = e.Tick;
         doc.UpdatedAt = DateTimeOffset.UtcNow;
         ops.Store(doc);
     }
@@ -524,11 +547,44 @@ public sealed partial class HouseholdCompositionProjection : EventProjection
             });
 }
 
+/// <summary>
+/// The estate fold (P1n, <c>docs/plans/event-sourced-world-state.md</c> §5): the settlement summary the projection already
+/// wrote, plus the queue entry the estate waits in. <c>estate_settlement_requested</c> states the whole
+/// <c>EstateRequest</c> — it carried only the genos and the tick before P1n — and <c>estate_settled</c> closes the entry
+/// as it records the settlement, because a settled estate is no longer in the queue.
+///
+/// <para>
+/// The summary columns stay the settlement's own: <c>assets_cents</c> / <c>debts_cents</c> are stated by the settlement
+/// (it is the pass that computes them), the inheritance and trust columns are the facts that carry their amounts, and
+/// <c>escheat</c> takes the maximum because a settlement pays at most one escheat and <c>escheat_recorded</c> may fire
+/// after the settlement's own.
+/// </para>
+/// </summary>
 public sealed partial class EstateProjection : EventProjection
 {
+    public async Task Project(EstateSettlementRequested e, IDocumentOperations ops)
+    {
+        var doc = await GetOrCreate(ops, e.GenosNetworkId);
+        doc.SettlementPending = true;
+        doc.RequestTick = e.Tick;
+        doc.DeceasedName = e.Name;
+        doc.DeceasedAge = e.Age;
+        doc.Cause = e.Cause;
+        doc.HouseholdNetworkId = (long)e.HouseholdNetworkId;
+        doc.UnitNetworkId = (long)e.UnitNetworkId;
+        doc.OwnedUnitNetworkId = (long)e.OwnedUnitNetworkId;
+        doc.HouseholdRentArrearsCents = e.HouseholdRentArrearsCents;
+        doc.HouseholdUtilityArrearsCents = e.HouseholdUtilityArrearsCents;
+        doc.HeirNetworkIds = (e.Heirs ?? []).Select(heir => (long)heir).ToList();
+        doc.UpdatedTick = e.Tick;
+        doc.UpdatedAt = DateTimeOffset.UtcNow;
+        ops.Store(doc);
+    }
+
     public async Task Project(EstateSettled e, IDocumentOperations ops)
     {
         var doc = await GetOrCreate(ops, e.GenosNetworkId);
+        doc.SettlementPending = false;
         doc.AssetsCents = e.AssetsCents;
         doc.DebtsCents = e.DebtsCents;
         doc.DistributedCents = e.DistributedCents;

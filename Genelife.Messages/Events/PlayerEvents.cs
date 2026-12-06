@@ -69,13 +69,23 @@ public sealed record PlayerConsumedItem(
     int Quantity,
     long Tick);
 
+/// <summary>
+/// An invitation was sent (P1f's social family, extended by P1n). <see cref="InvitationNetworkId"/> names the
+/// <b>entity</b> the invitation lives in, and it is what tells the family invitation's fact from the player-keyed one:
+/// a family <c>FamilyInvitation</c> component is a network-id entity the world can rebuild from a document, while a
+/// <c>PlayerRelationshipInvitation</c> is keyed by player ids and has no network id at all (it rides the player's own
+/// document and is still persisted in the snapshot). Both emitted this same fact before P1n with nothing to tell
+/// them apart, which is why a family invitation's document would have been written for a player-keyed invitation
+/// too. <b>0</b> states "this invitation has no entity": the player-keyed one.
+/// </summary>
 public sealed record PlayerInvited(
     ulong FromGenosNetworkId,
     ulong ToGenosNetworkId,
     Guid InvitationId,
     string Kind,
     long ExpiresTick,
-    long Tick);
+    long Tick,
+    ulong InvitationNetworkId = 0);
 
 public sealed record PlayerInvitationResponded(
     ulong FromGenosNetworkId,
@@ -121,6 +131,21 @@ public sealed record PlayerCommandApplied(
     string Kind,
     string Status,
     string? Code,
+    long Tick);
+
+/// <summary>
+/// A player awaiting a continuation had a respawn child created for them (P1n): the child is a new genos whose parent
+/// is the dead one, and the profile holds it as <c>PendingRespawnGenosNetworkId</c> until the continuation pass
+/// attaches it. <b>Why an existing fact cannot carry it:</b> the creation also emits <c>ChildBorn</c> and
+/// <c>BirthRecorded</c>, and both describe the <i>child</i> — its parents, its household, its name — while what the
+/// load needs is the <i>player's</i> pointer at it, which is a different owner (and a child born to a pregnancy emits
+/// the same two facts). Without it a reloaded player who died with a respawn pending could not find the genos that
+/// was created for them, and the continuation pass would create a second one.
+/// </summary>
+public sealed record PlayerRespawnChildCreated(
+    string PlayerId,
+    ulong PreviousGenosNetworkId,
+    ulong ChildNetworkId,
     long Tick);
 
 public sealed record PlayerLifeMetricsRecorded(
