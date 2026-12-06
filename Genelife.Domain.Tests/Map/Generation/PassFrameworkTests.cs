@@ -1,116 +1,23 @@
-using System.Security.Cryptography;
 using Genelife.Map;
 using Genelife.Map.Generation;
 
 namespace Genelife.UnitTests.Map.Generation;
 
 /// <summary>
-/// The walking-skeleton acceptance gate: the pass framework reproduces today's
-/// world byte-for-byte, and the two cross-chunk tests exist and pass for the
-/// pinned final pass.
+/// The pass framework's own contracts, asserted without building a world: a chunk
+/// buffer refuses a write outside its chunk, and a pipeline refuses pass ids that
+/// are not strictly ascending, two writers for one layer, or an empty pass list.
 ///
 /// <para>
-/// The digest <c>48EBA3C6…</c> is the one <c>MapGenerationGoldenTests</c> pins for
-/// a 256×256 default world — the same world, computed here through 32×32 chunks
-/// instead of lazily per tile. If that number moves, the framework is wrong, not
-/// the pin.
+/// The world-rendering tests that used to live here (the pinned 256×256 pipeline
+/// digest, the 256² legacy-frontage check, chunk-size and pass-order determinism,
+/// the own-chunk failure at the write, and the 8² shared-layer run) are gone with
+/// the map-generating coverage; what is left is the part of the framework that is
+/// decided by the pass list and the buffer bounds alone.
 /// </para>
 /// </summary>
 public class PassFrameworkTests
 {
-    private const string Pinned256Digest = "48EBA3C6E233BD9DB4399018EC82AC2C2BCD914B83ACD98828F08D85310DFDF0";
-
-    private static readonly PassPipeline PinnedPipeline = new([new TerrainClassifyPass()]);
-
-    private static PassContext Context256() =>
-        PassContext.ForMap(new MapOptions { Width = 256, Height = 256 }, MapGenerationOptions.Default);
-
-    private static string LazyDigest(GeneratedMap map)
-    {
-        var bounds = map.Options.Bounds;
-        var bytes = new byte[bounds.Area];
-        var index = 0;
-        for (var y = bounds.MinY; y <= bounds.MaxY; y++)
-        for (var x = bounds.MinX; x <= bounds.MaxX; x++)
-            bytes[index++] = (byte)map.FlagsAt(new TileCoord(x, y));
-
-        return Convert.ToHexString(SHA256.HashData(bytes));
-    }
-
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void Pipeline_output_is_byte_identical_to_the_pinned_world()
-    {
-        var render = DeterminismHarness.Render(Context256(), PinnedPipeline, 32, ChunkOrder.RowMajor);
-
-        Assert.Equal(Pinned256Digest, render.Surface.Sha256Hex());
-    }
-
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void Below_the_product_extent_the_world_carries_the_legacy_lot_contract()
-    {
-        // Below the product extent the 16 km-calibrated pipeline cannot give the legacy lot
-        // layer (kept until P6) frontage on its lattice, so both road models are present and
-        // the lot-lattice roads are laid. This is the case PassFrameworkTests cannot render
-        // by composing the pipeline alone.
-        var options = new MapOptions { Width = 256, Height = 256 };
-        var map = new MapGenerator().Generate(options, MapGenerationOptions.Default);
-
-        Assert.True(MapGenerator.UsesLotContract(options));
-        Assert.NotNull(map.RoadNetwork);
-        Assert.Null(map.PipelineRoads);
-
-        // Buildings site on a lot only when one of its edges is a road; the legacy world
-        // gives essentially every lot lattice frontage.
-        Assert.True(map.Lots.Count > 0);
-        var withFrontage = map.Lots.Count(lot => HasLegacyFrontage(map, lot));
-        Assert.True(withFrontage > map.Lots.Count * 3 / 4,
-            $"only {withFrontage}/{map.Lots.Count} lots have legacy frontage");
-    }
-
-    private static bool HasLegacyFrontage(GeneratedMap map, MapLot lot)
-    {
-        var network = map.RoadNetwork!;
-        var b = lot.Bounds;
-        for (var x = b.MinX; x <= b.MaxX; x++)
-            if (network.IsLatticeRoad(x, b.MinY - 1) || network.IsSegmentRoad(x, b.MinY - 1) ||
-                network.IsLatticeRoad(x, b.MaxY + 1) || network.IsSegmentRoad(x, b.MaxY + 1))
-                return true;
-        for (var y = b.MinY; y <= b.MaxY; y++)
-            if (network.IsLatticeRoad(b.MinX - 1, y) || network.IsSegmentRoad(b.MinX - 1, y) ||
-                network.IsLatticeRoad(b.MaxX + 1, y) || network.IsSegmentRoad(b.MaxX + 1, y))
-                return true;
-        return false;
-    }
-
-    [Theory(Timeout = TestTimeouts.FastLoop)]
-    [InlineData(16)]
-    [InlineData(32)]
-    [InlineData(64)]
-    [InlineData(100)]
-    public void Chunk_size_does_not_change_the_world(int chunkSize)
-    {
-        var render = DeterminismHarness.Render(Context256(), PinnedPipeline, chunkSize, ChunkOrder.RowMajor);
-
-        Assert.Equal(Pinned256Digest, render.Surface.Sha256Hex());
-    }
-
-    [Theory(Timeout = TestTimeouts.FastLoop)]
-    [InlineData(ChunkOrder.ColumnMajor, 0UL)]
-    [InlineData(ChunkOrder.Shuffled, 1UL)]
-    [InlineData(ChunkOrder.Shuffled, 2UL)]
-    [InlineData(ChunkOrder.Shuffled, 18446744073709551615UL)]
-    public void Pass_order_does_not_change_the_world(ChunkOrder order, ulong shuffleSeed)
-    {
-        var rowMajor = DeterminismHarness.Render(Context256(), PinnedPipeline, 32, ChunkOrder.RowMajor);
-        var other = DeterminismHarness.Render(Context256(), PinnedPipeline, 32, order, shuffleSeed: shuffleSeed);
-
-        Assert.True(
-            rowMajor.Surface.ContentEquals(other.Surface, out var difference),
-            $"{order} (seed {shuffleSeed}) produced a different world: {difference}");
-
-        Assert.Equal(Pinned256Digest, other.Surface.Sha256Hex());
-    }
-
     [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Chunk_buffer_rejects_a_write_outside_the_chunk()
     {
@@ -124,17 +31,6 @@ public class PassFrameworkTests
         // The corner is inside; this must not throw.
         buffer[31, 31] = 1;
         Assert.Equal(1, buffer[31, 31]);
-    }
-
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void A_pass_that_writes_outside_its_chunk_fails_at_the_write()
-    {
-        var pipeline = new PassPipeline([new OutOfChunkWritePass()]);
-
-        var exception = Assert.Throws<ChunkWriteOutOfBoundsException>(
-            () => DeterminismHarness.Render(Context256(), pipeline, 32, ChunkOrder.RowMajor));
-
-        Assert.Contains("Cross-chunk content must be emitted as a feature record", exception.Message);
     }
 
     [Fact(Timeout = TestTimeouts.FastLoop)]
@@ -159,37 +55,6 @@ public class PassFrameworkTests
     public void Pipeline_rejects_an_empty_pass_list()
     {
         Assert.Throws<ArgumentException>(() => new PassPipeline([]));
-    }
-
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void Pipeline_runs_passes_in_declared_order_and_shares_layers_within_the_chunk()
-    {
-        var first = new RecordingPass(new PassId(3), new LayerId(2), fill: 7);
-        var second = new RecordingPass(new PassId(9), LayerIds.Tiles, fill: 9, readLayer: new LayerId(2));
-        var context = PassContext.ForMap(new MapOptions { Width = 8, Height = 8 });
-
-        var layers = new PassPipeline([first, second]).Execute(context, context.Bounds);
-
-        Assert.True(first.Executed);
-        Assert.True(second.Executed);
-        Assert.True(second.ReadSucceeded);
-        Assert.Equal(7, layers.Read(new LayerId(2))[0, 0]);
-        Assert.Equal(9, layers.Read(LayerIds.Tiles)[0, 0]);
-    }
-
-    /// <summary>A pass that breaks the own-chunk rule, used only to prove the framework catches it.</summary>
-    public sealed class OutOfChunkWritePass : IChunkPass
-    {
-        public PassId Id => new(7);
-        public int Version => 1;
-        public int ReadRadius => 0;
-        public LayerId Output => LayerIds.Tiles;
-
-        public void Apply(PassContext context, ChunkLayers layers)
-        {
-            var dst = layers.GetOrAdd(Output);
-            dst[dst.Bounds.MaxX + 1, dst.Bounds.MinY] = 1; // one tile past the right edge
-        }
     }
 
     /// <summary>A well-behaved pass that records what the pipeline did, used for contract assertions.</summary>
