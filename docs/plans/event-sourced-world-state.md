@@ -133,12 +133,22 @@ become a snapshot the loader reads in their place.
   compaction a stream is its snapshot plus the events after `compacted_version` - exactly what the
   loader reads at start: snapshot, then replay the tail.
 
-**Policy (the knobs, stated up front).** Compaction runs **per stream once it has accumulated N events**,
-checked at the **checkpoint boundary** - the same 600-tick cadence as -3.1, so the checkpoint that
-carries volatile values is also the moment a stream becomes a compaction candidate. The live log then
-holds, per stream, about one compaction interval of events: at the measured rates **~360 KB live** (one
-interval of facts ~33 KB plus one checkpoint ~330 KB) instead of an unbounded 1-2 GB a day, and steady
-state becomes **one snapshot per aggregate (~6 MB for the world) plus that window**.
+**Policy: once per in-game month.** Compaction runs at the **month boundary** - `SimulationClock`
+already exposes `IsMonthBoundary(tick)` and a month is **288 000 ticks** (30 days x 9 600), which is
+**about 4 real hours at 20 ticks/s**. One pass per month, per aggregate stream: fold, replace the
+snapshot, delete the folded events, stamp `compacted_version`; run it as maintenance work after the
+month-boundary save, not inside the tick.
+
+What that bounds, at the measured rates: between two compactions the live log holds **480 checkpoints
+(288 000 / 600) at ~330 KB, so ~158 MB**, plus the month's facts **~16 MB** - **~175 MB of live events**
+per stream set, on a cycle, with **~6 MB of snapshots** beside it. Against today's ~700 MB/hour (2.8 GB
+over the same four hours) that is ~16x less and, more importantly, **bounded and steady** rather than
+growing without limit.
+
+**And the price of a monthly cadence is paid at boot, not on disk:** the loader replays snapshot + tail,
+so the tail can be as long as one month - ~175 MB and 480 checkpoints. Replay time therefore has to be
+measured (P3) rather than assumed; if it is unacceptable the knob is the cadence, in either direction:
+checkpoints more often shrinks the tail, compactions more often shrinks it the same way.
 
 **What this costs, stated rather than implied.**
 
@@ -192,11 +202,13 @@ the plane plus the small non-entity state that is not derivable (spec, seed, opt
 store and journal, metric histories — ~15–40 KB today). Exit: a save is kilobytes plus the plane
 reference, not 5.87 MB.
 
-**P3 - stream compaction.** Aggregate-shaped streams and a fold per aggregate type (landed with P1b if
-that is cleaner), and compaction running per stream at the checkpoint boundary: fold, replace the
+**P3 - stream compaction, once per in-game month.** Aggregate-shaped streams and a fold per aggregate
+type (landed with P1b if that is cleaner), and one compaction pass per aggregate at the **month
+boundary** (`IsMonthBoundary`), after the month's save and off the tick thread: fold, replace the
 snapshot, delete the folded events, stamp `compacted_version`. Exit: the live log is bounded by one
-compaction interval and measured; a restart from snapshot + tail reproduces the pre-compaction world;
-and compaction's health is a metric, not a silent cron.
+month of events (~175 MB at today's rates) and measured across two month boundaries; **the loader's
+replay of a full-month tail is timed**; a restart from snapshot + tail reproduces the pre-compaction
+world; and compaction's health is a metric, not a silent cron.
 
 **P4 — the plane's own compaction and Postgres maintenance.** (a) Chunk-store baking: state when the
 stored plane is rewritten and how plane and journal are proved consistent after it, evidenced by
@@ -224,9 +236,13 @@ bloat from rewriting document rows at checkpoint cadence).
   no world answers "no world".
 - **A bad plane never becomes terrain.** Missing, wrong digest, wrong dimensions or wrong identity →
   refused, with the failing check named.
-- **The log is bounded by compaction, and measured.** Steady state is one snapshot per aggregate plus
-  one compaction interval of events (~6 MB + ~360 KB at today's rates), measured as table sizes over a
-  long run - not asserted, and not a number that depends on compaction "usually" running.
+- **The log is bounded by the month, and measured.** Steady state is one snapshot per aggregate (~6 MB)
+  plus at most one in-game month of live events (~175 MB: 480 checkpoints + ~16 MB of facts at today's
+  rates), measured as table sizes across two month boundaries - not asserted, and not a number that
+  depends on compaction "usually" running.
+- **A month-long tail still loads.** The loader replays up to 288 000 ticks of events on a cold start;
+  that timing is measured in P3, because a compacted store that takes minutes to replay has moved the
+  boot cost rather than removed it.
 - **Compaction is where it is needed and nowhere else.** Chunk baking keeps the journal short and the
   plane consistent; Postgres maintenance keeps the projection tables honest; and nothing deletes an
   event.
@@ -237,7 +253,10 @@ bloat from rewriting document rows at checkpoint cadence).
   afterwards; a wrong fold destroys history irreversibly. It must be proven by fold-then-replay-tail
   against the pre-compaction world before it is switched on.
 - **Compaction silently not running is the old world again.** If it stops, growth returns to ~1-2 GB a
-  day; that must be a metric with an alert.
+  day and the replay tail grows without limit; that must be a metric with an alert.
+- **A monthly cadence means a long tail, and a long tail is boot time.** The four hours between
+  compactions bound the disk and *unbound* the replay. Both numbers are measured before the cadence is
+  called settled.
 - **Streams must be aggregates before this means anything.** Today the store is 138 186 events across
   138 186 streams, 1:1. Compaction on that shape is a no-op with extra writes.
 - **Staleness at start is real.** ≤600 ticks of volatile values, by design. If a player can notice it,
