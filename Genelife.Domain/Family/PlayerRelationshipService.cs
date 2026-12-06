@@ -467,6 +467,7 @@ public sealed class PlayerRelationshipService
         if (!households.TryMergePartners(
                 fromGenos,
                 toGenos,
+                tick,
                 out _,
                 out _,
                 out var fromHouseholdId,

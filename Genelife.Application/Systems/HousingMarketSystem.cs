@@ -89,8 +89,26 @@ public class HousingMarketSystem : ISimulationSystem
             var cap = data.MonthlyRent.Multiply(options.AnnualRentAdjustmentCap);
             var lower = data.MonthlyRent - cap;
             var upper = data.MonthlyRent + cap;
+            var previous = data.MonthlyRent;
             data.MonthlyRent = target.Max(lower).Min(upper);
             world.Get<Household>(entity) = data;
+
+            // P1d: the lease's new rent is a fact. Nothing else stated it — the market fact carries the index,
+            // not this household's lease — and the rent is what the next posting is charged from.
+            if (data.MonthlyRent != previous)
+            {
+                economy.Emit(new HouseholdRentAdjusted(
+                    NetworkIdOf(entity),
+                    NetworkIdOf(data.Unit),
+                    previous.Cents,
+                    data.MonthlyRent.Cents,
+                    tick));
+            }
         }
     }
+
+    private ulong NetworkIdOf(Entity entity) =>
+        world.IsAlive(entity) && world.Has<Genelife.Components.Gen.NetworkId>(entity)
+            ? world.Get<Genelife.Components.Gen.NetworkId>(entity).Value
+            : 0UL;
 }

@@ -88,12 +88,26 @@ public class EvictionSystem : ISimulationSystem
             {
                 data.NoticeStage = 1;
                 world.Get<Household>(entity) = data;
+                // P1d: the ladder's first two steps are a stage of the same notice, so they are the same fact
+                // with the same fields (the stage and the cure window, of which only stage 3 has one).
+                economy.Emit(new TenantNoticeIssued(
+                    NetworkIdOf(entity),
+                    NetworkIdOf(data.Unit),
+                    data.NoticeStage,
+                    0,
+                    tick));
             }
 
             if (data.ArrearsCycles >= 2 && data.NoticeStage < 2)
             {
                 data.NoticeStage = 2;
                 world.Get<Household>(entity) = data;
+                economy.Emit(new TenantNoticeIssued(
+                    NetworkIdOf(entity),
+                    NetworkIdOf(data.Unit),
+                    data.NoticeStage,
+                    0,
+                    tick));
             }
 
             if (data.ArrearsCycles >= 3 && data.NoticeStage < 3)
@@ -190,7 +204,11 @@ public class EvictionSystem : ISimulationSystem
             NetworkIdOf(oldUnit),
             oldArrears.Cents,
             oldCycles,
-            tick));
+            tick,
+            // P1d: the moving fee the pooled cash could not cover is the only thing that ever adds to the
+            // household's debt, and it is not a ledger leg — the ledger records what was taken, not what was
+            // missing. This fact states the debt the eviction left.
+            data.Debt.Cents));
     }
 
     private ulong NetworkIdOf(Entity entity) =>

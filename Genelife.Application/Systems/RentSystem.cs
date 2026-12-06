@@ -166,6 +166,20 @@ public class RentSystem : ISimulationSystem
                         data.ArrearsCycles,
                         tick));
                 }
+
+                // P1d: the payment fact is emitted here, not inside PayRent, because it states the arrears the
+                // posting left — and those are only known once the arrears have been settled for the posting
+                // (fully, or as far as pooled cash reached).
+                if (rentPaid.IsPositive)
+                {
+                    economy.Emit(new RentPaid(
+                        NetworkIdOf(entity),
+                        NetworkIdOf(unit),
+                        landlordNetworkId,
+                        rentPaid.Cents,
+                        tick,
+                        data.RentArrears.Cents));
+                }
             }
 
             if (utilityDue.IsPositive)
@@ -183,7 +197,12 @@ public class RentSystem : ISimulationSystem
                         world.Get<HouseholdMeter>(entity) = meter;
                     }
                     data.NoUtilities = data.UtilityArrears.IsPositive;
-                    economy.Emit(new UtilityBillPaid(NetworkIdOf(entity), NetworkIdOf(unit), utilityPaid.Cents, tick));
+                    economy.Emit(new UtilityBillPaid(
+                        NetworkIdOf(entity),
+                        NetworkIdOf(unit),
+                        utilityPaid.Cents,
+                        tick,
+                        data.UtilityArrears.Cents));
                 }
                 else
                 {
@@ -231,12 +250,8 @@ public class RentSystem : ISimulationSystem
             CreditLandlord(landlord, paid, tick);
             registry.Market.RentCollectedThisMonth += paid;
             registry.Market.RentCollectedThisYear += paid;
-            economy.Emit(new RentPaid(
-                NetworkIdOf(household),
-                NetworkIdOf(registry.UnitOf(household)),
-                landlordNetworkId,
-                paid.Cents,
-                tick));
+            // The RentPaid fact is emitted by the caller once the arrears debit has run (P1d): it states the
+            // arrears the posting left, which are not known here yet.
         }
         return paid;
     }

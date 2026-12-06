@@ -142,9 +142,13 @@ public sealed class BirthSystem : ISimulationSystem
             MemberCount = 1,
             MoveInTick = tick
         });
-        world.Add(household, allocateNetworkId(household));
+        var householdNetworkId = allocateNetworkId(household);
+        world.Add(household, householdNetworkId);
         world.Add(parent, new HouseholdMember(household, HouseholdRole.Head));
         economy.Housing.AddMember(parent, household);
+        // P1d: a household formed to house a newborn's guardian is formed by a fact like every other — the
+        // load builds it from that fact and the head's membership, not from the blob.
+        economy.Emit(new HouseholdFormed(householdNetworkId.Value, NetworkIdOf(parent), tick));
         new HousingAllocator(world, economy).TryAssignBest(household, tick);
         return household;
     }
