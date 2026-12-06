@@ -36,6 +36,16 @@ the read path has to consult persistence, because the world in memory is the ans
   `relationship_formed` (3 478), `genos_created` (2 504), `tenancy_started`/`household_relocated`
   (2 225 each). Eight inline projections already fold them onto documents.
 
+**Correction, 2026-12-06, after P1b (measured):** the checkpoint figure below counts the **genos volatile
+state only** (needs, action, position, move). It is not the whole entity state. Only genoses and companies
+have documents that can carry entity state today, and no fact or checkpoint carries wallet, savings,
+traits, birth linkage or employment; the other 13 entity types have none at all. Those families are the
+bulk of the 5.87 MB blob, so **a checkpoint that carried them would be the blob** - the same ~700 MB/h,
+with ~2.8 GB of monthly events to replay at boot instead of decoding one snapshot. The plan's saving is
+real only once **facts** carry that state, which is why the PO ruled on 2026-12-06: **event-source the 13
+types** (and the genos residuals), one family per PR. Until then the blob remains the entity save and P2
+stays blocked.
+
 **What the event-shaped save costs instead**, same 600-tick cadence:
 
 | | per hour | note |
@@ -232,7 +242,20 @@ today) so start reads plane + snapshot + tail and builds the world. Exit: the se
 compacted store, the client connects, and the game does not crash; a load that cannot produce a
 component names it.
 
-**P2 — the blob stops being a world copy.** Entity collections leave the save schema; the blob carries
+**P1c — the genos residuals.** Wallet and savings, traits and appearance, birth linkage, lifecycle and
+employment: each is either projected from a fact that already exists (ledger transfers, `genos_created`,
+hiring) or needs one emitted. After this, a genos loads from its document and the checkpoint alone; the
+snapshot stops carrying genos state. This family is first because genoses are 4.13 MB of the 5.87 MB.
+
+**P1d…P1n — the other entity families, one PR each.** Households and their members; housing units,
+meters and properties; relationships and the social edges; companies, offices, postings, applications and
+loans; estates, trusts, pregnancies and guardianship. For each: the facts that state its transitions, the
+projection that materialises it, the loader that reads it, and the coverage entry that refuses when it
+cannot be produced. One family per PR, each landing with the blob still authoritative for the rest.
+
+**P2 — the blob stops being a world copy.** Blocked until P1c–P1n land: dropping an entity collection
+before its facts and documents exist is deleting the only copy. Then entity collections leave the save
+schema; the blob carries
 the plane plus the small non-entity state that is not derivable (spec, seed, option bags, tick, chunk
 store and journal, metric histories — ~15–40 KB today). Exit: a save is kilobytes plus the plane
 reference, not 5.87 MB.
