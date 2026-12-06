@@ -1,6 +1,7 @@
 using Arch.Core;
 using Arch.Core.Extensions;
 using Genelife.Components.Company;
+using Genelife.Components.Gen;
 using Genelife.Components.Housing;
 using Genelife.Enums;
 using Genelife.Economy;
@@ -122,6 +123,7 @@ public static class HousingBootstrap
             }
         }
 
+        var built = new List<(Entity Unit, NetworkId NetworkId)>(unitCount);
         for (var i = 0; i < unitCount; i++)
         {
             var unit = world.Create(new HousingUnit(
@@ -134,19 +136,56 @@ public static class HousingBootstrap
                 isVacant: true,
                 owner: Entity.Null,
                 purchasePrice: HousingTierPolicy.PurchasePrice(tier)));
-            economy.Housing.AllocateNetworkId(unit);
+            built.Add((unit, economy.Housing.AllocateNetworkId(unit)));
             economy.Housing.AddUnit(unit, property);
         }
 
+        // P1e: the property document's one creation fact, emitted BEFORE the units it holds so the fold sees
+        // the property before the units that name it. The owner id is the owner entity's network id — it was
+        // written as 0 here, so a generated property's document would have named no owner at all.
         economy.Emit(new Messages.Events.PropertyCreated(
             propertyId.Value,
-            0,
+            OwnerNetworkId(economy, owner),
             world.Get<Property>(property).Name,
             district,
             unitCount,
             tier.ToString(),
-            tick));
+            tick,
+            condition,
+            neighbourhood,
+            economy.HousingOptions.DefaultPropertyUpkeep.Cents));
+
+        // P1e: one fact per unit — the ids the property's count cannot name (see HousingUnitBuilt).
+        foreach (var (unit, networkId) in built)
+        {
+            var data = world.Get<HousingUnit>(unit);
+            economy.Emit(new Messages.Events.HousingUnitBuilt(
+                networkId.Value,
+                propertyId.Value,
+                data.UnitNumber,
+                data.Tier.ToString(),
+                data.Capacity,
+                data.BaseRent.Cents,
+                data.Condition,
+                data.PurchasePrice.Cents,
+                tick));
+        }
+
         return unitCount;
+    }
+
+    /// <summary>
+    /// The network id a property's owner is named by, or 0 for the municipality. A property's owner is a
+    /// company or a household, and its id is what <c>PersistedProperty.OwnerNetworkId</c> carries — so the
+    /// fact has to name it too, or the load cannot resolve the owner back to an entity (P1e).
+    /// </summary>
+    private static ulong OwnerNetworkId(EconomyContext economy, Entity owner)
+    {
+        if (owner == default || owner == Entity.Null)
+            return 0;
+        return economy.Housing.NetworkIdByEntity.TryGetValue(owner, out var networkId)
+            ? networkId.Value
+            : 0;
     }
 
     public static int CreateShelter(

@@ -19,6 +19,14 @@ public enum LoadCarrier
     /// back as a default.
     /// </summary>
     Snapshot,
+
+    /// <summary>
+    /// Nothing is stored for it: the loader derives it at load from the components and documents around it, and
+    /// the same derivation runs on every restore anyway (<c>HousingRegistry.Rebuild</c> for the housing index
+    /// and the counts it owns). Declared so a derived value is a stated choice rather than a column nobody
+    /// remembers writing.
+    /// </summary>
+    Derived,
 }
 
 /// <summary>One component the ECS entity must have, and what is supposed to produce it.</summary>
@@ -65,6 +73,9 @@ public static class WorldLoadCoverage
 
     private static ComponentLoad Snapshot(string component, string collection) =>
         new(component, LoadCarrier.Snapshot, collection);
+
+    private static ComponentLoad Derived(string component, string from) =>
+        new(component, LoadCarrier.Derived, from);
 
     /// <summary>Every entity type the world loads, in the order the loader reads them.</summary>
     public static IReadOnlyList<EntityLoadCoverage> Entities { get; } =
@@ -149,9 +160,11 @@ public static class WorldLoadCoverage
             "and the loader reads no household field from the world snapshot — the blob's households collection " +
             "is still written (P2 removes it) but is no longer read at load. HouseholdMemberCount is derived " +
             "from the document's member list, which is the same list HouseholdRegistry.MemberCount counts. " +
-            "The unit's rent tier and HouseholdMeter are the housing-unit family's (P1e): the household's " +
-            "UtilityArrears and NoUtilities are folded from the utility facts and re-synced from the meter " +
-            "there, so the 'household meter' entry below still refuses until P1e lands."),
+            "P1e resolved the two halves P1d left here: the unit's rent tier is a HousingUnitDocument column " +
+            "(housing_unit_built / housing_unit_updated) and HouseholdMeter has its own document — see the " +
+            "household-meter entry. The household's own UtilityArrears and NoUtilities stay folded from the " +
+            "utility facts, and UtilityConsumptionSystem re-syncs the household's arrears from the meter every " +
+            "month, as it always did."),
 
         new EntityLoadCoverage(
             "household membership",
@@ -169,41 +182,73 @@ public static class WorldLoadCoverage
             "whose household has no document, both refuse by name."),
 
         new EntityLoadCoverage(
-            "housing unit",
-            null,
-            "PersistedWorldState.HousingUnits",
+            "property",
+            "PropertyDocument",
+            "PersistedWorldState.Properties (written, NOT read since P1e)",
             [
-                Snapshot("NetworkId", "PersistedHousingUnit"),
-                Snapshot("HousingUnit", "PersistedHousingUnit"),
+                Document("NetworkId", "PropertyDocument (property_created)"),
+                Document("Property", "PropertyDocument (property_created / property_updated / maintenance_paid / maintenance_skipped)"),
+                Document("Property.Owner", "PropertyDocument.OwnerNetworkId (property_created) resolved against the companies and households"),
+                Derived("Property.UnitCount", "the unit documents that name the property (HousingRegistry.Rebuild writes the same count)"),
+                Derived("Property.IsShelter", "the creation fact's tier: every creation site sets the flag to exactly Tier == Shelter"),
             ],
-            "No document. Occupant count, purchase price, condemnation and condition are rewritten every " +
-            "tick by the housing systems and no fact states them; the unit's own document would need a " +
-            "checkpoint. Snapshot-sourced until then."),
+            "P1e: every property component is produced by PropertyDocument and the facts its projection folds, " +
+            "and the loader reads no property field from the world snapshot — the blob's properties collection is " +
+            "still written (P2 removes it) but is no longer read at load. UnitCount is derived on purpose (it is " +
+            "the membership function of the unit documents, and HousingRegistry.Rebuild overwrites it with " +
+            "exactly that count), and IsShelter with it. The property's Condition is monthly " +
+            "(maintenance_paid / maintenance_skipped carry the after-value) and never a checkpoint row."),
 
         new EntityLoadCoverage(
-            "household membership",
-            null,
-            "PersistedWorldState.HouseholdMembers",
+            "housing registry (derived index)",
+            "(rebuilt)",
+            "(not stored)",
             [
-                Snapshot("NetworkId", "PersistedHouseholdMember"),
-                Snapshot("HouseholdMember", "PersistedHouseholdMember"),
+                Derived("HousingRegistry", "HousingRegistry.Rebuild, from the loaded properties, units and households — the same call the restore made before P1e"),
             ],
-            "No document, although HouseholdMemberJoined/Left are facts: the member entity's role and " +
-            "the household head are also rewritten by family systems, so a document alone would not be " +
-            "exact. Snapshot-sourced until then."),
+            "Not an entity and not a document: HousingRegistry is a derived O(1) index of housing relationships and " +
+            "is rebuilt from the world after the load, which is what it already did (UnitsByProperty, " +
+            "UnitByHousehold, HouseholdByGenos, MembersByHousehold, the vacant set). Its Market counters (rent " +
+            "index, this month's rent and upkeep, evictions this year) are world-scoped state with no owning " +
+            "entity and stay in the snapshot, exactly as UtilityNetwork does."),
+
+        new EntityLoadCoverage(
+            "housing unit",
+            "HousingUnitDocument",
+            "PersistedWorldState.HousingUnits (written, NOT read since P1e)",
+            [
+                Document("NetworkId", "HousingUnitDocument (housing_unit_built)"),
+                Document("HousingUnit", "HousingUnitDocument (housing_unit_built / housing_unit_updated / unit_condition_assessed / unit_condemned / home_purchased / home_sold)"),
+                Document("HousingUnit.Property", "HousingUnitDocument.PropertyNetworkId (housing_unit_built) resolved against PropertyDocument; a unit whose property document is missing refuses"),
+                Document("HousingUnit.Owner", "HousingUnitDocument (home_purchased / home_sold) resolved against the companies and households"),
+                Document("HeldForArrival", "HousingUnitDocument.IsHeldForArrival (units_held_for_arrival)"),
+                Derived("HousingUnit.IsVacant", "the household documents: a unit no household's tenancy names is vacant (HousingRegistry.RefreshVacancy derives the same)"),
+                Derived("HousingUnit.OccupantCount", "the occupying household document's member list (HousingRegistry.MoveIn derives the same)"),
+            ],
+            "P1e: every unit component is produced by HousingUnitDocument and the facts its projection folds, and " +
+            "the loader reads no unit field from the world snapshot — the blob's housingUnits collection is still " +
+            "written (P2 removes it) but is no longer read at load. IsVacant and OccupantCount are derived on " +
+            "purpose: both are membership functions of the household facts and both are overwritten by " +
+            "HousingRegistry.Rebuild on every restore, so a column would be a second answer to a question the " +
+            "registry owns. The unit's Condition is monthly (unit_condition_assessed, maintenance_paid / " +
+            "maintenance_skipped) and never a checkpoint row."),
 
         new EntityLoadCoverage(
             "household meter",
-            null,
-            "PersistedWorldState.HouseholdMeters",
+            "HouseholdMeterDocument (keyed by the household it is attached to)",
+            "PersistedWorldState.HouseholdMeters (written, NOT read since P1e)",
             [
-                Snapshot("NetworkId", "PersistedHouseholdMeter"),
-                Snapshot("HouseholdMeter", "PersistedHouseholdMeter"),
+                Document("HouseholdNetworkId", "HouseholdMeterDocument.HouseholdNetworkId (the meter has no network id of its own; utility_meter_read)"),
+                Document("HouseholdMeter", "HouseholdMeterDocument (utility_meter_read monthly / utility_bill_paid / utility_arrears_recorded / utility_service_cut_off)"),
             ],
-            "No document (P1e owns the meter): consumption and arrears counters are tick-recomputed, and the " +
-            "monthly read writes them. Snapshot-sourced and refusing until P1e — the household's own " +
-            "UtilityArrears/NoUtilities are document-carried from the utility facts (P1d) and re-synced from " +
-            "this meter every month."),
+            "P1e: one document per household, because HouseholdMeter is a component of the household entity — " +
+            "RestoreConsumption adds it to the household, the snapshot keys it by household network id, and every " +
+            "writer (UtilityConsumptionSystem, UtilityOutageSystem, RentSystem) reaches it through the household " +
+            "it bills. A meter whose household has no HouseholdDocument refuses by name. A household with no " +
+            "meter document does NOT refuse: a meter document is created by the household's first reading, so a " +
+            "household formed after the last read has never had one and gets a fresh Full/Full meter, which is " +
+            "what RestoreConsumption already gives it. The city's UtilityNetwork and BuildingServiceLink stay in " +
+            "the snapshot: they are world- and building-scoped state with no owning household."),
 
         new EntityLoadCoverage(
             "relationship",
@@ -217,17 +262,6 @@ public static class WorldLoadCoverage
             "Ended), but the ECS relationship lives in the relationship index the restore rebuilds from " +
             "the snapshot's edge list, and the index also carries scores and decay state no document " +
             "has. Snapshot-sourced until the index is document-fed."),
-
-        new EntityLoadCoverage(
-            "property",
-            null,
-            "PersistedWorldState.Properties",
-            [
-                Snapshot("NetworkId", "PersistedProperty"),
-                Snapshot("Property", "PersistedProperty"),
-            ],
-            "No document. PropertyCreated/PropertyUpdated facts exist but condition, neighbourhood and " +
-            "upkeep are rewritten every maintenance cycle. Snapshot-sourced."),
 
         new EntityLoadCoverage(
             "office",
@@ -362,10 +396,12 @@ public static class WorldLoadCoverage
         foreach (var entity in Entities)
         {
             var fromDocuments = entity.Components.Count(c => c.Carrier == LoadCarrier.Document);
-            var fromSnapshot = entity.Components.Count - fromDocuments;
+            var derived = entity.Components.Count(c => c.Carrier == LoadCarrier.Derived);
+            var fromSnapshot = entity.Components.Count - fromDocuments - derived;
             yield return $"{entity.Entity}: document={entity.Document ?? "(none)"}, " +
                          $"snapshot={entity.SnapshotCollection ?? "(none)"}, " +
-                         $"{fromDocuments} component(s) from documents, {fromSnapshot} from the snapshot";
+                         $"{fromDocuments} component(s) from documents, {derived} derived at load, " +
+                         $"{fromSnapshot} from the snapshot";
         }
     }
 }

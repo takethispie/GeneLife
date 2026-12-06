@@ -476,7 +476,10 @@ internal sealed class WorldSnapshotCapture
                     OwnerNetworkId = GetNetworkId(world, unit.Owner),
                     PurchasePriceCents = unit.PurchasePrice.Cents,
                     OccupantCount = unit.OccupantCount,
-                    IsCondemned = unit.IsCondemned
+                    IsCondemned = unit.IsCondemned,
+                    // P1e: still written (P2 removes the collection), and now stated by the unit's document
+                    // too — the marker is a column there, folded from units_held_for_arrival.
+                    IsHeldForArrival = world.Has<Genelife.Components.Housing.HeldForArrival>(entity)
                 });
             }
 

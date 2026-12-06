@@ -197,7 +197,11 @@ public sealed class SimulationEventWriter : BackgroundService
             if (NotPersisted.Contains(e.GetType()))
                 continue;
 
-            if (e is GenosCreated or CompanyCreated)
+            // P1e: the housing family's creation facts create documents too, and the facts that update those
+            // documents can follow in the same tick's batch — a unit built and its condition assessed by the
+            // same maintenance pass, a property created and its units marked, a meter read and its bill
+            // posted. They go first for the same reason the entity-creation facts always have.
+            if (e is GenosCreated or CompanyCreated or PropertyCreated or HousingUnitBuilt or UtilityMeterRead)
                 creates.Add(e);
             else
                 updates.Add(e);

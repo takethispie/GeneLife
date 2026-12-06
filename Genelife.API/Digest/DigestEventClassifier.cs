@@ -42,6 +42,14 @@ public static class DigestEventClassifier
         // household would be told about. A rent adjustment and an estate settling arrears are real changes
         // to a household's month, so those two stay in the digest.
         typeof(HouseholdOverburdenRecorded),
+        // P1e's state folds: a unit's creation, its monthly condition, the arrival reserve's marks and a
+        // household's monthly meter reading are the state the loader reads, not changes a player is told about.
+        // Folding them out of the digest also keeps a generated world's ~2 000 units and its ~1 300 meters out of
+        // the first digest page.
+        typeof(HousingUnitBuilt),
+        typeof(UnitConditionAssessed),
+        typeof(UnitsHeldForArrival),
+        typeof(UtilityMeterRead),
         typeof(EconomySnapshotTaken),
         typeof(HousingSnapshotTaken),
         typeof(ConsumptionMetricsRecorded),

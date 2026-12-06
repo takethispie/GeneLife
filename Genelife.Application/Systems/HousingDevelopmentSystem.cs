@@ -235,6 +235,7 @@ public class HousingDevelopmentSystem : ISimulationSystem
             }
         }
 
+        var built = new List<(Entity Unit, NetworkId NetworkId)>(project.Units);
         for (var i = 0; i < project.Units; i++)
         {
             var unit = world.Create(new HousingUnit(
@@ -247,7 +248,7 @@ public class HousingDevelopmentSystem : ISimulationSystem
                 isVacant: true,
                 owner: Entity.Null,
                 purchasePrice: HousingTierPolicy.PurchasePrice(project.Tier)));
-            registry.AllocateNetworkId(unit);
+            built.Add((unit, registry.AllocateNetworkId(unit)));
             registry.AddUnit(unit, property);
         }
 
@@ -259,6 +260,37 @@ public class HousingDevelopmentSystem : ISimulationSystem
             project.District,
             project.Units,
             tick));
+
+        // P1e: the same creation facts the generator and the admin repository emit. PropertyBuilt stays the
+        // construction record it was; PropertyCreated is the housing family's creation fact, and it is the one
+        // the property document is folded from — so a completed project produces a document exactly as a
+        // generated property does.
+        economy.Emit(new PropertyCreated(
+            propertyId.Value,
+            NetworkIdOf(project.Developer),
+            $"{project.District} {project.Tier} {project.ProjectId}",
+            project.District,
+            project.Units,
+            project.Tier.ToString(),
+            tick,
+            HousingTierPolicy.Quality(project.Tier),
+            Neighbourhood(project.ProjectId),
+            economy.HousingOptions.DefaultPropertyUpkeep.Cents));
+
+        foreach (var (unitEntity, networkId) in built)
+        {
+            var data = world.Get<HousingUnit>(unitEntity);
+            economy.Emit(new HousingUnitBuilt(
+                networkId.Value,
+                propertyId.Value,
+                data.UnitNumber,
+                data.Tier.ToString(),
+                data.Capacity,
+                data.BaseRent.Cents,
+                data.Condition,
+                data.PurchasePrice.Cents,
+                tick));
+        }
 
         registry.DetachNetworkId(entity);
         world.Destroy(entity);

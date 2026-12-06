@@ -73,6 +73,20 @@ public sealed class HousingRepository
             : Money.FromUnits(monthlyRent.Value);
         var purchasePrice = HousingTierPolicy.PurchasePrice(tier);
 
+        // P1e: the property's one creation fact, before the units that name it, and the per-unit facts the
+        // admin path used to leave only in the ECS world.
+        economy.Emit(new PropertyCreated(
+            propertyId.Value,
+            ownerId,
+            name,
+            district,
+            unitCount,
+            tier.ToString(),
+            tick,
+            Math.Clamp(condition, 0.1f, 1f),
+            Math.Clamp(neighbourhood, 0f, 1f),
+            economy.HousingOptions.DefaultPropertyUpkeep.Cents));
+
         for (var i = 0; i < unitCount; i++)
         {
             var unit = world.Create(new HousingUnit(
@@ -85,18 +99,20 @@ public sealed class HousingRepository
                 isVacant: true,
                 owner: Entity.Null,
                 purchasePrice: purchasePrice));
-            registry.AllocateNetworkId(unit);
+            var unitId = registry.AllocateNetworkId(unit);
             registry.AddUnit(unit, propertyEntity);
-        }
 
-        economy.Emit(new PropertyCreated(
-            propertyId.Value,
-            ownerId,
-            name,
-            district,
-            unitCount,
-            tier.ToString(),
-            tick));
+            economy.Emit(new HousingUnitBuilt(
+                unitId.Value,
+                propertyId.Value,
+                world.Get<HousingUnit>(unit).UnitNumber,
+                tier.ToString(),
+                HousingTierPolicy.Capacity(tier),
+                rent.Cents,
+                Math.Clamp(condition, 0.1f, 1f),
+                purchasePrice.Cents,
+                tick));
+        }
 
         return propertyId;
     }
@@ -128,6 +144,16 @@ public sealed class HousingRepository
             if (data.Condition >= HousingCostPolicy.UninhabitableThreshold)
                 data.IsCondemned = false;
             world.Get<HousingUnit>(unit) = data;
+
+            // P1e: the per-unit half of the repair. PropertyUpdated states the property's condition, but a
+            // repair moves every unit by the same gain and the property's after-value alone cannot say which
+            // of the two property facts this was (an admin edit moves no unit at all).
+            economy.Emit(new UnitConditionAssessed(
+                NetworkIdOf(unit),
+                propertyId.Value,
+                data.Condition,
+                data.IsCondemned,
+                tick));
         }
 
         economy.Emit(new PropertyUpdated(

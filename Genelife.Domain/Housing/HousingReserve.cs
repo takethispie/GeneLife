@@ -1,4 +1,5 @@
 using Arch.Core;
+using Genelife.Components.Gen;
 using Genelife.Components.Housing;
 using Genelife.Economy;
 using Genelife.Enums;
@@ -53,7 +54,7 @@ public static class HousingReserve
     /// pool is simply smaller than N — that is stated by <see cref="Available"/>, never fabricated by
     /// creating units.</para>
     /// </summary>
-    public static int TopUp(World world, EconomyContext economy)
+    public static int TopUp(World world, EconomyContext economy, long tick = 0)
     {
         var target = Target(economy.HousingOptions);
         if (target <= 0)
@@ -85,13 +86,23 @@ public static class HousingReserve
         });
 
         var marked = 0;
+        var markedIds = new List<ulong>(target);
         foreach (var candidate in candidates)
         {
             if (held + marked >= target)
                 break;
             world.Add(candidate.Unit, new HeldForArrival());
             marked++;
+            if (world.Has<NetworkId>(candidate.Unit))
+                markedIds.Add(world.Get<NetworkId>(candidate.Unit).Value);
         }
+
+        // P1e: the marker is a column on the unit's document, and this is the only thing that ever adds one —
+        // so the pass states which units it marked. One fact for the pass, on the world stream: the units
+        // belong to different properties and the mark itself lives on each unit.
+        if (markedIds.Count > 0)
+            economy.Emit(new Genelife.Messages.Events.UnitsHeldForArrival(markedIds, tick));
+
         return marked;
     }
 

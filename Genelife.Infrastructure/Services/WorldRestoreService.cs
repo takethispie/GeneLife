@@ -31,6 +31,7 @@ namespace Genelife.Api.Services;
 /// <item>build every genos from its document, refusing — naming the component and the entity — when the
 /// document cannot produce one (no document, no name, no folded checkpoint);</item>
 /// <item>build every household and membership from its document the same way (P1d);</item>
+/// <item>build every property, unit and household meter from its document the same way (P1e);</item>
 /// <item>verify the company documents the same way they were verified in P1b;</item>
 /// <item>hand the state to the engine, which builds the world and rebuilds the derived indices.</item>
 /// </list>
@@ -55,6 +56,31 @@ namespace Genelife.Api.Services;
 /// <c>HouseholdMembers</c> collections are still <b>written</b> (P2 removes them from the save schema) and are
 /// <b>no longer read</b> at load: the only thing this load takes from them is the set of ids they think
 /// exist, and a household or membership the blob lists without a document is a refusal, not a silent drop.
+/// </para>
+///
+/// <para>
+/// <b>P1e: a housing unit, a property and a household meter each load from their document alone.</b>
+/// <c>HousingUnit</c>, <c>Property</c>, <c>HouseholdMeter</c> and the <c>HeldForArrival</c> marker are built
+/// here from <see cref="HousingUnitDocument"/>, <see cref="PropertyDocument"/> and
+/// <see cref="HouseholdMeterDocument"/> — the unit's identity, siting, tier, capacity, rent, condition, price,
+/// owner and condemnation from <c>housing_unit_built</c> / <c>housing_unit_updated</c> /
+/// <c>unit_condition_assessed</c> / <c>unit_condemned</c> / <c>home_purchased</c> / <c>home_sold</c> /
+/// <c>units_held_for_arrival</c>, the property's from <c>property_created</c> / <c>property_updated</c> /
+/// <c>maintenance_paid</c> / <c>maintenance_skipped</c>, and the meter's from <c>utility_meter_read</c> and the
+/// utility facts that move its money. <c>IsVacant</c>, <c>OccupantCount</c> and <c>Property.UnitCount</c> are
+/// derived from the household and unit documents rather than carried (see <c>BuildHousing</c>). The blob's
+/// <c>Properties</c>, <c>HousingUnits</c> and <c>HouseholdMeters</c> collections are still <b>written</b> (P2
+/// removes them from the save schema) and are <b>no longer read</b> at load: the only thing this load takes
+/// from them is the set of ids they think exist, and a property or unit the blob lists without a document is a
+/// refusal, not a silent drop.
+/// </para>
+///
+/// <para>
+/// <b>One stated non-refusal on the meter.</b> A meter document is created by the household's first reading
+/// (the generator emits one) and deleted when the household dissolves, so a meter with no household is a
+/// refusal — but a <i>household</i> with no meter document is not. A household formed after the last reading
+/// has never had one, and its meter is a fresh <c>Full/Full</c> one, which is what the restore already gives
+/// it (<c>RestoreConsumption</c>'s bootstrap).
 /// </para>
 /// </summary>
 public sealed class WorldRestoreService : IWorldLoader
@@ -94,6 +120,9 @@ public sealed class WorldRestoreService : IWorldLoader
         var genosDocuments = await session.Query<GenosDocument>().ToListAsync();
         var companyDocuments = await session.Query<CompanyDocument>().ToListAsync();
         var householdDocuments = await session.Query<HouseholdDocument>().ToListAsync();
+        var propertyDocuments = await session.Query<PropertyDocument>().ToListAsync();
+        var unitDocuments = await session.Query<HousingUnitDocument>().ToListAsync();
+        var meterDocuments = await session.Query<HouseholdMeterDocument>().ToListAsync();
 
         var genosById = IndexByNetworkId(genosDocuments, document => document.NetworkId, notes, "GenosDocument");
         var companiesById = IndexByNetworkId(companyDocuments, document => document.NetworkId, notes, "CompanyDocument");
@@ -107,6 +136,16 @@ public sealed class WorldRestoreService : IWorldLoader
         // The household half of the state is replaced, not merged: the document is the carrier (P1d).
         snapshot.Households = households;
         snapshot.HouseholdMembers = householdMembers;
+
+        var (properties, units, meters, unitsHeld) =
+            BuildHousing(snapshot, propertyDocuments, unitDocuments, meterDocuments, householdDocuments, notes);
+        var snapshotProperties = snapshot.Properties.Count;
+        var snapshotUnits = snapshot.HousingUnits.Count;
+        var snapshotMeters = snapshot.HouseholdMeters.Count;
+        // The housing half of the state is replaced, not merged: the documents are the carriers (P1e).
+        snapshot.Properties = properties;
+        snapshot.HousingUnits = units;
+        snapshot.HouseholdMeters = meters;
 
         if (householdDocuments.Count == 0 && snapshotHouseholds > 0)
         {
@@ -185,6 +224,30 @@ public sealed class WorldRestoreService : IWorldLoader
                   $"no unit to rebuild)");
         notes.Add("households: the blob's households and householdMembers collections are still written and " +
                   "are no longer read at load (P1d; P2 removes them from the save schema)");
+        notes.Add($"housing: {properties.Count} property/ies and {units.Count} unit(s) built from their " +
+                  $"documents, {snapshotProperties} property and {snapshotUnits} unit snapshot record(s) not " +
+                  $"read, {unitsHeld} unit(s) restored as held for arrival; {meters.Count} meter(s) built from " +
+                  $"their documents, {snapshotMeters} snapshot meter record(s) not read");
+        notes.Add("housing: the blob's properties, housingUnits and householdMeters collections are still " +
+                  "written and are no longer read at load (P1e; P2 removes them from the save schema). The " +
+                  "unit's IsVacant and OccupantCount and the property's UnitCount are derived at load from the " +
+                  "household and unit documents, exactly as HousingRegistry.Rebuild derives them. The rest of " +
+                  "this family's keys stay in the blob and are still read, each because it is not this " +
+                  "family's: HousingMarket and HousingMetricHistory are world-scoped counters and history with " +
+                  "no owning entity; UtilityNetworks and ServiceLinks are the city's and its buildings' utility " +
+                  "state, which P1e explicitly leaves alone; ConstructionProjects are projects, not units; " +
+                  "HousingMigrated is a schema flag.");
+        logger?.LogInformation(
+            "World load: {PropertyCount} properties, {UnitCount} units ({UnitsHeld} held for arrival) and " +
+            "{MeterCount} household meters built from their documents (the snapshot's " +
+            "{SnapshotProperties}/{SnapshotUnits}/{SnapshotMeters} record(s) were not read)",
+            properties.Count,
+            units.Count,
+            unitsHeld,
+            meters.Count,
+            snapshotProperties,
+            snapshotUnits,
+            snapshotMeters);
         notes.Add($"companies: {snapshot.Companies.Count} snapshot record(s), {companyDocuments.Count} document(s), " +
                   $"{companiesSnapshotOnly} snapshot-only");
 
@@ -334,6 +397,213 @@ public sealed class WorldRestoreService : IWorldLoader
         }
 
         return (households, members, notRestored);
+    }
+
+    /// <summary>
+    /// Builds the properties, units and household meters the engine restores, from the projection documents
+    /// alone (P1e). The snapshot supplies nothing here except the set of ids it thinks exist: a property or a
+    /// unit the blob lists and the projection does not is a <b>refusal</b>, because the blob is no longer a
+    /// carrier.
+    ///
+    /// <para>
+    /// <b>Two unit components and one property component are derived here, on purpose.</b>
+    /// <c>HousingUnit.IsVacant</c> and <c>HousingUnit.OccupantCount</c> are membership functions of the
+    /// household documents — a unit is vacant exactly when no household's tenancy names it, and its occupant
+    /// count is that household's member count — and <c>Property.UnitCount</c> is the number of unit documents
+    /// that name the property. That is the same derivation <c>HousingRegistry.Rebuild</c> performs on every
+    /// restore (<c>RefreshVacancy</c>, <c>MoveIn</c>, and its per-property unit count), so no column is written
+    /// for any of the three.
+    /// </para>
+    /// </summary>
+    /// <returns>The properties, units and meters, and how many units are restored into the arrival reserve.</returns>
+    private static (List<PersistedProperty> Properties, List<PersistedHousingUnit> Units,
+        List<PersistedHouseholdMeter> Meters, int UnitsHeld) BuildHousing(
+        PersistedWorldState snapshot,
+        IReadOnlyList<PropertyDocument> propertyDocuments,
+        IReadOnlyList<HousingUnitDocument> unitDocuments,
+        IReadOnlyList<HouseholdMeterDocument> meterDocuments,
+        IReadOnlyList<HouseholdDocument> householdDocuments,
+        List<string> notes)
+    {
+        var propertiesById = IndexByNetworkId(propertyDocuments, document => document.NetworkId, notes, "PropertyDocument");
+        var unitsById = IndexByNetworkId(unitDocuments, document => document.NetworkId, notes, "HousingUnitDocument");
+        var householdsById = IndexByNetworkId(householdDocuments, document => document.NetworkId, notes, "HouseholdDocument");
+
+        // ---- occupancy: derived from the household documents, not carried by the unit's ------------------
+        var householdByUnit = new Dictionary<long, HouseholdDocument>(unitsById.Count);
+        foreach (var household in householdsById.Values)
+        {
+            if (household.UnitNetworkId == 0)
+                continue;
+
+            if (!unitsById.ContainsKey(household.UnitNetworkId))
+            {
+                throw new WorldLoadCoverageException(
+                    "household",
+                    DescribeHousehold(household.NetworkId),
+                    "Tenancy",
+                    $"it names unit #{household.UnitNetworkId} and the projection has no HousingUnitDocument for " +
+                    "it, so the unit its tenancy holds cannot be built");
+            }
+
+            householdByUnit[(long)household.UnitNetworkId] = household;
+        }
+
+        // ---- properties ---------------------------------------------------------------------------------
+        var unitCountByProperty = new Dictionary<long, int>(propertiesById.Count);
+        foreach (var unit in unitsById.Values)
+            unitCountByProperty[unit.PropertyNetworkId] = unitCountByProperty.GetValueOrDefault(unit.PropertyNetworkId) + 1;
+
+        var properties = new List<PersistedProperty>(propertiesById.Count);
+        foreach (var document in propertiesById.Values.OrderBy(document => document.NetworkId))
+        {
+            var entity = DescribeProperty(document.NetworkId);
+
+            if (document.NetworkId == 0)
+            {
+                throw new WorldLoadCoverageException(
+                    "property", entity, "NetworkId", "its projection document carries no network id");
+            }
+
+            if (string.IsNullOrWhiteSpace(document.Name))
+            {
+                throw new WorldLoadCoverageException(
+                    "property", entity, "PropertyName", "its projection document carries no name");
+            }
+
+            properties.Add(new PersistedProperty
+            {
+                NetworkId = (ulong)document.NetworkId,
+                OwnerNetworkId = (ulong)document.OwnerNetworkId,
+                Name = document.Name,
+                District = document.District,
+                // derived: one per unit document that names this property
+                UnitCount = unitCountByProperty.GetValueOrDefault(document.NetworkId),
+                Condition = document.Condition,
+                Neighbourhood = document.NeighbourhoodScore,
+                MonthlyUpkeepCents = document.MonthlyUpkeepCents,
+                IsShelter = document.IsShelter
+            });
+        }
+
+        foreach (var record in snapshot.Properties)
+        {
+            if (propertiesById.ContainsKey((long)record.NetworkId))
+                continue;
+
+            throw new WorldLoadCoverageException(
+                "property",
+                DescribeProperty((long)record.NetworkId),
+                "every component",
+                "the world snapshot lists this property and the projection has no PropertyDocument for it. " +
+                "Since P1e a property is loaded from its document alone — the snapshot is written but not " +
+                "read — so a property with no document cannot be built at all");
+        }
+
+        // ---- units --------------------------------------------------------------------------------------
+        var units = new List<PersistedHousingUnit>(unitsById.Count);
+        var unitsHeld = 0;
+        foreach (var document in unitsById.Values.OrderBy(document => document.NetworkId))
+        {
+            var entity = DescribeUnit(document.NetworkId, document.UnitNumber);
+
+            if (document.NetworkId == 0)
+            {
+                throw new WorldLoadCoverageException(
+                    "housing unit", entity, "NetworkId", "its projection document carries no network id");
+            }
+
+            if (document.PropertyNetworkId == 0)
+            {
+                throw new WorldLoadCoverageException(
+                    "housing unit", entity, "HousingUnit.Property",
+                    "its projection document names no property, so the property entity its `Property` " +
+                    "reference needs cannot be resolved");
+            }
+
+            if (!propertiesById.ContainsKey(document.PropertyNetworkId))
+            {
+                throw new WorldLoadCoverageException(
+                    "housing unit", entity, "HousingUnit.Property",
+                    $"its property #{document.PropertyNetworkId} has no PropertyDocument, so the property entity " +
+                    "it belongs to cannot be built");
+            }
+
+            householdByUnit.TryGetValue(document.NetworkId, out var occupant);
+            if (document.IsHeldForArrival)
+                unitsHeld++;
+
+            units.Add(new PersistedHousingUnit
+            {
+                NetworkId = (ulong)document.NetworkId,
+                PropertyNetworkId = (ulong)document.PropertyNetworkId,
+                UnitNumber = document.UnitNumber,
+                Tier = document.Tier,
+                Capacity = document.Capacity,
+                BaseRentCents = document.BaseRentCents,
+                Condition = document.Condition,
+                OwnerNetworkId = (ulong)document.OwnerNetworkId,
+                PurchasePriceCents = document.PurchasePriceCents,
+                IsCondemned = document.IsCondemned,
+                IsHeldForArrival = document.IsHeldForArrival,
+
+                // derived from the household documents: the tenancy names the unit, the household's member
+                // count is the occupancy, and a unit no household names is vacant
+                IsVacant = occupant is null,
+                OccupantCount = occupant?.MemberCount ?? 0
+            });
+        }
+
+        foreach (var record in snapshot.HousingUnits)
+        {
+            if (unitsById.ContainsKey((long)record.NetworkId))
+                continue;
+
+            throw new WorldLoadCoverageException(
+                "housing unit",
+                DescribeUnit((long)record.NetworkId, record.UnitNumber),
+                "every component",
+                "the world snapshot lists this unit and the projection has no HousingUnitDocument for it. " +
+                "Since P1e a unit is loaded from its document alone — the snapshot is written but not read — " +
+                "so a unit with no document cannot be built at all");
+        }
+
+        // ---- household meters ---------------------------------------------------------------------------
+        var meters = new List<PersistedHouseholdMeter>(meterDocuments.Count);
+        foreach (var document in meterDocuments.OrderBy(document => document.HouseholdNetworkId))
+        {
+            if (document.HouseholdNetworkId == 0)
+            {
+                throw new WorldLoadCoverageException(
+                    "household meter", "#0", "NetworkId", "its projection document carries no household network id");
+            }
+
+            if (!householdsById.ContainsKey(document.HouseholdNetworkId))
+            {
+                throw new WorldLoadCoverageException(
+                    "household meter",
+                    DescribeHousehold(document.HouseholdNetworkId),
+                    "HouseholdMeter",
+                    "it names a household with no HouseholdDocument, so the entity the meter is a component of " +
+                    "cannot be built — the fold deletes a dissolved household's meter, so this meter names no " +
+                    "household the world has");
+            }
+
+            meters.Add(new PersistedHouseholdMeter
+            {
+                HouseholdNetworkId = (ulong)document.HouseholdNetworkId,
+                WaterUsage = document.WaterUsage,
+                ElectricityUsage = document.ElectricityUsage,
+                WaterLevel = document.WaterLevel,
+                ElectricityLevel = document.ElectricityLevel,
+                ArrearsCents = document.ArrearsCents,
+                LastReadingTick = document.LastReadingTick,
+                ConsecutivePoorMonths = document.ConsecutivePoorMonths,
+                LastCutOffTick = document.LastCutOffTick
+            });
+        }
+
+        return (properties, units, meters, unitsHeld);
     }
 
     /// <summary>
@@ -625,4 +895,9 @@ public sealed class WorldRestoreService : IWorldLoader
         string.IsNullOrWhiteSpace(name) ? $"#{networkId}" : $"#{networkId} ({name})";
 
     private static string DescribeHousehold(long networkId) => $"#{networkId}";
+
+    private static string DescribeProperty(long networkId) => $"#{networkId}";
+
+    private static string DescribeUnit(long networkId, string? unitNumber) =>
+        string.IsNullOrWhiteSpace(unitNumber) ? $"#{networkId}" : $"#{networkId} ({unitNumber})";
 }

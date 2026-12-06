@@ -18,6 +18,34 @@ public sealed record UtilityServiceCutOff(
     string Cause,
     long Tick);
 
+/// <summary>
+/// <b>P1e:</b> the household's meter was read — the usage and service levels the monthly consumption pass
+/// computed for it. Monthly, from <c>UtilityConsumptionSystem</c>, and the initial reading is emitted when
+/// the generator attaches the meter to a new household.
+///
+/// <para>
+/// <b>Why this is a fact and not a derivation.</b> Usage is
+/// <c>occupants x per-occupant x level</c>, so a load could recompute it from the member count the household
+/// document carries — but the per-occupant figure is an option bag, and the plan's rule is that state the
+/// simulation computed is stated by a fact, not recomputed by the loader from a policy it has to keep in
+/// step. The reading is one row per household per month, the same cadence as the bill it feeds.
+/// </para>
+///
+/// <para>
+/// The meter's <i>money</i> (<c>Arrears</c>, <c>ConsecutivePoorMonths</c>, the cut-off tick) is not here:
+/// it moves with the bill, so it is folded from <c>utility_bill_paid</c> / <c>utility_arrears_recorded</c> /
+/// <c>utility_service_cut_off</c>, and those facts fire exactly when it changes.
+/// </para>
+/// </summary>
+public sealed record UtilityMeterRead(
+    ulong HouseholdNetworkId,
+    int WaterUsage,
+    int ElectricityUsage,
+    string WaterLevel,
+    string ElectricityLevel,
+    long LastReadingTick,
+    long Tick);
+
 public sealed record GroceryPurchase(
     ulong HouseholdNetworkId,
     ulong StoreNetworkId,

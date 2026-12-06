@@ -79,7 +79,10 @@ public class MaintenanceSystem : ISimulationSystem
                     NetworkIdOf(property.Owner),
                     paid.Cents,
                     property.Owner == Entity.Null,
-                    tick));
+                    tick,
+                    // P1e: the property's condition after the pass — the monthly after-value that makes
+                    // ConditionDecayPerMonth a monthly fact instead of a per-tick one.
+                    property.Condition));
             }
             else
             {
@@ -88,7 +91,8 @@ public class MaintenanceSystem : ISimulationSystem
                     NetworkIdOf(property.Owner),
                     due.Cents,
                     paid.Cents,
-                    tick));
+                    tick,
+                    property.Condition));
             }
 
             var condemned = new List<Entity>();
@@ -117,6 +121,16 @@ public class MaintenanceSystem : ISimulationSystem
                 }
 
                 world.Get<HousingUnit>(unitEntity) = unit;
+
+                // P1e: each unit's condition after the same monthly pass. One fact per unit per month: the
+                // delta is not one number (paid in full repairs, a shortfall decays at twice the rate) and a
+                // repair and an admin condition edit are indistinguishable in the property's own fact.
+                economy.Emit(new UnitConditionAssessed(
+                    NetworkIdOf(unitEntity),
+                    NetworkIdOf(entity),
+                    unit.Condition,
+                    unit.IsCondemned,
+                    tick));
 
                 if (unit.IsCondemned && unit.IsVacant)
                     condemned.Add(unitEntity);

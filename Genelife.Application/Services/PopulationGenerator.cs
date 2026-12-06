@@ -191,12 +191,12 @@ public sealed class PopulationGenerator
         // monthly UtilityConsumptionSystem, so a fresh world had none until the first month boundary — on
         // the product clock that is four real hours of un-metered households, and in a compressed test
         // clock it is none at all when the test ticks less than a month. Created here, at generation.
-        BootstrapUtilities();
+        BootstrapUtilities(tick);
 
         // GLF-86: the reserved pool exists from the moment the town does. TopUp marks the cheapest vacant
         // non-shelter units; it ADDS components, so it runs here — after every generation query has
         // finished — and never from inside an allocation pass (the GLF-67 crash class).
-        unitsHeldForArrival = HousingReserve.TopUp(world, economy);
+        unitsHeldForArrival = HousingReserve.TopUp(world, economy, tick);
 
         var issues = LifecycleInvariants.Verify(world, economy.Life.Policy);
         if (issues.Count > 0)
@@ -717,7 +717,7 @@ public sealed class PopulationGenerator
     /// Create the city's utility networks, building links and household meters at generation time (GLF-67).
     /// Idempotent: the monthly consumption pass re-ensures them, and an existing network is left alone.
     /// </summary>
-    private void BootstrapUtilities()
+    private void BootstrapUtilities(long tick)
     {
         var utilities = new Genelife.Consumption.UtilityNetworkService(
             world,
@@ -740,6 +740,19 @@ public sealed class PopulationGenerator
                 WaterLevel = ServiceLevel.Full,
                 ElectricityLevel = ServiceLevel.Full
             });
+
+            // P1e: the meter document is created by its first reading, and a generated world must have one per
+            // household from tick 0 — the state the meter starts in is exactly this reading (no usage, full
+            // service). The monthly pass overwrites it at the first month boundary.
+            if (world.Has<NetworkId>(household))
+                economy.Emit(new UtilityMeterRead(
+                    world.Get<NetworkId>(household).Value,
+                    0,
+                    0,
+                    ServiceLevel.Full.ToString(),
+                    ServiceLevel.Full.ToString(),
+                    tick,
+                    tick));
         }
 
         // Store stock is the same shape (GLF-67): the grocery shelves used to be filled by a clock-driven
