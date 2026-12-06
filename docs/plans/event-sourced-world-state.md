@@ -212,18 +212,46 @@ whole" ruling, and it is the right reversal: without it the log is the save and 
 a day at the current cadence); with it the log is the save and stays bounded, because folded events
 become a snapshot the loader reads in their place.
 
-**4.0a What the compaction pass does NOT cover, measured (2026-12-06).** The pass compacts only the streams
-it can tie to a document; everything else is counted as `unattributed` and **kept**, warned about every
-pass. Measured on the dev store at `c657f31`: **54 streams, 146 470 events** — and those 54 are the
-**pre-P1b per-event-type streams** (the top one alone, `rent_paid`, holds 110 251 events). They have no
-document, so the pass deletes **none** of them.
+**4.0a The streams with no document, and the ruling that retires them (measured and decided
+2026-12-06).** Before P1b the writer derived a stream id from the CLR event type (`genelife:mt_stream:` +
+the type's full name, hashed), so a store carries one stream per event type. Measured on the dev store at
+`c657f31`: **54 streams, 146 470 events**, the top one alone `rent_paid` at 110 251. They have no document,
+because no projection document is keyed by an event type.
 
-So the honest statement of what P3 buys: **the log is bounded for events appended to aggregate streams from
-P1b onward**, which is true from the first tick of a *fresh* world. On a world that already carries history,
-the legacy per-type streams sit outside the pass permanently — visible in the per-pass
-`N stream(s) with no document (M event(s))` warning, and untouched by it. Retiring them is a one-time
-decision, not a maintenance loop: their derived state is in documents now, so deleting them is plausibly
-safe, and "plausibly" is exactly why it is a decision rather than an obvious cleanup.
+**PO ruling, 2026-12-06: the 54 legacy per-event-type streams are retired once.** The reason is the one this
+plan's own design supplies: **nothing reads a stream.** The loader reads documents, the projections are
+inline, no stream is reconstituted, and the derived state those 54 held has been in aggregate documents since
+P1b — so retiring them removes history nobody can load, and no world needs them replayed to load. They are
+**not** retired by a one-off script or a migration: they retire through the P3 pass, in the same
+watermark-and-delete shape as every other stream, because the pass must also be correct on a store where
+they are already gone and on a fresh world where there are none.
+
+**What this section now says about document-less streams.** A stream with no document is no longer an
+`unattributed` bucket that is counted, warned about every pass and kept forever. There are exactly two
+kinds, and both are retired:
+
+- **the pre-P1b per-type streams**, recognised by identity — `AggregateStreams.IdFor` of an event type's full
+  name *is* the old derivation, and no route produces such an id any more (`AggregateStreams.KeyFor` maps
+  every persisted event to an aggregate key), so nothing can append to one;
+- **the stream of an aggregate whose document its own terminal fact deleted** (`genos_deleted`,
+  `household_dissolved`, `company_deleted`, `trust_released`; the projections delete those documents with the
+  entity), which is retirable once a whole pass goes by without its version moving — the pass's proof that
+  nothing appends to it.
+
+The pass still refuses one thing and says so: a stream with no document whose version **did** move since the
+previous pass. That is not an expected state — something is writing history that no document folds — and it
+is the only case the `N stream(s) with no document still receiving events` warning can now report. The
+`world` stream is separate and unchanged: it is retired only up to the checkpoint every living genos document
+has folded.
+
+**What one pass may cost.** A pass retires at most **50 000** events of document-less history and leaves the
+rest for the next pass, reporting what it left as a backlog in its own line — the dev store's 146 470 take
+three passes, and its largest stream is folded over three rather than in one transaction. Document-backed
+streams need no budget: the month they cover is the bound.
+
+So the honest statement of what P3 buys, after this ruling: **the log is bounded for events appended to
+aggregate streams from P1b onward, from the first tick of a fresh world, and the pre-P1b history is retired
+by the same pass, once, within a bounded number of passes.** Nothing is left permanently outside the pass.
 
 **4.0 The existing event-store maintenance service is DELETED.**
 
@@ -555,24 +583,26 @@ documents cannot — that the events through a version are retired because their
 document — and costs one row of a few dozen bytes per stream. Its projection is registered `Live`, so it is
 a fold and nothing else: no document, no subscription, no table. **Archival was the other public candidate
 and is rejected on a fact**: `ArchiveStream` is terminal — Marten refuses any later append to an archived
-stream (`MT001`) — and every stream this pass retires keeps receiving facts, the `world` stream a checkpoint
-every 600 ticks. Reclaiming the space is the `DELETE`'s own business (dead tuples, then autovacuum or a
+stream (`MT001`) — and the streams this pass retires are the ones that must stay writable: every aggregate
+stream keeps receiving facts, the `world` stream a checkpoint every 600 ticks. Reclaiming the space is the `DELETE`'s own business (dead tuples, then autovacuum or a
 scheduled `VACUUM`); the pass runs no DDL and needs no partitioning, which only matters to a pass that
 archives. What a pass leaves is the tail.
-The currentness test is stated per stream: an entity stream is compacted only because its document exists
-(streams are enumerated from the documents, so a stream with no document is never touched — it is counted
-and logged and the world stays loadable), and the `world` stream — checkpoints are state about many
-aggregates at once — is retired only up to `min(CheckpointTick)` over living genos documents, capped at the
-boundary; a living genos with `CheckpointTick == 0` is exempt because it was created after the last
+The currentness test is stated per stream: an entity stream is compacted because its document exists — the
+document is the snapshot — while a stream with no document is compacted only once the pass can prove that
+nothing appends to it (a pre-P1b per-type stream by its id, anything else by a pass in which its version did
+not move), inside a 50 000-event per-pass budget whose remainder is reported as backlog (§4.0a); and the
+`world` stream — checkpoints are state about many aggregates at once — is retired only up to
+`min(CheckpointTick)` over living genos documents, capped at the boundary; a living genos with `CheckpointTick == 0` is exempt because it was created after the last
 checkpoint and was not in it, and the `world` cutoff is the last checkpoint at or before that tick, so the
 newer checkpoints and the month's world facts stay. What a pass leaves is the tail: events appended after
 the pass, i.e. at most one in-game month (~480 checkpoints × ~330 KB plus ~16 MB of facts ≈ ~175 MB, against
 the same four hours of the unbounded path's ~2.8 GB). **After a fold a rebuild from history is no longer
 possible** — the snapshot is the stream, and the documents are the snapshot. The health signal P0c's growth
 guard was replaced by is the pass line itself — retired streams, retired events, watermark tick — where the
-retired count is read back from the watermarks the pass actually advanced rather than assumed; plus a
-warning for every refused aggregate (with the reason and the event count) and an overdue warning when a
-whole month passes without a completed boundary.
+retired count is read back from the watermarks the pass actually advanced rather than assumed, and a pass
+that spent its per-pass budget says how much backlog it left; plus a warning for every stream it refused
+(with the reason and the event count) and an overdue warning when a whole month passes without a completed
+boundary.
 
 **P4 — the plane's own compaction and Postgres maintenance.** (a) Chunk-store baking: state when the
 stored plane is rewritten and how plane and journal are proved consistent after it, evidenced by

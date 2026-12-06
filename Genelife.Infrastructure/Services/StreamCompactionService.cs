@@ -17,9 +17,19 @@ namespace Genelife.Api.Services;
 /// <param name="RetiredEvents">
 /// The number of events the pass retired: the sum, over the streams whose compaction watermark advanced, of
 /// the versions it advanced through. Each of those versions is one event that is no longer in the stream —
-/// deleted, except the last of each stream, which Marten replaces with the <c>Compacted&lt;StreamRetirement&gt;</c>
-/// marker. It is read back from the streams after the pass rather than assumed, so a stream Marten refused to
-/// fold contributes nothing.
+/// deleted, except that each retired stream gains one <c>Compacted&lt;StreamRetirement&gt;</c> marker, and a
+/// stream whose cutoff was short of its version keeps the events after the cutoff. It is read back from the
+/// streams after the pass rather than assumed, so a stream Marten refused to fold contributes nothing.
+/// </param>
+/// <param name="DocumentlessStreams">
+/// How many of <paramref name="CompactedStreams"/> had no document. They are counted apart because they are
+/// the one retirement with no document behind it: those events are retired because nothing reads them, not
+/// because a projection already holds their state.
+/// </param>
+/// <param name="DeferredStreams">
+/// The backlog the pass left: streams with no document that still hold events, either because the per-pass
+/// budget was spent or because the pass has not yet proved that nothing appends to them. A pass with a
+/// backlog is a partial pass, and the number is reported so it cannot be read as a finished one.
 /// </param>
 public sealed record StreamCompactionReport(
     DateTimeOffset At,
@@ -27,12 +37,16 @@ public sealed record StreamCompactionReport(
     long WatermarkTick,
     int CompactedStreams,
     long RetiredEvents,
+    int DocumentlessStreams,
+    long DocumentlessEvents,
+    int DeferredStreams,
+    long DeferredEvents,
     int SkippedStreams,
     string? SkipReason,
     bool Failed = false)
 {
     public static StreamCompactionReport None { get; } =
-        new(DateTimeOffset.MinValue, 0, 0, 0, 0, 0, "no pass has run");
+        new(DateTimeOffset.MinValue, 0, 0, 0, 0, 0, 0, 0, 0, 0, "no pass has run");
 }
 
 /// <summary>
@@ -104,10 +118,32 @@ public sealed class StreamCompactionHealth
 /// </para>
 ///
 /// <para>
-/// <b>What it refuses to retire.</b> The stream set is driven by the documents, so a stream with no document
-/// is never compacted — it is counted and logged, and the log grows while the world stays loadable. The world
-/// stream is stricter because a checkpoint is state about many aggregates at once: it is retired only up to
-/// the highest checkpoint tick <b>every living genos document has folded</b>
+/// <b>Streams with no document are retired too, and that is a decision rather than an oversight.</b> Before
+/// P1b the writer derived a stream id from the CLR event type — <c>genelife:mt_stream:</c> + the type's full
+/// name, hashed — so a store carries one stream per event type. Measured on the dev store: <b>54 streams,
+/// 146 470 events</b>, the largest <c>rent_paid</c> at 110 251. Nothing has appended to them since P1b, their
+/// derived state has been in the aggregate documents since then, and no part of the read path reads a stream —
+/// the loader reads documents, so a stream with no document is history nobody can load. The PO's ruling
+/// (2026-12-06, §4.0a) is to <b>retire them once</b>, and the pass does it exactly the way it retires every
+/// other stream — the same watermark, the same <c>CompactStreamAsync</c> — rather than through a script that
+/// would have to be deleted afterwards, because the pass must also be correct on a store where they are
+/// already gone and on a fresh world where there are none.
+/// </para>
+///
+/// <para>
+/// <b>Which streams can legitimately have no document.</b> Two kinds, and both are expected: the pre-P1b
+/// per-type streams above, and the stream of an aggregate whose document its own terminal fact deleted
+/// (<c>genos_deleted</c>, <c>household_dissolved</c>, <c>company_deleted</c>, <c>trust_released</c> — the
+/// projections delete those documents with the entity). A stream is retirable without a document only once
+/// the pass can prove that nothing appends to it: a per-type stream by its identity
+/// (<see cref="AggregateStreams.KeyFor"/> can never produce one of those ids again), any other by a whole
+/// pass in which its version did not move. A stream with no document whose version <b>did</b> move is the one
+/// thing the pass refuses, and it says so: something is writing history that no document folds.
+/// </para>
+///
+/// <para>
+/// <b>The world stream is stricter</b>, because a checkpoint is state about many aggregates at once: it is
+/// retired only up to the highest checkpoint tick <b>every living genos document has folded</b>
 /// (<c>min(CheckpointTick)</c> over living genoses), capped at the boundary being compacted. A living genos
 /// with <c>CheckpointTick == 0</c> is exempt because it was created after the last checkpoint and therefore
 /// was not in it. The cutoff is the last world checkpoint at or before that tick, so the events after it —
@@ -115,10 +151,14 @@ public sealed class StreamCompactionHealth
 /// </para>
 ///
 /// <para>
-/// <b>What it costs.</b> The marker is one event row per retired stream; the retired events are deleted, so
-/// the space is reclaimed the way any <c>DELETE</c> reclaims it — as dead tuples, which autovacuum (or a
-/// scheduled <c>VACUUM</c>) has to collect. The pass runs no DDL and asks for no partitioning: archived-event
-/// partitioning would only matter if the pass archived, and it does not.
+/// <b>What it costs, and what one pass may cost.</b> The marker is one event row per retired stream; the
+/// retired events are deleted, so the space is reclaimed the way any <c>DELETE</c> reclaims it — as dead
+/// tuples, which autovacuum (or a scheduled <c>VACUUM</c>) has to collect. The pass runs no DDL and asks for no
+/// partitioning: archived-event partitioning would only matter if the pass archived, and it does not. It is
+/// also bounded: one pass retires at most <see cref="DocumentlessEventsPerPass"/> events of document-less
+/// history and leaves the rest for the next pass (the dev store's 146 470 take three), so the one-time
+/// retirement cannot become one long stall; document-backed streams need no such budget because a month is
+/// what bounds them.
 /// </para>
 ///
 /// <para>
@@ -137,6 +177,42 @@ public sealed class StreamCompactionService : BackgroundService
     private const int BatchSize = 200;
 
     /// <summary>
+    /// The most events one pass retires from streams that have no document. Their history is the only part of
+    /// the log that a month does not size — the pre-P1b per-type streams alone are 146 470 events on the dev
+    /// store, 110 251 of them in a single stream — so an unbounded pass would fold all of it in one stall. At
+    /// 50 000 events that store is retired over three passes and its largest stream over three rather than
+    /// one; whatever a pass leaves is reported as the backlog.
+    /// </summary>
+    private const long DocumentlessEventsPerPass = 50_000;
+
+    /// <summary>
+    /// The stream ids the writer used before P1b, when a stream was one per event type rather than one per
+    /// aggregate: SHA-256 of <c>"genelife:mt_stream:" + typeof(T).FullName</c>, which is
+    /// <see cref="AggregateStreams.IdFor"/> of the type's full name — the same function applied to a key no
+    /// route produces today. Measured on the dev store: 54 such streams, 146 470 events.
+    ///
+    /// <para>
+    /// Identity is what makes them retirable on sight: <see cref="AggregateStreams.KeyFor"/> maps every
+    /// persisted event to an aggregate key (<c>genos-…</c>, <c>household-…</c>, <c>unit-…</c>,
+    /// <c>company-…</c>, <c>trust-…</c>, <c>player-…</c>, <c>family-invitation-…</c>, <c>world</c>), and no
+    /// aggregate key is a CLR type name, so nothing in the codebase can append to one of these ids again.
+    /// </para>
+    /// </summary>
+    private static readonly HashSet<Guid> LegacyPerTypeStreamIds = EventTypes()
+        .Select(type => AggregateStreams.IdFor(type.FullName!))
+        .ToHashSet();
+
+    /// <summary>
+    /// Every event type the messages assembly declares — the candidates a pre-P1b per-type stream can exist
+    /// for. A type removed from the assembly since then is not in this set, so its stream is not recognised
+    /// on sight; it is retired by the slower proof instead (a pass in which nothing appends to it).
+    /// </summary>
+    private static IEnumerable<Type> EventTypes() =>
+        typeof(WorldCheckpoint).Assembly.GetTypes().Where(type =>
+            type.Namespace == "Genelife.Messages.Events" &&
+            type is { IsClass: true, IsAbstract: false, IsGenericTypeDefinition: false });
+
+    /// <summary>
     /// Grace after the boundary before a pass starts: two checkpoint intervals (1 200 ticks = 60 real
     /// seconds at 20 ticks/s), which is longer than the periodic save's 30 s cadence, so the month's save
     /// has run. The checkpoint at the boundary itself is a multiple of 600 and is already folded.
@@ -150,6 +226,14 @@ public sealed class StreamCompactionService : BackgroundService
 
     /// <summary>-1 means "not resolved from the store yet"; 0 means "never compacted".</summary>
     private long lastCompactedBoundary = -1;
+
+    /// <summary>
+    /// The version each stream with no document had at the previous pass. A stream is retirable without a
+    /// document only when a whole pass has gone by without its version moving, i.e. only when nothing appends
+    /// to it; the map is rebuilt every pass, so a stream that disappears drops out of it. Empty at start, so
+    /// the first pass after a restart proves the streams it has not seen rather than retiring them.
+    /// </summary>
+    private readonly Dictionary<Guid, long> documentlessVersions = new();
 
     private bool overdueWarned;
     private bool storeWarningLogged;
@@ -277,16 +361,19 @@ public sealed class StreamCompactionService : BackgroundService
         if (report.SkippedStreams > 0)
         {
             logger?.LogWarning(
-                "Stream compaction at the in-game month boundary tick {Boundary} skipped {Skipped} aggregate(s) " +
-                "whose document is missing or not current ({Reason}). Their events stay in the log; the world " +
-                "stays loadable.",
+                "Stream compaction at the in-game month boundary tick {Boundary} skipped {Skipped} stream(s) it " +
+                "cannot retire ({Reason}). Their events stay in the log; the world stays loadable.",
                 report.BoundaryTick, report.SkippedStreams, report.SkipReason ?? "no reason recorded");
         }
 
         logger?.LogInformation(
             "Stream compaction (P3) at the in-game month boundary tick {Boundary}: retired {Streams} stream(s), " +
-            "{Events} event(s), world watermark tick {Watermark}. Refused/skipped: {Skipped} aggregate(s){Reason}.",
-            report.BoundaryTick, report.CompactedStreams, report.RetiredEvents, report.WatermarkTick,
+            "{Events} event(s), of which {Documentless} had no document ({DocumentlessEvents} event(s)). World " +
+            "watermark tick {Watermark}. Deferred to a later pass: {Deferred} stream(s), {DeferredEvents} " +
+            "event(s). Refused/skipped: {Skipped} stream(s){Reason}.",
+            report.BoundaryTick, report.CompactedStreams, report.RetiredEvents,
+            report.DocumentlessStreams, report.DocumentlessEvents, report.WatermarkTick,
+            report.DeferredStreams, report.DeferredEvents,
             report.SkippedStreams, report.SkipReason is null ? string.Empty : " (" + report.SkipReason + ")");
     }
 
@@ -324,9 +411,10 @@ public sealed class StreamCompactionService : BackgroundService
         var at = DateTimeOffset.UtcNow;
         var worldId = AggregateStreams.IdFor(AggregateStreams.WorldKey);
 
-        // 1. The documents are the authority. Every stream we are willing to compact is derived from a
-        //    document that exists, so "the document must exist" is structural, not a check that can be
-        //    forgotten. The genoses are kept too: the world stream's currentness test is read off them.
+        // 1. The documents are the authority for every stream that has one: a documented stream is compacted
+        //    because its document is the snapshot, so "the document must exist" is structural, not a check
+        //    that can be forgotten. The genoses are kept too: the world stream's currentness test is read off
+        //    them. A stream with no document is not in this map and is handled on its own proof in step 3.
         var genoses = await QueryAsync<GenosDocument>(ct);
         var streams = new Dictionary<Guid, string>();
         foreach (var genos in genoses)
@@ -362,9 +450,12 @@ public sealed class StreamCompactionService : BackgroundService
         var worldTail = await WorldTailAsync(session, world, ct);
 
         // 3. Per-aggregate streams: the document is the snapshot, so its whole committed history is covered.
+        //    Streams with no document are collected apart: they are retired by the same call, but only once the
+        //    pass can prove nothing appends to them (the class comment says which they are and why).
         var pending = new List<(Guid StreamId, long Version)>();
-        var unattributedStreams = 0;
-        long unattributedEvents = 0;
+        var documentless = new List<StreamState>();
+        var stillWriting = new List<StreamState>();
+        var firstSighting = new List<StreamState>();
 
         foreach (var state in before)
         {
@@ -383,11 +474,24 @@ public sealed class StreamCompactionService : BackgroundService
                 continue;
             }
 
-            unattributedStreams++;
+            if (state.Version <= state.CompactedVersion)
+                continue;
 
-            // The pass never retires a stream with no document, so its version is still the count of events
-            // it has ever had: the number is read, not estimated.
-            unattributedEvents += state.Version;
+            // What it still holds is Version minus CompactedVersion, read from the store rather than estimated:
+            // the watermark is what an earlier pass retired, if any.
+            if (LegacyPerTypeStreamIds.Contains(state.Id))
+            {
+                // A pre-P1b per-type stream: no route produces this id any more, so nothing can append to it.
+                documentless.Add(state);
+                continue;
+            }
+
+            if (!documentlessVersions.TryGetValue(state.Id, out var versionLastPass))
+                firstSighting.Add(state);           // prove it over the next pass before touching it
+            else if (versionLastPass == state.Version)
+                documentless.Add(state);            // a whole pass with no append: nothing writes here
+            else
+                stillWriting.Add(state);            // something appends to a stream no document folds
         }
 
         // 4. The world stream: only up to the checkpoint every living genos document has folded.
@@ -404,6 +508,46 @@ public sealed class StreamCompactionService : BackgroundService
             await session.SaveChangesAsync(ct);
         }
 
+        // 6. The streams with no document, inside a per-pass budget. The budget is what keeps the one-time
+        //    retirement of a store's pre-P1b history from becoming a single stall: a stream's cutoff may be
+        //    short of its version, and the next pass continues from the watermark this one stamped.
+        var documentlessWork = new List<(Guid StreamId, long Cutoff)>();
+        var deferredStreams = firstSighting.Count;
+        long deferredEvents = 0;
+        foreach (var state in firstSighting)
+            deferredEvents += state.Version - state.CompactedVersion;
+
+        var budget = DocumentlessEventsPerPass;
+        foreach (var state in documentless.OrderBy(state => state.Id))
+        {
+            var remaining = state.Version - state.CompactedVersion;
+            var take = Math.Min(remaining, budget);
+            if (take <= 0)
+            {
+                deferredStreams++;
+                deferredEvents += remaining;
+                continue;
+            }
+
+            budget -= take;
+            documentlessWork.Add((state.Id, state.CompactedVersion + take));
+
+            if (take < remaining)
+            {
+                deferredStreams++;
+                deferredEvents += remaining - take;
+            }
+        }
+
+        foreach (var chunk in documentlessWork.Chunk(BatchSize))
+        {
+            foreach (var (streamId, cutoff) in chunk)
+                await session.Events.CompactStreamAsync<StreamRetirement>(streamId, request => request.Version = cutoff);
+
+            await session.SaveChangesAsync(ct);
+        }
+
+        // 7. The world stream, whose cutoff is the checkpoint the living genoses prove rather than its version.
         if (worldPass.Compact)
         {
             await session.Events.CompactStreamAsync<StreamRetirement>(
@@ -411,7 +555,7 @@ public sealed class StreamCompactionService : BackgroundService
             await session.SaveChangesAsync(ct);
         }
 
-        // 6. What the pass actually did, read back rather than assumed: the watermarks it advanced are the
+        // 8. What the pass actually did, read back rather than assumed: the watermarks it advanced are the
         //    measured fact, so a stream Marten refused to fold is not counted as retired.
         var after = await StreamStatesAsync(session, ct);
         var watermarkAfter = new Dictionary<Guid, long>();
@@ -420,6 +564,8 @@ public sealed class StreamCompactionService : BackgroundService
 
         var compacted = 0;
         long retired = 0;
+        var documentlessCompacted = 0;
+        long documentlessRetired = 0;
 
         foreach (var state in before)
         {
@@ -429,14 +575,40 @@ public sealed class StreamCompactionService : BackgroundService
             if (watermark <= state.CompactedVersion)
                 continue;
 
+            var advanced = watermark - state.CompactedVersion;
             compacted++;
-            retired += watermark - state.CompactedVersion;
+            retired += advanced;
+
+            if (state.Id != worldId && !streams.ContainsKey(state.Id))
+            {
+                documentlessCompacted++;
+                documentlessRetired += advanced;
+            }
         }
 
-        var skipped = unattributedStreams + (worldPass.Skipped ? 1 : 0);
+        // 9. What the next pass compares against: a stream with no document is retirable only when a whole pass
+        //    goes by without its version moving. Rebuilt every pass, so a stream that is gone drops out of it.
+        documentlessVersions.Clear();
+        foreach (var state in before)
+        {
+            if (state.Id == worldId || state.IsArchived || streams.ContainsKey(state.Id))
+                continue;
+
+            documentlessVersions[state.Id] = state.Version;
+        }
+
+        var skipped = stillWriting.Count + (worldPass.Skipped ? 1 : 0);
         var reasons = new List<string>();
-        if (unattributedStreams > 0)
-            reasons.Add($"{unattributedStreams} stream(s) with no document ({unattributedEvents} event(s))");
+        if (stillWriting.Count > 0)
+        {
+            long stillWritingEvents = 0;
+            foreach (var state in stillWriting)
+                stillWritingEvents += state.Version - state.CompactedVersion;
+
+            reasons.Add(
+                $"{stillWriting.Count} stream(s) with no document still receiving events ({stillWritingEvents} event(s) kept)");
+        }
+
         if (worldPass.Skipped && worldPass.Reason is not null)
             reasons.Add(worldPass.Reason);
 
@@ -446,6 +618,10 @@ public sealed class StreamCompactionService : BackgroundService
             worldPass.WatermarkTick,
             compacted,
             retired,
+            documentlessCompacted,
+            documentlessRetired,
+            deferredStreams,
+            deferredEvents,
             skipped,
             reasons.Count == 0 ? null : string.Join("; ", reasons));
     }
