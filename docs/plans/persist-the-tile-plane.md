@@ -93,14 +93,23 @@ duplication to remove. Therefore a save becomes two halves:
   written **once per world identity** (`specHash` + `generatorVersion` + `passManifest`) and
   re-written only when it changes — a terrain edit, a compaction that changes the baked set — so the
   ~10–20 MB plane is never duplicated once per capture;
-- **Entity state, as plain save rows** — not documents, not projections, not read models. One row
-  per entity (genos, household, unit, meter, membership, relationship, estate, trust, property, office,
-  posting, application, loan, pregnancy, social edge), carrying that entity's components verbatim.
-  Written for the entities that changed since the last save; read exactly once, at start, to populate
-  the ECS world. Steady state is the size of the world once (~6 MB), not the size of the world once
-  per save (~5.9 MB × 1 046 = 6.1 GB observed). **Nothing queries these rows at runtime** — a save is
-  read on start, restart or recovery and never on a request, so they need no indexes, no schema for
-  querying and no document semantics: they are a save, and the only thing that reads them is the loader;
+- **Entity state, as the projection of events** — `events → projection → the current state of the
+  game, loaded into the ECS world at server start`. That is the flow, and it is the point of the event
+  store: facts are appended as events (`rent_paid`, `genos_created`, `genos_died`, `relationship_formed`,
+  `tenancy_started`, …), the inline projections materialise them onto the per-entity documents, and the
+  **loader at start reads those documents and builds the world**. It is a save that happens to be
+  queryable; nothing queries it while the world is running (P0b), but it is still a document store and
+  not a private binary format invented beside it.
+  - **Two writers, one projection.** Facts arrive as events. Volatile values that are *recomputed* every
+    tick — needs, action progress, position, move state — are **not** events (that would be ~1 500
+    rows/second, 97 % of the store, which is why they were taken out); the periodic save flushes those
+    columns onto the same documents. One document per entity, current by the time the next load reads it;
+  - **It is the world once, not the world per save.** 1 046 snapshots carrying every collection in full
+    made a 6.1 GB file out of a ~6 MB world. A projection row is one row per entity, in place;
+  - **The loader is the only reader.** On start, restart or recovery it reads the documents and builds
+    the ECS world; no request path touches them (P0b). `WorldRestoreService` is the prototype of that
+    loader — it already turns `GenosDocument` / `CompanyDocument` into entity blueprints — and it is
+    **unwired and never called**, so the work is to finish and wire it, not to delete it;
 - **one database, Postgres**, for both halves. The plane sits in its own plain table beside the
   snapshot rows — not a Marten document, because the payload is opaque runs and nothing queries inside
   it. **There is no SQLite store at all**: `simulation.db` goes away, taking with it the second file,
@@ -144,9 +153,11 @@ documents an increasingly load-bearing store:
   `GetAllGenosesAsync` disagree: the stated intent is snapshot-first, the implementation is
   Marten-first, and a caller of those five routes sees needs and position up to **~30 s behind** a
   20-tick/s world, beside a live `tick`.
-- **`WorldRestoreService` is dead code.** It is DI-registered in `Program.cs` and never called — and
-  it is the only thing in the tree that would rebuild the ECS world from Marten documents, which is
-  exactly the shape persistence should have: load at start, nothing else.
+- **`WorldRestoreService` is the loader, and it is unwired.** It is DI-registered in `Program.cs` and
+  never called, but it already turns `GenosDocument` / `CompanyDocument` into entity blueprints —
+  exactly the shape persistence should have: events → projection → the current state, loaded at start,
+  read by nothing else. The work is to finish it (it covers genos and company only today) and wire it,
+  not to delete it.
 
 So this plan adds one rule and one cleanup: **while a world is loaded, every route reads the engine or
 the published snapshot, and Postgres is not consulted**; a route with no world answers "no world"
@@ -175,14 +186,18 @@ repeated updates leave dead tuples until autovacuum reclaims them, so the save t
 multiple of their logical size on disk unless autovacuum is tuned for this write rate. A real
 operational item, measured in P5 like the rest (table size against logical size after a sustained run).
 
-What the events are for, once §3.2b holds: **nothing on the read path.** The eight inline projections
-feed Marten documents, and after P0b no route and no client reads those documents — the world in
-memory is the only answer. So the event log is an audit trail and nothing else, and P3b has to answer
-two questions before it archives anything: whether the projections should survive at all (with their
-consumers gone they are cost, not value), and whether `mt_events` should be kept as audit, kept short,
-or dropped. Marten 9.62 has archival for the kept case: `opts.Events.UseArchivedStreamPartitioning`
-plus `IEventStorage.ArchiveStream` / `ArchiveStreamFunction` (verify the exact surface against the
-version in use before implementing), moving archived events into a partition that can be dropped.
+What the events are for: **the write side of the save.** Facts become events, projections materialise
+them onto the documents, and the loader reads those documents at start. They are not a runtime read
+path (P0b), and they are not merely audit either — they are how state gets written.
+
+That changes what P3b may do. Because the documents are current when a load happens, a load never
+replays history, so **archiving events does not slow boot or break the save** — but it does remove the
+ability to rebuild a projection from scratch, which is the disaster-recovery path. So P3b chooses
+deliberately: keep `mt_events` whole as the rebuild source, keep a window (then archive), or drop it and
+accept that a rebuild comes from the documents plus the periodic save. Marten 9.62 has the mechanics for
+the kept case — `opts.Events.UseArchivedStreamPartitioning` plus `IEventStorage.ArchiveStream` /
+`ArchiveStreamFunction` (verify the exact surface against the version in use before implementing),
+moving archived events into a partition that can be dropped.
 
 **The honest trade:** once events are archived away, a projection can no longer be rebuilt from the
 full event history — a rebuild after that comes from the save, not from the log. That is a real loss
@@ -218,7 +233,7 @@ once plus one adapter swap, not a migration ladder, and together they are the wh
 there is no old save to keep readable and no second database left to disagree with the first.
 
 **P0b — make persistence write-only.** Flip the five list routes to read the engine or the published
-snapshot first, with no world answering "no world" instead of documents; delete `WorldRestoreService`.
+snapshot first, with no world answering "no world" instead of documents.
 Exit: no client-facing or list route reads Postgres while a world is loaded, proven by the routes'
 sources and by a Marten query count of zero during a client session — and the observatory still shows
 live data, because it now reads the same engine the game client does.
@@ -229,12 +244,16 @@ plane at creation and on compaction. Remove the schema-migration ladder rather t
 Exit: every save schema 20 writes carries a verified plane, its encoded size is measured and reported,
 and a save without one is refused.
 
-**P1b — entity state as save rows.** Enumerate every component of every entity type, define the save
-row per entity type (components verbatim, no derived display fields, no read-model reuse), write only
-the entities that changed since the last save, and stamp the save marker on every row. Exit: a save's
-entity payload is the world once (~6 MB steady state) instead of every collection in every capture; the
-component list is checked against the ECS component types by a test; the blob's entity collections are
-gone from the schema; and no code path reads a save row except the loader.
+**P1b — the projection carries the whole world, and the loader reads it.** Extend the projection
+documents until they hold every component the loader needs (the gap today: wallet and savings cents,
+aptitude, morphotype, handedness, sex, temperament, heightPotential, traits flags, birth linkage, the
+move state, sub-tile position, job-seeker fields — and the derived display fields can stay, they are
+cheap), keep facts as events and volatile columns flushed by the periodic save onto the same documents,
+stamp the save marker, then finish and wire the loader (`WorldRestoreService` covers genos and company
+only) so start reads plane + documents and builds the world. Exit: a save writes the world once
+(~6 MB steady state) instead of every collection per capture; the component list is checked against the
+ECS component types by a test; the loader rebuilds a world from documents and the plane; and no code
+path reads documents except the loader.
 
 **P2 — boot reads it.** Resolve the plane, verify it and the marker, decode, read the documents, rebuild
 the world and indices — no generation, no blob entity parsing. A save that fails any check is refused
