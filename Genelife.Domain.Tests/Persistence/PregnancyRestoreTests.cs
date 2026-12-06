@@ -12,7 +12,7 @@ namespace Genelife.UnitTests.Persistence;
 
 public class PregnancyRestoreTests
 {
-    [Fact]
+    [WorldFact]
     public void ActivePregnancyAndBirthRecordRoundTrip()
     {
         using var engine = new SimulationEngine();
@@ -57,7 +57,7 @@ public class PregnancyRestoreTests
     }
 
 
-    [Fact]
+    [WorldFact]
     public void TrustAccountsRoundTripAndStayInMoneySupply()
     {
         using var engine = new SimulationEngine();
@@ -97,7 +97,7 @@ public class PregnancyRestoreTests
         Assert.Equal(before, restored.Economy!.TotalMoneySupply());
     }
 
-    [Fact]
+    [WorldFact]
     public void SchemaSevenSavesMigrateWithoutPregnancies()
     {
         using var engine = new SimulationEngine();

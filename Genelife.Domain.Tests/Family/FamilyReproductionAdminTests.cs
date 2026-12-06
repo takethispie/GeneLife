@@ -8,7 +8,7 @@ namespace Genelife.UnitTests.Family;
 
 public class FamilyReproductionAdminTests
 {
-    [Fact]
+    [WorldFact]
     public void PregnanciesChildrenAndGuardianshipsAreReadable()
     {
         using var engine = new SimulationEngine();

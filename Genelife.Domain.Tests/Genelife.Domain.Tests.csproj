@@ -19,6 +19,10 @@
 
   <ItemGroup>
     <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- longRunningTestSeconds: report a test that has run this long, so a slow one is visible in the
+         log instead of silently eating the run. The hard per-test bound is WorldFactAttribute's
+         Timeout (xunit.v3 4.0.3 has no assembly-level timeout). -->
+    <None Update="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

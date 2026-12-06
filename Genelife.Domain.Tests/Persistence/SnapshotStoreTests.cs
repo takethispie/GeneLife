@@ -27,7 +27,7 @@ public class SnapshotStoreTests : IDisposable
         return new SnapshotStore(options);
     }
 
-    [Fact]
+    [WorldFact]
     public Task Initialize_CreatesTableAndIndex()
     {
         using var store = CreateStore();
@@ -44,7 +44,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task Save_StoresState()
     {
         using var store = CreateStore();
@@ -83,7 +83,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task LoadLatest_ReturnsSavedState()
     {
         using var store = CreateStore();
@@ -115,7 +115,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task LoadLatest_RestoresBalanceOptions()
     {
         using var store = CreateStore();
@@ -153,7 +153,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task LoadLatest_ReturnsLatestByTick()
     {
         using var store = CreateStore();
@@ -188,7 +188,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task LoadLatest_ReturnsNullForEmptyDb()
     {
         using var store = CreateStore();
@@ -200,7 +200,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task LoadLatest_MigratesV3SnapshotToCurrentSchema()
     {
         using var store = CreateStore();
@@ -230,7 +230,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task LoadLatest_ThrowsForNewerSchema()
     {
         using var store = CreateStore();
@@ -251,7 +251,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task LoadLatest_ThrowsForOlderSchema()
     {
         using var store = CreateStore();
@@ -272,7 +272,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task Clear_DropsEveryStoredSnapshot()
     {
         using var store = CreateStore();
@@ -291,7 +291,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task Clear_ThenSave_ScopesLoadLatestToTheFreshWorld()
     {
         // A replaced world at a high tick must not win LoadLatest after a reset that
@@ -321,7 +321,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task Save_IsAppendOnly()
     {
         using var store = CreateStore();
@@ -348,7 +348,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task CaptureState_RoundTripsGenosComponents()
     {
         var registry = new NetworkIdRegistry();
@@ -389,7 +389,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task CaptureState_RoundTripsCompanyComponents()
     {
         var registry = new NetworkIdRegistry();
@@ -416,7 +416,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task CaptureState_IncludesPlayerControlled()
     {
         var registry = new NetworkIdRegistry();
@@ -447,7 +447,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task CaptureState_IncludesJobSeeker()
     {
         var registry = new NetworkIdRegistry();
@@ -478,7 +478,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task Restore_RecreatesGenosEntities()
     {
         var registry = new NetworkIdRegistry();
@@ -541,7 +541,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task Restore_PreservesTickCount()
     {
         var registry = new NetworkIdRegistry();
@@ -566,7 +566,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task Restore_SetsNetworkIdsCorrectly()
     {
         var registry = new NetworkIdRegistry();
@@ -602,7 +602,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task Restore_ThrowsForNonMatchingSchema()
     {
         var registry = new NetworkIdRegistry();
@@ -621,7 +621,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task Restore_RebuildsSnapshotInSingleTick()
     {
         var registry = new NetworkIdRegistry();
@@ -656,7 +656,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task SaveSnapshot_WritesAppendOnlyStore()
     {
         using var store = CreateStore();
@@ -692,7 +692,7 @@ public class SnapshotStoreTests : IDisposable
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [WorldFact]
     public Task AllocateWithValue_RejectsDuplicateNetworkId()
     {
         var registry = new NetworkIdRegistry();

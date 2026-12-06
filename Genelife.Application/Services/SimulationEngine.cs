@@ -359,6 +359,22 @@ private readonly NetworkIdRegistry networkIds = new();
     /// when it is created. See the Phase-4 note on generation cost at the product extent.
     /// </summary>
     public Genelife.Map.MapOptions MapOptions { get; set; } = Genelife.Map.MapOptions.Scaffold;
+    /// <summary>
+    /// Opt-in to building a world at the product extent (<see cref="Genelife.Map.MapOptions.Default"/>,
+    /// 16,000²) or larger. Generating the whole tile plane once at creation made that extent minutes
+    /// of CPU (PR #339), so <see cref="Initialize"/> hands this to
+    /// <see cref="Genelife.Map.MapContext.Generate"/> and a world at the product extent without the
+    /// opt-in is refused with a message that says what to do instead.
+    /// <para>
+    /// The API host sets it once, in <c>Program.cs</c>, next to the line that selects
+    /// <see cref="Genelife.Map.MapOptions.Default"/>: every world that host builds — the start world, a
+    /// world created by <c>POST /api/map/create</c>, and a restore — is a real world and is meant to be
+    /// that size. A unit test leaves it <see langword="false"/> and runs on
+    /// <see cref="Genelife.Map.MapOptions.Scaffold"/>; a <c>Scenario</c> test that means the product
+    /// extent sets it explicitly.
+    /// </para>
+    /// </summary>
+    public bool AllowProductExtent { get; set; }
     public Genelife.Map.MapGenerationOptions MapGenerationOptions { get; set; } = Genelife.Map.MapGenerationOptions.Default;
     public Genelife.Map.MovementOptions MovementOptions { get; set; } = Genelife.Map.MovementOptions.Default;
     public Genelife.Map.CommuteOptions CommuteOptions { get; set; } = Genelife.Map.CommuteOptions.Default;
@@ -528,7 +544,7 @@ private readonly NetworkIdRegistry networkIds = new();
         {
             if (isRunning) return;
             world = World.Create();
-            mapContext = MapContext.Generate(world, MapOptions, MapGenerationOptions);
+            mapContext = MapContext.Generate(world, MapOptions, MapGenerationOptions, AllowProductExtent);
             movementIndex = new MovementIndex();
             mapMetrics = new MapMetricsSystem(world, mapContext.Map);
             emittedMapBuildings.Clear();

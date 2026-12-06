@@ -13,7 +13,7 @@ namespace Genelife.UnitTests.Persistence;
 public class FamilyPersistenceTests
 {
 
-    [Fact]
+    [WorldFact]
     public void CapturedFamilyEdgesAlwaysPointAtCapturedGenoses()
     {
         using var engine = new SimulationEngine();
@@ -60,7 +60,7 @@ public class FamilyPersistenceTests
             $"diagnostics=[{string.Join(";", diagnostics)}] sample={string.Join(",", dangling.Take(10))}");
     }
 
-    [Fact]
+    [WorldFact]
     public void StateCareRoundTripsAndDoubleRestoreIsExact()
     {
         using var engine = new SimulationEngine();
@@ -105,7 +105,7 @@ public class FamilyPersistenceTests
         Assert.Equal(second.StateCare[0].MonthlyCostCents, third.StateCare[0].MonthlyCostCents);
     }
 
-    [Fact]
+    [WorldFact]
     public void SchemaNineSavesGainAnEmptyStateCareList()
     {
         using var engine = new SimulationEngine();
@@ -122,7 +122,7 @@ public class FamilyPersistenceTests
         Assert.Equal(PersistedWorldState.CurrentSchemaVersion, state.SchemaVersion);
     }
 
-    [Fact]
+    [WorldFact]
     public void DanglingRelationshipIsPrunedOnRestore()
     {
         using var engine = new SimulationEngine();
@@ -154,7 +154,7 @@ public class FamilyPersistenceTests
         Assert.Empty(restored.BuildFamilyRelationships().Relationships);
     }
 
-    [Fact]
+    [WorldFact]
     public void UnknownRelationshipKindFailsLoudly()
     {
         using var engine = new SimulationEngine();
@@ -186,7 +186,7 @@ public class FamilyPersistenceTests
         Assert.Contains("unknown kind", error.Message);
     }
 
-    [Fact]
+    [WorldFact]
     public void ResolvedPregnancyWithMissingParentIsPruned()
     {
         var (state, _) = CreatePregnancyState(active: false);
@@ -197,7 +197,7 @@ public class FamilyPersistenceTests
         Assert.Empty(restored.BuildPregnancyPage().Pregnancies);
     }
 
-    [Fact]
+    [WorldFact]
     public void ActivePregnancyWithMissingParentStillFailsLoudly()
     {
         var (state, _) = CreatePregnancyState(active: true);

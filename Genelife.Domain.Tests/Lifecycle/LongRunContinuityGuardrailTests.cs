@@ -26,13 +26,17 @@ namespace Genelife.UnitTests.LifeStages;
 /// <item>pre-fix unemployment pause only (floor off) → drifts to <b>1</b>, never receives arrivals;</item>
 /// <item>continuity backstop (floor 25 % of target) → holds near the floor (~125), never reaches zero.</item>
 /// </list>
+/// <para><b>Scenario, not fast loop</b>: it builds the product world (16,000²) and simulates 110 years on
+/// it, which is not a unit test by any measure. It is opt-in on top of that
+/// (<see cref="OptInVar"/>), so a default run skips it.</para>
 /// </summary>
+[Trait("Category", "Scenario")]
 public class LongRunContinuityGuardrailTests
 {
     private const int Seed = 20261129;
     private const string OptInVar = "GENELIFE_LONG_RUN_GUARDRAIL";
 
-    [Fact]
+    [ScenarioFact]
     public void Backstop_keeps_a_long_run_from_extinction()
     {
         RequireOptIn();
@@ -47,7 +51,7 @@ public class LongRunContinuityGuardrailTests
             $"[guardrail] backstop pop={population} years={years} min={min} final={run.Population[^1]} arrivals={run.Arrivals}");
     }
 
-    [Fact]
+    [ScenarioFact]
     public void Guardrail_fails_loudly_on_a_deliberately_extincting_run()
     {
         RequireOptIn();
@@ -70,6 +74,7 @@ public class LongRunContinuityGuardrailTests
         using var engine = new SimulationEngine(eventConsumerProbe: new AlwaysOnProbe())
         {
             MapOptions = MapOptions.Default, // the product extent
+            AllowProductExtent = true,       // ... and building it is this guardrail's point
             RandomSeed = Seed,
             SnapshotsEnabled = false         // snapshots are orthogonal to population dynamics
         };

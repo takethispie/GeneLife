@@ -24,7 +24,7 @@ public sealed class WorldDataRouteMoneyTests
 {
     private static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web);
 
-    [Fact]
+    [WorldFact]
     public void A_player_world_read_carries_no_money_on_the_wire()
     {
         using var world = new Fixture();
@@ -42,7 +42,7 @@ public sealed class WorldDataRouteMoneyTests
         Assert.Contains("\"health\"", json, StringComparison.Ordinal);
     }
 
-    [Fact]
+    [WorldFact]
     public void An_operator_world_read_keeps_all_three_amounts()
     {
         using var world = new Fixture();
@@ -73,7 +73,7 @@ public sealed class WorldDataRouteMoneyTests
         Assert.Equal(source.RecentLedger?.Count, status.RecentLedger?.Count);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_player_read_does_not_redact_what_the_operator_is_served_next()
     {
         using var world = new Fixture();

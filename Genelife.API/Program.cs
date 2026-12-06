@@ -80,6 +80,10 @@ builder.Services.AddSingleton<SimulationEngine>(provider =>
     // the scaffold and succeeds on the default extent. A world spec chosen later by
     // POST /api/map/create replaces this one for the life of the world it creates.
     engine.MapOptions = Genelife.Map.MapOptions.Default;
+    // The opt-in that goes with it: building this extent is minutes of CPU, so MapContext.Generate
+    // refuses it unless the caller says so. This host says so once, here — it covers the start world,
+    // every world POST /api/map/create builds, and a restore, all of which are real worlds.
+    engine.AllowProductExtent = true;
     return engine;
 });
 builder.Services.AddMemoryCache();

@@ -33,7 +33,7 @@ public sealed class SocialAcceptanceTests : IDisposable
             new SocialRateLimitOptions { PresencePerPlayer = 1000, PresenceGlobal = 1000 });
     }
 
-    [Fact]
+    [WorldFact]
     public void PresenceVisibilityFollowsProximityDisconnectAndReconnect()
     {
         var aliceId = engine.EnsurePlayerGenos("alice");
@@ -72,7 +72,7 @@ public sealed class SocialAcceptanceTests : IDisposable
             item => item.PlayerId == "bob");
     }
 
-    [Fact]
+    [WorldFact]
     public void PlayerFacingPresenceContainsOnlyPublicFields()
     {
         var publicNames = typeof(PlayerPresenceDto)
@@ -101,7 +101,7 @@ public sealed class SocialAcceptanceTests : IDisposable
         Assert.DoesNotContain("wallet", json, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
+    [WorldFact]
     public void PersistedSocialStateContainsNoRealNameEmailOrIpFields()
     {
         var state = new PersistedWorldState();
@@ -113,7 +113,7 @@ public sealed class SocialAcceptanceTests : IDisposable
         Assert.DoesNotContain("chat", json, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
+    [WorldFact]
     public void Schema14FixtureMigratesAndRestoresWithDefaults()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "v14-social.json");

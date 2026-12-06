@@ -15,7 +15,7 @@ namespace Genelife.UnitTests.Admin;
 /// </summary>
 public sealed class GiniWindowDiagnosisTests
 {
-    [Fact]
+    [ScenarioFact]
     [Trait("Category", "Scenario")]
     public void What_the_guardrail_actually_compares()
     {

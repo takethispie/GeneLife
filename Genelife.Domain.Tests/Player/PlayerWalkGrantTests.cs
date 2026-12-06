@@ -36,7 +36,7 @@ public sealed class PlayerWalkGrantTests
     private const long Tick = 200;
     private const string PlayerId = "walk-grant-player";
 
-    [Fact]
+    [ScenarioFact]
     public void A_seat_with_no_walk_is_not_granted()
     {
         var world = World.Create();
@@ -59,7 +59,7 @@ public sealed class PlayerWalkGrantTests
         Assert.False(world.Has<Genelife.Components.Player.PlayerEmployment>(genos));
     }
 
-    [Fact]
+    [ScenarioFact]
     public void A_candidate_with_no_route_does_not_outrank_a_routable_one()
     {
         var world = World.Create();
@@ -84,7 +84,7 @@ public sealed class PlayerWalkGrantTests
         Assert.Equal(NetworkIdOf(world, reachable), result.OfficeNetworkId);
     }
 
-    [Fact]
+    [ScenarioFact]
     public void A_shop_with_no_walk_is_not_published()
     {
         var world = World.Create();
@@ -106,11 +106,19 @@ public sealed class PlayerWalkGrantTests
         Assert.Equal(20, result.ShopWalkTiles);
     }
 
-    [Fact]
+    /// <summary>
+    /// <b>Scenario</b>, not fast loop: it builds the product world (16,000², 2,500 lives), which is
+    /// minutes of CPU since generation became eager (PR #339). It is the one test here that genuinely
+    /// asserts product-extent behaviour — the claim is about the ruled world, so shrinking it would
+    /// change what it asserts — hence the Scenario tag and the explicit opt-in rather than
+    /// <see cref="MapOptions.Scaffold"/>.
+    /// </summary>
+    [ScenarioFact]
+    [Trait("Category", "Scenario")]
     public void On_the_production_extent_a_granted_job_is_walkable_or_the_life_is_honestly_unemployed()
     {
         // The world the loop gate runs on: 16,000² and the ruled default population (2,500 genoses).
-        var engine = new SimulationEngine();
+        var engine = new SimulationEngine { AllowProductExtent = true };
         engine.MapOptions = MapOptions.Default;
         engine.Initialize();
         engine.GeneratePopulation(Genelife.Api.DTOs.WorldPopulation.Default, Genelife.Api.DTOs.WorldPopulation.DefaultSeed);

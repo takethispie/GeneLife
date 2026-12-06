@@ -13,7 +13,7 @@ namespace Genelife.UnitTests.Persistence;
 
 public class EconomyPersistenceTests
 {
-    [Fact]
+    [WorldFact]
     public void CaptureAndRestore_PreservesAccountsOfficesPostingsEmploymentAndWallets()
     {
         var engine = new SimulationEngine();
@@ -84,7 +84,7 @@ public class EconomyPersistenceTests
         restored.Shutdown();
     }
 
-    [Fact]
+    [WorldFact]
     public void CaptureAndRestore_PreservesPendingConsumerRevenue()
     {
         var engine = new SimulationEngine();
@@ -113,7 +113,7 @@ public class EconomyPersistenceTests
         restored.Shutdown();
     }
 
-    [Fact]
+    [WorldFact]
     public void CaptureAndRestore_PreservesTheAnnualFailureFlowAndRate()
     {
         var engine = new SimulationEngine();

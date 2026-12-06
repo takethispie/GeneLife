@@ -19,7 +19,7 @@ namespace Genelife.UnitTests.LifeStages;
 
 public class LifecycleTests
 {
-    [Fact]
+    [ScenarioFact]
     public void Policy_classifies_boundaries_and_rejects_overlap()
     {
         var policy = new LifeStagePolicy();
@@ -32,7 +32,7 @@ public class LifecycleTests
         Assert.Throws<InvalidOperationException>(invalid.Validate);
     }
 
-    [Fact]
+    [ScenarioFact]
     public void Aging_adds_exactly_one_year_per_year_with_phase_offset()
     {
         var world = World.Create();
@@ -49,7 +49,7 @@ public class LifecycleTests
         Assert.Equal(22, world.Get<Alive>(genos).Age);
     }
 
-    [Fact]
+    [ScenarioFact]
     public void Aging_graduates_student_to_work_and_creates_job_seeker()
     {
         var world = World.Create();
@@ -70,7 +70,7 @@ public class LifecycleTests
         Assert.Equal(1, economy.Life.GraduatesThisYear);
     }
 
-    [Fact]
+    [ScenarioFact]
     public void Education_grows_the_school_emphasis()
     {
         var world = World.Create();
@@ -96,7 +96,7 @@ public class LifecycleTests
         Assert.True(world.Get<Enrollment>(genos).MonthsAttended >= 120);
     }
 
-    [Fact]
+    [ScenarioFact]
     public void Enrollment_respects_capacity_across_a_monthly_batch()
     {
         var world = World.Create();
@@ -118,7 +118,7 @@ public class LifecycleTests
         Assert.Equal(school, enrolled.School);
     }
 
-    [Fact]
+    [ScenarioFact]
     public void Attendance_updates_and_career_promotes_high_performer()
     {
         var world = World.Create();
@@ -155,7 +155,7 @@ public class LifecycleTests
         Assert.True(after.SalaryPerCycle > before);
     }
 
-    [Fact]
+    [ScenarioFact]
     public void Retirement_moves_employee_to_pension_and_releases_seat()
     {
         var world = World.Create();
@@ -197,7 +197,7 @@ public class LifecycleTests
         Assert.Equal(walletAfter, world.Get<Wallet>(genos).Balance);
     }
 
-    [Fact]
+    [ScenarioFact]
     public void Means_tested_retiree_is_paid_by_government()
     {
         var world = World.Create();
@@ -220,7 +220,7 @@ public class LifecycleTests
         Assert.True(world.Get<Wallet>(genos).Balance.IsPositive);
     }
 
-    [Fact]
+    [ScenarioFact]
     public void Health_declines_and_zero_health_death_pays_heir()
     {
         var world = World.Create();
@@ -266,7 +266,7 @@ public class LifecycleTests
         Assert.Equal(Money.FromUnits(100m), economy.Government.Balance);
     }
 
-    [Fact]
+    [ScenarioFact]
     public void Population_inflow_waits_for_housing_then_admits()
     {
         var world = World.Create();
@@ -300,7 +300,7 @@ public class LifecycleTests
         Assert.Empty(economy.Housing.Verify());
     }
 
-    [Fact]
+    [ScenarioFact]
     public void Population_generator_creates_a_consistent_pyramid()
     {
         using var engine = new SimulationEngine();
@@ -342,7 +342,7 @@ public class LifecycleTests
         });
     }
 
-    [Fact]
+    [ScenarioFact]
     public void Full_tick_path_graduates_and_retires_without_errors()
     {
         using var engine = new SimulationEngine();
@@ -411,7 +411,7 @@ public class LifecycleTests
         });
     }
 
-    [Fact]
+    [ScenarioFact]
     public void Death_reassigns_head_and_transfers_an_owned_home()
     {
         var world = World.Create();
@@ -457,7 +457,7 @@ public class LifecycleTests
         Assert.Equal(heir, world.Get<HousingUnit>(unit).Owner);
     }
 
-    [Fact]
+    [ScenarioFact]
     public void Restore_settles_a_pending_dead_estate_before_destroying_the_genos()
     {
         using var engine = new SimulationEngine();
@@ -537,7 +537,7 @@ public class LifecycleTests
         });
     }
 
-    [Fact]
+    [ScenarioFact]
     public void Legacy_snapshot_classifies_ages_and_cleans_impossible_roles()
     {
         using var engine = new SimulationEngine();
@@ -605,7 +605,7 @@ public class LifecycleTests
         });
     }
 
-    [Fact]
+    [ScenarioFact]
     [Trait("Category", "Scenario")]
     public void Ten_year_population_scenario_stays_consistent()
     {
@@ -643,7 +643,7 @@ public class LifecycleTests
         });
     }
 
-    [Fact]
+    [ScenarioFact]
     public void Lifecycle_round_trips_through_snapshot()
     {
         using var engine = new SimulationEngine();

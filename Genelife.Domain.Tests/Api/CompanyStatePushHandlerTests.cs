@@ -35,7 +35,7 @@ public class CompanyStatePushHandlerTests : IDisposable
 
     // ----- push ------------------------------------------------------------------------------
 
-    [Fact]
+    [WorldFact]
     public async Task Hire_PushesEmployeeHiredToTheCompanyRoom()
     {
         var hub = new RecordingHub();
@@ -48,7 +48,7 @@ public class CompanyStatePushHandlerTests : IDisposable
         Assert.Equal("EmployeeHired", send.Method);
     }
 
-    [Fact]
+    [WorldFact]
     public async Task Fire_PushesEmployeeFiredToTheCompanyRoom()
     {
         var hub = new RecordingHub();
@@ -61,7 +61,7 @@ public class CompanyStatePushHandlerTests : IDisposable
         Assert.Equal("EmployeeFired", send.Method);
     }
 
-    [Fact]
+    [WorldFact]
     public async Task CompanyCreated_PushesToTheCompanyRoom()
     {
         var hub = new RecordingHub();
@@ -74,7 +74,7 @@ public class CompanyStatePushHandlerTests : IDisposable
         Assert.Equal("CompanyCreated", send.Method);
     }
 
-    [Fact]
+    [WorldFact]
     public async Task CompanyDeleted_PushesToTheCompanyRoom()
     {
         var hub = new RecordingHub();
@@ -89,7 +89,7 @@ public class CompanyStatePushHandlerTests : IDisposable
 
     // ----- group membership ------------------------------------------------------------------
 
-    [Fact]
+    [WorldFact]
     public async Task Hire_AddsEveryConnectionOfThePlayerToTheCompanyRoom()
     {
         var hub = new RecordingHub();
@@ -105,7 +105,7 @@ public class CompanyStatePushHandlerTests : IDisposable
             adds.Select(call => call.Connection).OrderBy(connection => connection).ToArray());
     }
 
-    [Fact]
+    [WorldFact]
     public async Task Fire_RemovesEveryConnectionOfThePlayerFromTheCompanyRoom()
     {
         var hub = new RecordingHub();
@@ -119,7 +119,7 @@ public class CompanyStatePushHandlerTests : IDisposable
         Assert.Equal("conn-1", call.Connection);
     }
 
-    [Fact]
+    [WorldFact]
     public async Task Hire_ForAnNpc_JoinsNoRooms()
     {
         var hub = new RecordingHub();
@@ -130,7 +130,7 @@ public class CompanyStatePushHandlerTests : IDisposable
         Assert.Empty(hub.GroupCalls);
     }
 
-    [Fact]
+    [WorldFact]
     public async Task Hire_ForAPlayerWithNoConnections_JoinsNoRooms()
     {
         var hub = new RecordingHub();
@@ -141,7 +141,7 @@ public class CompanyStatePushHandlerTests : IDisposable
         Assert.Empty(hub.GroupCalls);
     }
 
-    [Fact]
+    [WorldFact]
     public async Task SwitchingEmployers_AddsTheNewRoomAndLeavesTheOldSubscription()
     {
         // Documented behaviour: a hire only ADDS. Switching employer therefore keeps a
@@ -163,7 +163,7 @@ public class CompanyStatePushHandlerTests : IDisposable
 
     // ----- ordering: the merged handler must keep these atomic and in this order ---------------
 
-    [Fact]
+    [WorldFact]
     public async Task Hire_JoinsTheCompanyRoomBeforePushing()
     {
         // The new employee must already be in the room when their own EmployeeHired is pushed.
@@ -177,7 +177,7 @@ public class CompanyStatePushHandlerTests : IDisposable
             hub.Ops);
     }
 
-    [Fact]
+    [WorldFact]
     public async Task Fire_PushesBeforeLeavingTheCompanyRoom()
     {
         // The departing employee must still be in the room when their own EmployeeFired is pushed.

@@ -12,7 +12,7 @@ namespace Genelife.UnitTests.Social;
 
 public class PresenceTests
 {
-    [Fact]
+    [WorldFact]
     public void NearbyDirectoryIsBoundedPrivacySafeAndReconnectSafe()
     {
         var connections = new ConnectionRegistry();
@@ -98,7 +98,7 @@ public class PresenceTests
         Assert.DoesNotContain("Household", fields);
     }
 
-    [Fact]
+    [WorldFact]
     public void FriendScopeAndBlocksFilterPresenceInBothDirections()
     {
         var connections = new ConnectionRegistry();
@@ -137,7 +137,7 @@ public class PresenceTests
             item => item.PlayerId == "alice");
     }
 
-    [Fact]
+    [WorldFact]
     public void PresenceQueriesAreRateLimitedPerPlayer()
     {
         var connections = new ConnectionRegistry();

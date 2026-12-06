@@ -18,7 +18,7 @@ namespace Genelife.UnitTests.Persistence;
 
 public class PlayerPersistenceTests
 {
-    [Fact]
+    [WorldFact]
     public void PlayerProfileJobLeasePantryOffersAndInvitationsRoundTrip()
     {
         using var engine = new SimulationEngine();
@@ -175,7 +175,7 @@ public class PlayerPersistenceTests
         Assert.Equal(leaseOfferId, secondLife.LeaseOfferId);
     }
 
-    [Fact]
+    [WorldFact]
     public void SchemaElevenSaveGainsPlayerProfilesFromControlledGenoses()
     {
         using var engine = new SimulationEngine();

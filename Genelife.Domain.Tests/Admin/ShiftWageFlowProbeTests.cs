@@ -13,7 +13,7 @@ namespace Genelife.UnitTests.Admin;
 /// </summary>
 public sealed class ShiftWageFlowProbeTests
 {
-    [Fact]
+    [ScenarioFact]
     [Trait("Category", "Scenario")]
     public void Wages_actually_post_in_the_running_engine()
     {

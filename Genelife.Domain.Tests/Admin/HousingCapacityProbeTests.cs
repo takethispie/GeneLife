@@ -28,11 +28,11 @@ public sealed class HousingCapacityProbeTests
     private const string PlayerId = "glf92-probe";
     private const int ExtraLives = 25;
 
-    [Fact]
+    [ScenarioFact]
     [Trait("Category", "Scenario")]
     public void A_fresh_life_on_the_default_world_says_what_the_world_handed_it()
     {
-        var engine = new SimulationEngine { MapOptions = MapOptions.Default };
+        var engine = new SimulationEngine { MapOptions = MapOptions.Default, AllowProductExtent = true };
         engine.Initialize();
         var generation = engine.GeneratePopulation(2500);
 

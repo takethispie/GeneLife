@@ -28,7 +28,7 @@ public class EconomyInvariantGuardrailTests
 {
     private const float DeltaTime = 1f / 20f;
 
-    [Theory]
+    [WorldTheory]
     [InlineData(60, 21)]
     [InlineData(60, 99)]
     [InlineData(120, 7)]
@@ -52,7 +52,7 @@ public class EconomyInvariantGuardrailTests
         Assert.Equal(Money.Zero, conservationGap);
     }
 
-    [Fact]
+    [WorldFact]
     public void NeedReachesFull_OnlyWhenTheActionCompletes()
     {
         var world = World.Create();
@@ -74,7 +74,7 @@ public class EconomyInvariantGuardrailTests
         Assert.Equal(100f, world.Get<Needs>(genos).Hunger);
     }
 
-    [Theory]
+    [WorldTheory]
     [InlineData(ActionType.Eating, 5f)]
     [InlineData(ActionType.Sleeping, 8f)]
     [InlineData(ActionType.Showering, 3f)]
@@ -103,7 +103,7 @@ public class EconomyInvariantGuardrailTests
         Assert.Equal(100f, restored);
     }
 
-    [Fact]
+    [WorldFact]
     public void RealRun_RestoresNeedsToFull()
     {
         using var engine = Seeded(120, seed: 21);
@@ -161,7 +161,7 @@ public class EconomyInvariantGuardrailTests
     /// its own name</b> — the trough is real and it is designed (daily rent drains wallets between wage
     /// postings); it is simply not the distribution this band is about.</para>
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void RentBurden_And_Gini_MeetV5Targets()
     {
         using var engine = Seeded(200, seed: 21);

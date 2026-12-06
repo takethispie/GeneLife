@@ -6,7 +6,7 @@ namespace Genelife.UnitTests.Persistence;
 
 public class SocialPersistenceTests
 {
-    [Fact]
+    [WorldFact]
     public void SocialEdgesRequestsAndPrivacyRoundTripAndDoubleRestore()
     {
         var privacy = new SocialPrivacyRegistry();
@@ -58,7 +58,7 @@ public class SocialPersistenceTests
         Assert.False(secondPrivacy.For("alice").ShowDisplayName);
     }
 
-    [Fact]
+    [WorldFact]
     public void SchemaFourteenMigratesToEmptySocialStateAndDefaultPrivacy()
     {
         var state = new PersistedWorldState
@@ -94,7 +94,7 @@ public class SocialPersistenceTests
         restored.Shutdown();
     }
 
-    [Fact]
+    [WorldFact]
     public void AuditStoreRebuildsReportsForANewGraphInstance()
     {
         var audit = new InMemorySocialAuditStore();
@@ -110,7 +110,7 @@ public class SocialPersistenceTests
         Assert.Equal("evidence", rebuilt.Evidence);
     }
 
-    [Fact]
+    [WorldFact]
     public void ChatAndReportsAreNotPartOfTheWorldSnapshot()
     {
         var state = new PersistedWorldState();
