@@ -108,25 +108,38 @@ comment admits the staleness that creates (*"the read model's needs columns are 
 from an event"*) while the code does the opposite. P0b flips them: while a world is loaded the answer
 is the world, and a route with no world says "no world" rather than serving the last saved documents.
 
-## 4. The log is the save — so retention changes shape
+## 4. The log is kept whole — and compaction is still in scope
 
-This is the consequence of §1 that has to be decided rather than inherited: **the event log is now the
-source of world state**, so it cannot simply be pruned the way a read-model input could.
+**PO ruling: keep the log whole. No folding, no archive-and-delete, no pruning of events.** The events
+are the save, so every event that was ever appended stays readable; the worst case for retention is the
+disk, never a world that cannot be rebuilt.
 
-- Deleting facts deletes state that was derived from them. Dropping older events is only safe once a
-  later checkpoint (or a folded summary) supersedes them.
-- The honest options are: **keep the log whole** (≈44–84 MB/hour append-only, which a single Postgres
-  handles for a long time and which is still a tenth of today's growth), or **fold** — periodically
-  rewrite the log's history into the current checkpoint and archive what it superseded, accepting that
-  full-history replay is gone once folded.
-- Marten 9.62 has the mechanics for the archived case (`opts.Events.UseArchivedStreamPartitioning`,
-  `IEventStorage.ArchiveStream` / `ArchiveStreamFunction`) — verify the exact surface against the
-  version in use before implementing.
+That is a measured commitment, not a hope. With the checkpoints of §3.1 the log grows at roughly
+**44–84 MB/hour**, i.e. **~1–2 GB/day** and tens of GB per month, of which the checkpoint payload is the
+larger half. Two consequences follow, and they are stated here so nobody meets them as surprises:
 
-**Recommended default, for the PO to overrule:** keep the log whole first, measure the growth for a
-long run, and only then decide whether folding is worth losing replayability. With events as the save
-there is no urgency to prune: 84 MB/hour is a disk conversation in weeks, not minutes, unlike today's
-~1 GB/hour.
+- the **cadence is the knob**, not retention: if that growth is too fast, the checkpoint interval moves
+  (600 ticks today) and every checkpoint shrinks proportionally — the model does not change;
+- **Marten's stream compaction is available and deliberately unused.** Marten 9.62 compacts a stream by
+  folding its events into one `Compacted<T>` snapshot, deleting the folded events and stamping
+  `mt_streams.compacted_version` (`StreamCompactingExecution`, `RecordCompactionWatermarkOperation`).
+  That is exactly the "fold" this ruling declines, and it is recorded here so the decision can be
+  revisited in one place rather than rediscovered — if growth ever forces it, that is the mechanism,
+  and the cost is that state then comes only from the folded snapshot.
+
+**Compaction stays in the plan, in the three senses that still apply:**
+
+1. **Chunk-store / plane compaction** — the world's edits are journalled per chunk and baked into a
+   compressed record when a chunk crosses its delta threshold (the existing rule: the smaller of 512
+   entries or 20 % of the chunk). Baking is what keeps the journal short and the plane rewritable; it is
+   the only thing that rewrites the stored plane, and P4 owns when it runs and how plane and journal are
+   proved consistent after it (sampled chunk digests after an edit-heavy run).
+2. **Postgres maintenance.** The event table is append-only, so it grows but does not bloat. The
+   projection documents are the opposite: ~10 000 rows rewritten every checkpoint cycle leave dead
+   tuples, so the tables can sit at a multiple of their logical size until autovacuum reclaims them.
+   That is a policy to set (autovacuum thresholds for these tables, or a scheduled `VACUUM (ANALYZE)`),
+   and P5 measures table size against logical size rather than assuming it.
+3. **Nothing else.** No event pruning, no archive partitions, no folded snapshots — per the ruling.
 
 ## 5. Phases
 
@@ -160,13 +173,16 @@ the plane plus the small non-entity state that is not derivable (spec, seed, opt
 store and journal, metric histories — ~15–40 KB today). Exit: a save is kilobytes plus the plane
 reference, not 5.87 MB.
 
-**P3 — retention and folding.** Measure the log's growth over a long run with the default in §4 (keep
-whole), and decide whether folding is worth it. Exit: a stated policy, measured, and never a policy
-that silently deletes state.
+**P3 — keep the log whole, and measure it.** No pruning logic ships. Measure the log's growth over a
+long run (events/hour, bytes/hour, bytes/day) and confirm the checkpoint cadence still makes sense
+against it. Exit: measured growth recorded in this plan, the cadence justified by the number, and no
+code that deletes an event.
 
-**P4 — edits and compaction.** Terrain edits already write through the chunk store and journal; state
-when the stored plane is rewritten so plane and journal never drift, evidenced by sampled chunk
-digests after an edit-heavy run.
+**P4 — compaction, in the senses that apply.** (a) Chunk-store baking: state when the stored plane is
+rewritten and how plane and journal are proved consistent after it, evidenced by sampled chunk digests
+after an edit-heavy run. (b) Postgres maintenance: set and document the autovacuum/VACUUM policy for
+the projection documents, which are rewritten every checkpoint cycle. No event pruning and no folded
+snapshots — those are declined by ruling in §4.
 
 **P5 — measure and record.** Boot time before/after at 16 000², encoded plane size, decode memory,
 checkpoint payload size, log growth per hour, and projection table size against logical size (the
@@ -189,12 +205,20 @@ bloat from rewriting document rows at checkpoint cadence).
 - **A bad plane never becomes terrain.** Missing, wrong digest, wrong dimensions or wrong identity →
   refused, with the failing check named.
 - **Growth is a tenth, and measured.** Log growth per hour and the plane's size are measured against
-  today's ~700 MB/hour of blobs, and the retention policy in §4 is stated with numbers.
+  today's ~700 MB/hour of blobs, and the commitment to keep the log whole is stated with the number it
+  implies (~1–2 GB/day) rather than as a preference.
+- **Compaction is where it is needed and nowhere else.** Chunk baking keeps the journal short and the
+  plane consistent; Postgres maintenance keeps the projection tables honest; and nothing deletes an
+  event.
 
 ## 7. Risks, stated so they can be argued with
 
-- **The log is the save, so pruning is a state change.** Losing events loses world state; a retention
-  policy must therefore be a fold, not a delete, and it must be measured before it is switched on.
+- **Keeping the log whole means it only grows.** ~1–2 GB/day at the current cadence, forever, with the
+  checkpoint payload as the larger half. The lever is the cadence, not retention, and the disk number
+  must be stated to whoever runs this in production rather than discovered by them.
+- **If growth ever forces a fold, it is a state decision.** Marten's stream compaction (§4) folds a
+  stream into one snapshot and deletes the folded events; after that, state comes from the snapshot and
+  full replay is gone. Recorded, declined, and revisitable in one place.
 - **Staleness at start is real.** ≤600 ticks of volatile values, by design. If a player can notice it,
   the cadence is the knob; do not let it become an unstated surprise.
 - **Coverage is the failure mode that hides.** A component missing from both facts and checkpoints does
@@ -211,7 +235,8 @@ bloat from rewriting document rows at checkpoint cadence).
 
 - **A whole-map digest-equality gate.** Cut by the owner; evidence is measured boot time plus sampled
   chunk digests.
-- **Folding the log** — recommended against until measured (§4); no folding logic in P0–P2.
+- **Folding, archiving or pruning the log** — declined by ruling (§4); no code may delete an event.
+- **Marten stream compaction** — available, recorded, unused.
 - **Changing generation, the band geometry, the chunk wire protocol, or the client.**
 - **Event-sourcing per-tick values.** They are checkpoints, by ruling, not events.
 
