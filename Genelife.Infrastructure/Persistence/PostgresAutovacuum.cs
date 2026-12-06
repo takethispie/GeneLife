@@ -5,7 +5,7 @@ using Npgsql;
 namespace Genelife.Api.Persistence;
 
 /// <summary>
-/// The autovacuum policy for the tables this application rewrites on a cadence
+/// The autovacuum policy for the two tables this application owns and rewrites on a cadence
 /// (<c>docs/plans/event-sourced-world-state.md</c> §5, P4's "Postgres maintenance"). A <b>setting</b>, applied
 /// where the stores are created, not a measurement: nothing here reads a table's size or its dead-tuple count.
 ///
@@ -13,17 +13,16 @@ namespace Genelife.Api.Persistence;
 /// <b>Why a policy is needed at all.</b> Two shapes of churn leave dead tuples behind:
 /// </para>
 /// <list type="bullet">
-/// <item><description><b>Rewrites.</b> The projection documents are upserted every checkpoint cycle (~600 ticks,
-/// ~30 s) — a few thousand rows each cycle — so every cycle leaves a dead version of every row it touched. The
-/// snapshot and plane tables are rewritten the same way: a capture inserts a row and the retention prune deletes
-/// the ones past the bound, and a terrain edit rewrites a plane row in place.</description></item>
+/// <item><description><b>Rewrites.</b> The snapshot and plane tables are rewritten on a cadence: a capture inserts
+/// a row and the retention prune deletes the ones past the bound, and a terrain edit rewrites a plane row in
+/// place.</description></item>
 /// <item><description><b>Deletes.</b> Retention deletes rows rather than updating them, and a deleted row's space
 /// is not reusable until vacuum collects it. On a table whose rows are large — a capture is ~0.15 MB of TOASTed
 /// JSON, a plane is ~10–20 MB of runs — a handful of dead rows is tens of megabytes of dead space.</description></item>
 /// </list>
 ///
 /// <para>
-/// <b>Why the scale factor is the wrong knob for our two tables.</b> Autovacuum's default trigger is
+/// <b>Why the scale factor is the wrong knob for these two tables.</b> Autovacuum's default trigger is
 /// <c>threshold + scale_factor × live_rows</c> (50 + 0.2 × rows). That is tuned for tables where rows are small
 /// and numerous. <c>snapshots</c> holds five rows and <c>map_planes</c> holds two, so the default asks for ~51
 /// dead tuples before it collects anything: on <c>map_planes</c> that is up to <b>~750 MB of dead plane</b> before
@@ -33,25 +32,29 @@ namespace Genelife.Api.Persistence;
 /// </para>
 ///
 /// <para>
-/// <b>Why the document tables are set at the database level.</b> Those tables are Marten's (<c>mt_doc_*</c>), and
-/// this repository's ruling is that nothing of ours reads or writes Marten's schema — not even a read — because it
-/// moves between versions. Per-table storage parameters on them would be exactly that access. The database-wide
-/// default is the one setting that reaches them without naming them, so it is what
-/// <see cref="ApplyDatabaseDefaultAsync"/> sets; the per-table policies below override it where we own the table.
+/// <b>What this cannot reach, and does not pretend to.</b> The projection documents are Marten's (<c>mt_doc_*</c>),
+/// and this repository's ruling is that nothing of ours reads or writes Marten's schema — not even a read — because
+/// it moves between versions. Per-table storage parameters on them would be exactly that access, and a
+/// database-wide <c>ALTER DATABASE … SET autovacuum_…</c> is <b>not</b> an alternative: those GUCs are SIGHUP
+/// context, so Postgres refuses them at database and role level outright (<c>parameter "autovacuum_vacuum_threshold"
+/// cannot be changed now</c>), which is why no such statement ships here. The document tables therefore keep the
+/// <b>server default</b>, and the plan says so (§5, P4 (3)) together with the one place an operator can change it —
+/// the server configuration (<c>postgresql.conf</c>, or <c>-c</c> flags on the container command). Nothing in this
+/// file, and nothing in the plan, claims a policy was applied to them.
 /// </para>
 ///
 /// <para>
-/// <b>How the setting reaches a database that already exists.</b> Both halves run on <b>every</b> start, not only
-/// when a table is created: <c>ALTER TABLE … SET (…)</c> and <c>ALTER DATABASE … SET …</c> are idempotent, so a
-/// store created against a database that predates this policy applies it on the next boot. Nothing has to be
-/// migrated and no schema version moves.
+/// <b>How the setting reaches a database that already exists.</b> <c>ALTER TABLE … SET (…)</c> runs on <b>every</b>
+/// start, not only when a table is created, and it is idempotent — so a store created against a database that
+/// predates this policy applies it on the next boot. Nothing has to be migrated and no schema version moves.
 /// </para>
 ///
 /// <para>
-/// <b>A failure is logged, not fatal.</b> A policy that cannot be applied must not stop a world from loading, so
-/// every statement here is attempted and a <see cref="PostgresException"/> is logged as a warning <i>with the exact
-/// statement to run</i>. That is the difference between "the policy is in force" and "the plan claims a policy that
-/// is not in force", and the log is where an operator sees which one it is.
+/// <b>A failure is logged, not fatal, and the instruction is reachable.</b> A table we own that we cannot alter
+/// (the role that runs the application is not its owner) is a real misconfiguration, so it is logged as a warning
+/// <i>with the exact statement to run</i> — and that statement can succeed, because <c>ALTER TABLE … SET (…)</c> is
+/// a per-table storage parameter, not a SIGHUP GUC. A policy that cannot be applied must not stop a world from
+/// loading, so startup continues; the log is where an operator sees which of the two it is.
 /// </para>
 /// </summary>
 internal static class PostgresAutovacuum
@@ -87,18 +90,6 @@ internal static class PostgresAutovacuum
         VacuumThreshold: 2,
         VacuumScaleFactor: 0.0,
         AnalyzeThreshold: 50,
-        AnalyzeScaleFactor: 0.1);
-
-    /// <summary>
-    /// The database-wide default, which is what reaches Marten's document tables. Looser than the two above on
-    /// purpose: those tables hold thousands of rows, so a scale factor does the work there, and this value also
-    /// applies to <c>mt_events</c>, which is append-only between compactions and does not need collecting often.
-    /// 5 % of a few thousand rows is a few hundred dead tuples — about one checkpoint cycle's worth of upserts.
-    /// </summary>
-    internal static readonly TablePolicy DatabaseDefault = new(
-        VacuumThreshold: 100,
-        VacuumScaleFactor: 0.05,
-        AnalyzeThreshold: 100,
         AnalyzeScaleFactor: 0.1);
 
     /// <summary>
@@ -141,78 +132,6 @@ internal static class PostgresAutovacuum
                 statement);
         }
     }
-
-    /// <summary>
-    /// Applies <see cref="DatabaseDefault"/> to the database this connection is open on, so the projection
-    /// documents — Marten's tables, which nothing of ours may touch — inherit a stated policy instead of whatever
-    /// the server happens to default to.
-    ///
-    /// <para>
-    /// <b>It can fail, and a failure is not fatal.</b> <c>ALTER DATABASE … SET</c> needs the role to own the
-    /// database; on a managed Postgres the application's role often does not. So the failure is logged as a warning
-    /// with the exact statement to run, and startup continues: the two tables this application owns still carry
-    /// their own policy, and the document tables keep the server default until an operator applies the statement.
-    /// </para>
-    /// </summary>
-    internal static async Task ApplyDatabaseDefaultAsync(
-        NpgsqlConnection connection,
-        ILogger? logger,
-        CancellationToken ct)
-    {
-        var database = connection.Database;
-        if (string.IsNullOrWhiteSpace(database))
-            return;
-
-        // One statement per command, deliberately: each setting is independent and idempotent, so a role that can
-        // set some of them keeps what it set, and the warning names the one that failed rather than the batch.
-        foreach (var statement in DatabaseDefaultStatements(database))
-        {
-            try
-            {
-                await using var command = connection.CreateCommand();
-                command.CommandText = statement;
-                await command.ExecuteNonQueryAsync(ct);
-            }
-            catch (PostgresException ex)
-            {
-                logger?.LogWarning(
-                    ex,
-                    "Could not set the database-wide autovacuum policy (P4) on {Database}; the projection documents "
-                    + "(Marten's tables, which this application does not touch) keep the server default. An operator "
-                    + "with ownership of the database applies: {Statement}",
-                    database,
-                    statement);
-                return;
-            }
-        }
-
-        logger?.LogInformation(
-            "Autovacuum policy (P4) applied to database {Database}: vacuum threshold {VacuumThreshold}, scale factor "
-            + "{VacuumScaleFactor}, analyze threshold {AnalyzeThreshold}, analyze scale factor {AnalyzeScaleFactor}",
-            database,
-            DatabaseDefault.VacuumThreshold,
-            DatabaseDefault.VacuumScaleFactor,
-            DatabaseDefault.AnalyzeThreshold,
-            DatabaseDefault.AnalyzeScaleFactor);
-    }
-
-    /// <summary>The exact statements <see cref="ApplyDatabaseDefaultAsync"/> runs, also quoted verbatim in a warning.</summary>
-    private static IEnumerable<string> DatabaseDefaultStatements(string database)
-    {
-        var quoted = QuoteIdentifier(database);
-        yield return $"ALTER DATABASE {quoted} SET autovacuum_vacuum_threshold = {Number(DatabaseDefault.VacuumThreshold)}";
-        yield return $"ALTER DATABASE {quoted} SET autovacuum_vacuum_scale_factor = {Number(DatabaseDefault.VacuumScaleFactor)}";
-        yield return $"ALTER DATABASE {quoted} SET autovacuum_analyze_threshold = {Number(DatabaseDefault.AnalyzeThreshold)}";
-        yield return $"ALTER DATABASE {quoted} SET autovacuum_analyze_scale_factor = {Number(DatabaseDefault.AnalyzeScaleFactor)}";
-    }
-
-    /// <summary>
-    /// A database name as a Postgres identifier: quoted, with any embedded quote doubled. The name comes from the
-    /// connection rather than from configuration, but it still reaches DDL, so it is quoted rather than trusted —
-    /// the same rule the stores' <c>QualifiedTable</c> follows for the schema.
-    /// </summary>
-    private static string QuoteIdentifier(string name) =>
-        "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 
     /// <summary>
     /// A policy value as SQL. Invariant culture on purpose: a comma decimal separator would turn
