@@ -167,16 +167,17 @@ golden map tests.
   the **same Postgres database** as the events and the documents, beside the Marten document tables and
   in the same schema, with a descending index on `tick` (`PostgresSnapshotStore`); there is no file on
   disk and no second retention story (P0, `docs/plans/event-sourced-world-state.md` §3.5).
-- **There is no migration ladder.** `SnapshotStore` **refuses** a save at any schema version other than
-  the current one, naming both versions and stating the action: delete the save and start a fresh world.
-  A world is regenerable from its spec and seed, which is the trade that removed the ladder (§5).
+- **There is no migration ladder.** `PostgresSnapshotStore` (the `ISnapshotStore` port) **refuses** a
+  save at any schema version other than the current one, naming both versions and stating the action:
+  delete the save and start a fresh world. A world is regenerable from its spec and seed, which is the
+  trade that removed the ladder (§5).
 - Read models are **Marten projections** (`GenosProjection`, `CompanyProjection`, `MapProjection`,
   `PlayerProjections`, `FamilyProjections`); when an event changes, its projection coverage test
   (`MapProjectionCoverageTests`) must move with it.
-- **Rule:** a feature that changes persisted state ships its migration + fixture + projection coverage
-  in the same change; the one exception is the world snapshot, where a format change is a schema-version
-  bump **and a wipe**, never a migration function. A feature that changes a replicated DTO ships the
-  equality update + its reflective test in the same change.
+- **Rule:** a feature that changes persisted state ships its projection coverage in the same change;
+  for the world snapshot a format change is a schema-version bump **and a wipe**, never a migration
+  function. A feature that changes a replicated DTO ships the equality update + its reflective test in
+  the same change.
 - **At the product extent** (`MapOptions.Default`) the world persists as a **spec** (seed + options +
   placements + reservations) and tiles regenerate on demand — schema `16 → 17` (world-scale dossier §4.2).
 
