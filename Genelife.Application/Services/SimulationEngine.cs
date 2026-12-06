@@ -200,6 +200,9 @@ public partial class SimulationEngine : IDisposable
     /// <summary>The economy and consumption read models: status, ledger, fiscal roll-up, metric history and the consumption pages.</summary>
     private readonly EconomyQueries economyQueries;
 
+    /// <summary>The housing read models: status, properties with their units, households, rent roll, construction projects and the housing metric history.</summary>
+    private readonly HousingQueries housingQueries;
+
     /// <summary>The periodic world-save state machine; the tick advances one slice per tick.</summary>
     private readonly WorldSnapshotCapture snapshotCapture;
 private readonly NetworkIdRegistry networkIds = new();
@@ -280,6 +283,7 @@ private readonly NetworkIdRegistry networkIds = new();
         recordSystemRun = result =>
             metrics.RecordSystem(result.Name, result.Milliseconds, result.AllocatedBytes);
         snapshotCapture = new WorldSnapshotCapture(this);
+        housingQueries = new HousingQueries(this);
         economyQueries = new EconomyQueries(this);
         dayTimelineQueries = new DayTimelineQueries(this);
         mapBuildingReaders = new MapBuildingReaders(this);
@@ -4331,117 +4335,15 @@ private readonly NetworkIdRegistry networkIds = new();
 
     public HousingStatus BuildHousingStatus()
     {
-        using (WriteLock())
-            return BuildHousingStatusLocked();
+        using (WriteLock()) 
+        {
+            return housingQueries.BuildHousingStatus();
+        }
     }
 
-    /// <summary>
-    /// The <see cref="BuildHousingStatus"/> body for a caller that already holds the world: the
-    /// read-locked <c>/api/data</c> build cannot upgrade a read lock to a write lock.
-    /// </summary>
     private HousingStatus BuildHousingStatusLocked()
     {
-        if (economy is null || world is null)
-            return new HousingStatus();
-
-        var currentWorld = world;
-        var registry = economy.Housing;
-        var properties = 0;
-        var units = 0;
-        var occupied = 0;
-        var vacant = 0;
-        var shelterBeds = 0;
-        var shelterOccupied = 0;
-        var overcrowded = 0;
-        var belowCondition = 0;
-
-        currentWorld.Query(in new QueryDescription().WithAll<Property>(), (ref Property _) => properties++);
-        currentWorld.Query(in new QueryDescription().WithAll<HousingUnit>(), (ref HousingUnit unit) =>
-        {
-            units++;
-            if (unit.IsVacant)
-                vacant++;
-            else
-                occupied++;
-            if (unit.Tier == HousingTier.Shelter)
-            {
-                shelterBeds++;
-                if (!unit.IsVacant)
-                    shelterOccupied++;
-            }
-            if (unit.IsOvercrowded)
-                overcrowded++;
-            if (unit.Condition < 0.2f)
-                belowCondition++;
-        });
-
-        var sheltered = 0;
-        var homeless = 0;
-        var rentArrears = Money.Zero;
-        var utilityArrears = Money.Zero;
-        var burdens = new List<decimal>();
-        var finance = new HouseholdFinanceService(currentWorld, economy);
-        currentWorld.Query(in new QueryDescription().WithAll<Household>(), (Entity entity, ref Household household) =>
-        {
-            if (household.Tenure == Tenure.Sheltered)
-                sheltered++;
-            if (household.Unit == Entity.Null)
-                homeless++;
-            rentArrears += household.RentArrears;
-            utilityArrears += household.UtilityArrears;
-            if (household.Tenure == Tenure.Renter)
-            {
-                var income = finance.MonthlyIncome(entity);
-                if (income.IsPositive)
-                    burdens.Add(household.MonthlyRent.Cents / (decimal)income.Cents);
-            }
-        });
-
-        var activeProjects = 0;
-        var constructionUnits = 0;
-        currentWorld.Query(in new QueryDescription().WithAll<ConstructionProject>(), (ref ConstructionProject project) =>
-        {
-            activeProjects++;
-            constructionUnits += project.Units;
-        });
-
-        var latest = registry.MetricHistory.Count > 0 ? registry.MetricHistory[^1] : null;
-        var health = HousingHealth.Evaluate(latest);
-
-        return new HousingStatus
-        {
-            Properties = properties,
-            Units = units,
-            OccupiedUnits = occupied,
-            VacantUnits = vacant,
-            ShelterBeds = shelterBeds,
-            ShelteredHouseholds = sheltered,
-            HomelessHouseholds = homeless,
-            OvercrowdedUnits = overcrowded,
-            UnitsBelowCondition = belowCondition,
-            ActiveProjects = activeProjects,
-            ConstructionUnits = constructionUnits,
-            VacancyRate = units > 0 ? vacant / (decimal)units : 0m,
-            RentIndex = registry.Market.Index,
-            RentRoll = registry.TotalRentRoll().Units,
-            RentCollectedThisMonth = registry.Market.RentCollectedThisMonth.Units,
-            UtilityCollectedThisMonth = registry.Market.UtilityCollectedThisMonth.Units,
-            UpkeepPaidThisMonth = registry.Market.UpkeepPaidThisMonth.Units,
-            RentArrears = rentArrears.Units,
-            UtilityArrears = utilityArrears.Units,
-            MedianRentBurden = Median(burdens),
-            ShelterOccupancy = shelterBeds > 0 ? shelterOccupied / (decimal)shelterBeds : 0m,
-            EvictionsThisYear = registry.Market.EvictionsThisYear,
-            MovesThisYear = registry.Market.MovesThisYear,
-            Year = clock.YearOf(tick),
-            Month = clock.MonthOfYear(tick),
-            Health = health.Select(check => new HousingHealthCheckStatus
-            {
-                Name = check.Name,
-                Level = check.Level.ToString(),
-                Detail = check.Detail
-            }).ToList()
-        };
+            return housingQueries.BuildHousingStatusLocked();
     }
 
     public LifecycleStatus BuildLifecycleStatus()
@@ -6828,15 +6730,6 @@ private readonly NetworkIdRegistry networkIds = new();
             .ToList()
     };
 
-    private static decimal Median(List<int> values)
-    {
-        if (values.Count == 0)
-            return 0m;
-        var middle = values.Count / 2;
-        return values.Count % 2 == 0
-            ? (values[middle - 1] + values[middle]) / 2m
-            : values[middle];
-    }
 
     private static string TopSkill(SkillProfile profile)
     {
@@ -6856,311 +6749,46 @@ private readonly NetworkIdRegistry networkIds = new();
 
     public List<HousingPropertyStatus> BuildHousingProperties()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (economy is null || world is null)
-                return new List<HousingPropertyStatus>();
-
-            var currentWorld = world;
-            var registry = economy.Housing;
-            var allocator = new HousingAllocator(currentWorld, economy);
-            var result = new List<HousingPropertyStatus>();
-
-            var properties = new List<(Entity Entity, Property Property)>();
-            currentWorld.Query(in new QueryDescription().WithAll<Property>(),
-                (Entity entity, ref Property property) => properties.Add((entity, property)));
-            properties.Sort((a, b) => a.Entity.Id.CompareTo(b.Entity.Id));
-
-            foreach (var (entity, property) in properties)
-            {
-                var status = new HousingPropertyStatus
-                {
-                    NetworkId = GetNetworkId(currentWorld, entity),
-                    Name = property.Name,
-                    District = property.District,
-                    OwnerNetworkId = NullableId(currentWorld, property.Owner),
-                    Owner = OwnerName(currentWorld, property.Owner),
-                    OwnerType = OwnerType(currentWorld, property.Owner),
-                    UnitCount = property.UnitCount,
-                    Condition = property.Condition,
-                    Neighbourhood = property.NeighbourhoodScore,
-                    MonthlyUpkeep = property.MonthlyUpkeep.Units,
-                    IsShelter = property.IsShelter
-                };
-
-                if (registry.UnitsByProperty.TryGetValue(entity, out var units))
-                {
-                    foreach (var unitEntity in units)
-                    {
-                        if (!currentWorld.IsAlive(unitEntity) || !currentWorld.Has<HousingUnit>(unitEntity))
-                            continue;
-
-                        var unit = currentWorld.Get<HousingUnit>(unitEntity);
-                        var household = registry.HouseholdIn(unitEntity);
-                        var householdId = NullableId(currentWorld, household);
-                        status.Units.Add(new HousingUnitStatus
-                        {
-                            NetworkId = GetNetworkId(currentWorld, unitEntity),
-                            UnitNumber = unit.UnitNumber,
-                            Tier = unit.Tier.ToString(),
-                            Capacity = unit.Capacity,
-                            Occupants = registry.MemberCount(household),
-                            BaseRent = unit.BaseRent.Units,
-                            MarketRent = allocator.MarketRent(unitEntity).Units,
-                            PurchasePrice = unit.PurchasePrice.Units,
-                            Condition = unit.Condition,
-                            IsVacant = unit.IsVacant,
-                            IsOvercrowded = unit.IsOvercrowded,
-                            IsCondemned = unit.IsCondemned,
-                            HouseholdNetworkId = householdId,
-                            Household = household == Entity.Null ? string.Empty : HeadName(currentWorld, household)
-                        });
-
-                        if (unit.IsVacant)
-                            status.VacantUnits++;
-                        else
-                            status.OccupiedUnits++;
-                    }
-                }
-
-                status.UnitCount = status.Units.Count;
-                result.Add(status);
-            }
-
-            return result;
+            return housingQueries.BuildHousingProperties();
         }
     }
 
     public List<HouseholdStatus> BuildHouseholds()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (economy is null || world is null)
-                return new List<HouseholdStatus>();
-
-            var currentWorld = world;
-            var registry = economy.Housing;
-            var finance = new HouseholdFinanceService(currentWorld, economy);
-            var households = new List<(Entity Entity, Household Household)>();
-            currentWorld.Query(in new QueryDescription().WithAll<Household>(),
-                (Entity entity, ref Household household) => households.Add((entity, household)));
-            households.Sort((a, b) => a.Entity.Id.CompareTo(b.Entity.Id));
-
-            var result = new List<HouseholdStatus>();
-            foreach (var (entity, household) in households)
-            {
-                var unit = household.Unit;
-                var unitData = unit != Entity.Null && currentWorld.IsAlive(unit) && currentWorld.Has<HousingUnit>(unit)
-                    ? currentWorld.Get<HousingUnit>(unit)
-                    : default;
-                var property = unitData.Property != Entity.Null && currentWorld.IsAlive(unitData.Property) &&
-                               currentWorld.Has<Property>(unitData.Property)
-                    ? currentWorld.Get<Property>(unitData.Property)
-                    : default;
-
-                var members = new List<string>();
-                foreach (var member in registry.GetMembers(entity))
-                {
-                    if (currentWorld.IsAlive(member) && currentWorld.Has<GenName>(member))
-                        members.Add(currentWorld.Get<GenName>(member).Name);
-                }
-
-                result.Add(new HouseholdStatus
-                {
-                    NetworkId = GetNetworkId(currentWorld, entity),
-                    HeadNetworkId = GetNetworkId(currentWorld, household.Head),
-                    Head = Name(currentWorld, household.Head),
-                    UnitNetworkId = NullableId(currentWorld, unit),
-                    Unit = unitData.UnitNumber ?? string.Empty,
-                    District = property.District ?? string.Empty,
-                    Property = property.Name ?? string.Empty,
-                    Tenure = household.Tenure.ToString(),
-                    Members = registry.MemberCount(entity),
-                    Earners = finance.Earners(entity),
-                    MonthlyRent = household.MonthlyRent.Units,
-                    MonthlyIncome = finance.MonthlyIncome(entity).Units,
-                    RentArrears = household.RentArrears.Units,
-                    UtilityArrears = household.UtilityArrears.Units,
-                    Debt = household.Debt.Units,
-                    ArrearsCycles = household.ArrearsCycles,
-                    NoticeStage = household.NoticeStage,
-                    CureDeadlineTick = household.CureDeadlineTick,
-                    Overcrowded = unit != Entity.Null && unitData.OccupantCount > unitData.Capacity,
-                    NoUtilities = household.NoUtilities,
-                    Homeless = unit == Entity.Null,
-                    MembersList = members
-                });
-            }
-
-            return result;
+            return housingQueries.BuildHouseholds();
         }
     }
 
     public List<HousingRentRollStatus> BuildHousingRentRoll()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (economy is null || world is null)
-                return new List<HousingRentRollStatus>();
-
-            var currentWorld = world;
-            var registry = economy.Housing;
-            var result = new List<HousingRentRollStatus>();
-
-            foreach (var (owner, units) in registry.UnitsByOwner)
-            {
-                var status = new HousingRentRollStatus
-                {
-                    OwnerNetworkId = NullableId(currentWorld, owner),
-                    Owner = OwnerName(currentWorld, owner),
-                    OwnerType = OwnerType(currentWorld, owner)
-                };
-
-                foreach (var unit in units)
-                {
-                    if (!currentWorld.IsAlive(unit) || !currentWorld.Has<HousingUnit>(unit))
-                        continue;
-                    status.Units++;
-                    var household = registry.HouseholdIn(unit);
-                    if (household == Entity.Null || !currentWorld.IsAlive(household) ||
-                        !currentWorld.Has<Household>(household))
-                        continue;
-
-                    var data = currentWorld.Get<Household>(household);
-                    status.OccupiedUnits++;
-                    status.RentRoll += data.MonthlyRent.Units;
-                    status.RentArrears += data.RentArrears.Units;
-                    status.UtilityArrears += data.UtilityArrears.Units;
-                }
-
-                result.Add(status);
-            }
-
-            result.Sort((a, b) => b.RentRoll.CompareTo(a.RentRoll));
-            return result;
+            return housingQueries.BuildHousingRentRoll();
         }
     }
 
     public List<HousingConstructionStatus> BuildHousingConstructionProjects()
     {
-        using (WriteLock())
+        using (WriteLock()) 
         {
-            if (economy is null || world is null)
-                return new List<HousingConstructionStatus>();
-
-            var currentWorld = world;
-            var result = new List<HousingConstructionStatus>();
-            currentWorld.Query(in new QueryDescription().WithAll<ConstructionProject>(),
-                (Entity entity, ref ConstructionProject project) =>
-                {
-                    result.Add(new HousingConstructionStatus
-                    {
-                        NetworkId = GetNetworkId(currentWorld, entity),
-                        DeveloperNetworkId = NullableId(currentWorld, project.Developer),
-                        Developer = OwnerName(currentWorld, project.Developer),
-                        District = project.District,
-                        Tier = project.Tier.ToString(),
-                        Units = project.Units,
-                        MonthsRemaining = project.MonthsRemaining,
-                        Cost = project.Cost.Units,
-                        PaidToDate = project.PaidToDate.Units
-                    });
-                });
-            return result;
+            return housingQueries.BuildHousingConstructionProjects();
         }
     }
 
     public List<HousingSnapshotStatus> BuildHousingMetricHistory(int years = 20)
     {
-        if (economy is null)
-            return new List<HousingSnapshotStatus>();
-
-        return economy.Housing.MetricHistory
-            .TakeLast(Math.Max(1, years))
-            .Select(snapshot => new HousingSnapshotStatus
-            {
-                Tick = snapshot.Tick,
-                Year = snapshot.Year,
-                Properties = snapshot.Properties,
-                Units = snapshot.Units,
-                OccupiedUnits = snapshot.OccupiedUnits,
-                VacantUnits = snapshot.VacantUnits,
-                ShelterBeds = snapshot.ShelterBeds,
-                ShelteredHouseholds = snapshot.ShelteredHouseholds,
-                HomelessHouseholds = snapshot.HomelessHouseholds,
-                OvercrowdedUnits = snapshot.OvercrowdedUnits,
-                UnitsBelowCondition = snapshot.UnitsBelowCondition,
-                VacancyRate = snapshot.VacancyRate,
-                RentIndex = snapshot.RentIndex,
-                RentRoll = snapshot.RentRoll.Units,
-                RentCollected = snapshot.RentCollected.Units,
-                RentArrears = snapshot.RentArrears.Units,
-                UtilityArrears = snapshot.UtilityArrears.Units,
-                UpkeepPaid = snapshot.UpkeepPaid.Units,
-                EvictionsThisYear = snapshot.EvictionsThisYear,
-                ConstructionUnits = snapshot.ConstructionUnits,
-                MedianRentBurden = snapshot.MedianRentBurden,
-                ShelterOccupancy = snapshot.ShelterOccupancy
-            })
-            .ToList();
+            return housingQueries.BuildHousingMetricHistory(years);
     }
 
-    private static decimal Median(List<decimal> values)
-    {
-        if (values.Count == 0)
-            return 0m;
-        values.Sort();
-        var middle = values.Count / 2;
-        return values.Count % 2 == 0
-            ? (values[middle - 1] + values[middle]) / 2m
-            : values[middle];
-    }
 
-    private static ulong? NullableId(World world, Entity entity)
-    {
-        var id = GetNetworkId(world, entity);
-        return id == 0 ? null : id;
-    }
 
-    private static string Name(World world, Entity entity)
-    {
-        if (entity == Entity.Null || !world.IsAlive(entity))
-            return string.Empty;
-        if (world.Has<GenName>(entity))
-            return world.Get<GenName>(entity).Name;
-        if (world.Has<CompanyName>(entity))
-            return world.Get<CompanyName>(entity).Name;
-        return string.Empty;
-    }
 
-    private static string HeadName(World world, Entity household)
-    {
-        if (!world.IsAlive(household) || !world.Has<Household>(household))
-            return string.Empty;
-        return Name(world, world.Get<Household>(household).Head);
-    }
 
-    private static string OwnerName(World world, Entity owner)
-    {
-        if (owner == Entity.Null || !world.IsAlive(owner))
-            return "Municipality";
-        if (world.Has<CompanyName>(owner))
-            return world.Get<CompanyName>(owner).Name;
-        if (world.Has<Household>(owner))
-            return HeadName(world, owner);
-        return "Municipality";
-    }
 
-    private static string OwnerType(World world, Entity owner)
-    {
-        if (owner == Entity.Null || !world.IsAlive(owner))
-            return "Municipality";
-        if (world.Has<CompanyName>(owner))
-            return "Company";
-        if (world.Has<Household>(owner))
-            return "Household";
-        return "Municipality";
-    }
 
     public MetricsSnapshot GetMetricsSnapshot()
     {
@@ -7599,6 +7227,73 @@ private readonly NetworkIdRegistry networkIds = new();
         });
 
         return companies;
+    }
+
+    internal static decimal Median(List<decimal> values)
+    {
+        if (values.Count == 0)
+            return 0m;
+        values.Sort();
+        var middle = values.Count / 2;
+        return values.Count % 2 == 0
+            ? (values[middle - 1] + values[middle]) / 2m
+            : values[middle];
+    }
+
+    internal static decimal Median(List<int> values)
+    {
+        if (values.Count == 0)
+            return 0m;
+        var middle = values.Count / 2;
+        return values.Count % 2 == 0
+            ? (values[middle - 1] + values[middle]) / 2m
+            : values[middle];
+    }
+
+    internal static ulong? NullableId(World world, Entity entity)
+    {
+        var id = GetNetworkId(world, entity);
+        return id == 0 ? null : id;
+    }
+
+    internal static string Name(World world, Entity entity)
+    {
+        if (entity == Entity.Null || !world.IsAlive(entity))
+            return string.Empty;
+        if (world.Has<GenName>(entity))
+            return world.Get<GenName>(entity).Name;
+        if (world.Has<CompanyName>(entity))
+            return world.Get<CompanyName>(entity).Name;
+        return string.Empty;
+    }
+
+    internal static string HeadName(World world, Entity household)
+    {
+        if (!world.IsAlive(household) || !world.Has<Household>(household))
+            return string.Empty;
+        return Name(world, world.Get<Household>(household).Head);
+    }
+
+    internal static string OwnerName(World world, Entity owner)
+    {
+        if (owner == Entity.Null || !world.IsAlive(owner))
+            return "Municipality";
+        if (world.Has<CompanyName>(owner))
+            return world.Get<CompanyName>(owner).Name;
+        if (world.Has<Household>(owner))
+            return HeadName(world, owner);
+        return "Municipality";
+    }
+
+    internal static string OwnerType(World world, Entity owner)
+    {
+        if (owner == Entity.Null || !world.IsAlive(owner))
+            return "Municipality";
+        if (world.Has<CompanyName>(owner))
+            return "Company";
+        if (world.Has<Household>(owner))
+            return "Household";
+        return "Municipality";
     }
 
     internal static ulong GetNetworkId(World world, Entity entity)
