@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using System.Text.RegularExpressions;
 using Genelife.Api.Commands;
 
@@ -161,8 +161,19 @@ public class DocsConsistencyTests
 [Trait("Category", "Documentation")]
 public class CommandCoverageTests
 {
-    private static string EngineSource() =>
-        File.ReadAllText(Path.Combine(DocsConsistencyTestsRepositoryRoot(), "Genelife.Application/Services/SimulationEngine.cs"));
+    /// <summary>
+    /// The engine and the collaborators it delegates to. The admin switch moved out of
+    /// <c>SimulationEngine.cs</c> into <c>Services/Simulation/</c>, so the guard reads the whole
+    /// engine surface instead of one file; this is the same rule, on the same code.
+    /// </summary>
+    private static string EngineSource()
+    {
+        var services = Path.Combine(DocsConsistencyTestsRepositoryRoot(), "Genelife.Application/Services");
+        var files = Directory
+            .EnumerateFiles(Path.Combine(services, "Simulation"), "*.cs", SearchOption.TopDirectoryOnly)
+            .Prepend(Path.Combine(services, "SimulationEngine.cs"));
+        return string.Concat(files.Select(File.ReadAllText));
+    }
 
     [Fact]
     public void Every_admin_command_has_an_apply_case()
