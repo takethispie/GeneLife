@@ -16,7 +16,7 @@ namespace Genelife.UnitTests.Docs;
 /// browser client it read (decommissioned 2026-12-03); the mapping is still guarded by the dial
 /// floor, the producer-contains-the-string floor and the no-dead-reason check.
 ///
-/// One source: <c>GDD/mockups/assets/refusal-reasons.json</c>. The counts are never written down —
+/// One source: <c>docs/GDD/mockups/assets/refusal-reasons.json</c>. The counts are never written down —
 /// the <b>dial</b> floor is derived from the action path's own closed set (<see cref="PlayerRefusal"/>),
 /// so a new member fails this test until someone decides what the player should be told, and a
 /// renamed code fails until the mapping moves with it.
@@ -32,7 +32,7 @@ namespace Genelife.UnitTests.Docs;
 [Trait("Category", "Documentation")]
 public class RefusalMappingTests
 {
-    private const string MappingPath = "GDD/mockups/assets/refusal-reasons.json";
+    private const string MappingPath = "docs/GDD/mockups/assets/refusal-reasons.json";
 
     /// <summary>Surfaces the mapping may declare. Only `dial` is required to be inside the enum.</summary>
     private static readonly string[] Surfaces = { "dial", "social", "engine", "system" };

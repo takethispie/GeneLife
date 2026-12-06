@@ -155,7 +155,7 @@ disabled control with a reason — a defect under GDD §7.7.5. The home sofa is 
 ## 4. Refusals — the part a future implementer gets wrong
 
 Two vocabularies, one rule: **the server sends a code; the client owns the words.**
-`GDD/mockups/assets/refusal-reasons.json` holds a closed set of **10 reasons** (`no_money`, `no_stock`, `not_here`,
+`docs/GDD/mockups/assets/refusal-reasons.json` holds a closed set of **10 reasons** (`no_money`, `no_stock`, `not_here`,
 `not_open`, `already_done`, `not_yours`, `expired`, `busy`, `declined`, `not_ready`) and a frozen table of **33 wire
 codes**, each mapped to one reason. `not_yours` and `already_done` are **reasons, not codes** — there is no
 `not_yours` code. The guard is `Genelife.Domain.Tests/Docs/RefusalMappingTests.cs`.

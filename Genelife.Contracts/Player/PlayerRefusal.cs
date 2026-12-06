@@ -25,7 +25,7 @@ public sealed class RefusalCodeAttribute : Attribute
 /// <para>Scope is deliberate. Codes produced outside the action path — the movement engine's
 /// (<c>SimulationEngine.cs</c>), the chat/social/moderation surfaces (<c>ChatSendResult</c>,
 /// <c>EmoteSendResult</c>) — are NOT members here; they are mapped consumer-side by wire string in
-/// <c>GDD/mockups/assets/refusal-reasons.json</c>. Widening this enum to cover them would make the
+/// <c>docs/GDD/mockups/assets/refusal-reasons.json</c>. Widening this enum to cover them would make the
 /// design-side mapping a blanket assertion instead of a per-surface one.</para>
 ///
 /// <para>The enum is the internal compile-time source; the wire stays a string. Each member carries a

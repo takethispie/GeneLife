@@ -110,14 +110,14 @@ these is quoted with its own line, and the code line that contradicts it.
 | Document says | Code says | Verdict |
 |---|---|---|
 | `docs/plans/ROADMAPS.md:37` — *"256×256 default"* | `MapOptions.cs:44-45` — `Width = Height = 32000` | **stale** (already tracked in the migration doc §3.7) |
-| `GDD/03-world-and-space.md:12` — *"Default map: 256×256 tiles."* | `MapOptions.cs:44-45` | **stale** |
-| `GDD/03-world-and-space.md:20` — *"the default `RoadSpacing = 12` gives an 11×11 lot"* | `MapGenerationOptions.cs:11` — `RoadSpacing = BuildingFootprints.MaxDimension + 1` = **24** → a **23×23** lot (`BuildingFootprints.cs:35`) | **stale**; the footprint change (PR #105 lineage) moved the pitch and the GDD didn't move with it |
+| `docs/GDD/03-world-and-space.md:12` — *"Default map: 256×256 tiles."* | `MapOptions.cs:44-45` | **stale** |
+| `docs/GDD/03-world-and-space.md:20` — *"the default `RoadSpacing = 12` gives an 11×11 lot"* | `MapGenerationOptions.cs:11` — `RoadSpacing = BuildingFootprints.MaxDimension + 1` = **24** → a **23×23** lot (`BuildingFootprints.cs:35`) | **stale**; the footprint change (PR #105 lineage) moved the pitch and the GDD didn't move with it |
 | `world-scale-migration-32000.md:130` — `MapGenerationOptions.cs:7 \| RoadSpacing = 12` | `MapGenerationOptions.cs:11` = 24 | **stale line + stale value** |
 | `world-scale-migration-32000.md:82` — *"lots ≈ (32000/12)² ≈ 7.1e6"* | measured **1,774,224** lots at pitch 24 | **stale** (the estimate is 4× high) |
 | `world-scale-migration-32000.md:124,127` — `MapGenerator.cs:21-44` allocates a dense `TileFlags[area]`; `:199-227` hashes every tile | `MapGenerator.cs:40` uses `TileGrid.Lazy` (`TileGrid.cs:39`); signature = spec hash at `MapGenerator.cs:340-360` | **stale** — phase 1 landed the fix these lines described as pending |
-| `GDD/03-world-and-space.md:72-73` — *"genoses commute"* | `WorkScheduleSystem.cs:14-18` — *"Commuting is abstract; shifts only change presence"*; and `CommuteOptions.cs:12` defaults to `Animate` | **contradiction** — the code comment promises abstraction, the default config requests animation, and the animation cannot solve at 32000 |
+| `docs/GDD/03-world-and-space.md:72-73` — *"genoses commute"* | `WorkScheduleSystem.cs:14-18` — *"Commuting is abstract; shifts only change presence"*; and `CommuteOptions.cs:12` defaults to `Animate` | **contradiction** — the code comment promises abstraction, the default config requests animation, and the animation cannot solve at 32000 |
 
-**No document in the tree states a movement rule for a 32000 world.** Migrating `docs/research/` and `GDD/` by
+**No document in the tree states a movement rule for a 32000 world.** Migrating `docs/research/` and `docs/GDD/` by
 content search yields the *question* (§3.3 row, D-A) and the *presence* semantics, and nothing that declares whether
 an NPC may walk across the city, or whether movement is bounded to a locality. That unstated decision is exactly why
 this card exists — and it is the gap the recommendation closes.
@@ -318,9 +318,9 @@ Codebase claims are cited inline as `file:line` against `develop` @ `82b4e6b`. C
 
 [1] `docs/archive/world-scale-migration-32000.md` — §3.3 (`:143-150`, the migration row), §4.1–§4.4 (the
     streaming rules and the shared chunk constant), §5.2 (`:285`, the phase-6 row), §5.5, and D-A (`:341-343`).
-[2] `GDD/03-world-and-space.md` — §3.1–§3.3 and §3.5–§3.6 (the tile world, roads/lots, movement and presence,
+[2] `docs/GDD/03-world-and-space.md` — §3.1–§3.3 and §3.5–§3.6 (the tile world, roads/lots, movement and presence,
     "where you are matters").
-[3] `GDD/10-risks-and-open-questions.md` — the world-size ruling listing.
+[3] `docs/GDD/10-risks-and-open-questions.md` — the world-size ruling listing.
 [4] `docs/plans/roadmap-v6/02-lock-and-cadence-structure/tech/05-metrics-sampling-and-pathfinding-budget.md` —
     the pathfinding tick-budget context.
 [5] Client repo `G:\dev\GeneLife.Desktop` — `scripts/Map/MapRle.cs`, `scripts/Map/MapTransport.cs` (snapshot

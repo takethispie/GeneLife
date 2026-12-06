@@ -51,19 +51,19 @@ Two more measured facts that shape every option below:
 
 ### 0.1 What the GDD says (and this is the strongest evidence of all)
 
-The design bible is at repo root `GDD/` (12 chapters). It contains **no rule about logging off** — I
-searched all of `GDD/*.md` for log off / logout / offline / disconnect / absent / away and found no
+The design bible is at `docs/GDD/` (12 chapters; at repo root `GDD/` when this was written). It contains **no rule about logging off** — I
+searched all of `docs/GDD/*.md` for log off / logout / offline / disconnect / absent / away and found no
 matching passage. But three chapters settle the intent by implication, and all three point at
 **option 1**:
 
 - **GDD 04.1** — *"Systems run on cadences … The town's clock never stops for a player."* A frozen
   genos is a stopped clock.
-- **GDD 04.3** — verbatim, `GDD/04-simulation-core.md:29-32`: *"Each genos picks, from its due needs
+- **GDD 04.3** — verbatim, `docs/GDD/04-simulation-core.md:29-32`: *"Each genos picks, from its due needs
   and its obligations (shift, school, the shop), the **next action**; an in-flight need action must be
   allowed to complete, and no second system may overwrite a running action (work schedules defer to
   in-flight needs). This ordering is an **invariant**, not a nicety: violating it silently disables
   need restoration."* (main-dev could not locate this in the repo — the GDD **is** tracked: 30 files
-  under `GDD/` on `origin/develop`, and `git check-ignore` confirms it is not ignored. The phrasing
+  under `docs/GDD/` on `origin/develop`, and `git check-ignore` confirms it is not ignored. The phrasing
   above is exact.) — "each genos", not "each NPC genos". The code's `WithNone<PlayerControlled>` is a
   **divergence from chapter 04**, and the GDD itself names the exact failure mode it produces:
   silently disabled need restoration.
@@ -393,8 +393,8 @@ query, so presence has to be a component.
 
 ## 6. Files this analysis was read from
 
-- `GDD/04-simulation-core.md`, `GDD/05-player-and-control.md` (design intent; the GDD lives at repo
-  root `GDD/`, not under `docs/`)
+- `docs/GDD/04-simulation-core.md`, `docs/GDD/05-player-and-control.md` (design intent; the GDD lives under
+  `docs/GDD/` — it was at repo root `GDD/` when this analysis was written, and moved on 2026-12-05)
 - `Genelife.Application/Systems/DecisionSystem.cs` — the player exclusion
 - `Genelife.Application/Systems/NeedsDecaySystem.cs`, `NeedsDeathSystem.cs`, `ActionSystem.cs` — the
   unfiltered population
@@ -408,5 +408,6 @@ query, so presence has to be a component.
 ### Correction recorded
 
 An earlier answer in this session stated the repo had no Game Design Document. That was wrong: the
-GDD exists at `GDD/` (chapters `00`–`11` + `mockups/`). The error came from searching only for
-filenames containing "gdd" and only under `docs/`. The GDD is the primary source for §0.1 above.
+GDD exists at `docs/GDD/` (chapters `00`–`11` + `mockups/`); at the time of the correction it was at repo
+root `GDD/`. The error came from searching only for filenames containing "gdd" and only under `docs/`. The
+GDD is the primary source for §0.1 above.

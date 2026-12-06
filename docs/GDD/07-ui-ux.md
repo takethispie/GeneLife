@@ -7,14 +7,14 @@
 > PixiJS web client's layouts. The web HUD's palette, panel-per-subsystem structure and DOM chrome are
 > explicitly *not* carried over; only its UX *decisions* (what the player can do) survive the bridge.
 >
-> **Companion artifact:** `GDD/mockups/` — nine surfaces plus a design-language sheet, as self-contained
+> **Companion artifact:** `docs/GDD/mockups/` — nine surfaces plus a design-language sheet, as self-contained
 > HTML at a ~1440×900 desktop frame. That is the **mockup** frame, and it is deliberately NOT the
 > client frame contract: AC-3 requires a **1920×1080** reference and minimum (raised 2026-11-29 when the
 > PO lifted the floor to 1080p). The mockups are the design *intent*, not a pixel contract, and they are
 > drawn narrower than the client frame — so a surface that fits them fits the client frame but not the
-> converse, and they must not be used to argue that something fits. Open `GDD/mockups/index.html` for the
+> converse, and they must not be used to argue that something fits. Open `docs/GDD/mockups/index.html` for the
 > gallery, and
-> `GDD/mockups/00-design-language.html` for the token sheet. The town and interior views in them are
+> `docs/GDD/mockups/00-design-language.html` for the token sheet. The town and interior views in them are
 > procedural *mockup* renderers; they are not the Godot client.
 
 | # | Surface | File | Decision the player makes there |
@@ -143,7 +143,7 @@ This paragraph carries only what the **design** requires of it:
 The dial and the dollhouse both promise to **explain, never grey out** — which means a refusal has to
 arrive as a *reason the interface can render*, not as `allowed: false`. The simulation returns far more
 distinct codes than a player can meaningfully act on, so the design owns a **closed set of reasons** and
-maps the wire vocabulary onto it. One source: `GDD/mockups/assets/refusal-reasons.json` (reasons, the
+maps the wire vocabulary onto it. One source: `docs/GDD/mockups/assets/refusal-reasons.json` (reasons, the
 canonical code strings, their surface and producer), guarded by `RefusalMappingTests`.
 
 | Reason | The player is told | What it offers |
@@ -265,7 +265,7 @@ They belong in the desktop client's own test suite (screenshot + assertion), not
 | AC-4a | **Catalogue ⇄ rule parity (server, no client needed).** The catalogue never offers a verb `Evaluate(...)` would refuse, and never withholds one it would accept — with the **reason**, not just a boolean (the design's side of that contract is §7.2.3 and `refusal-reasons.json`). | Over an enumerated context matrix (every `PlayerActionKind` × fixture states: no money, no stock, wrong building, wrong tile, cooldown active, valid) the catalogue entry equals the `Evaluate` result **including `refusalCode`**. A boolean-only assertion would pass while the dial's refusal line and the dollhouse's “explain, don't grey out” promise stayed unmet. Lands with Phase D, before any Godot pixel. |
 | AC-4b | **Dial ⇄ catalogue parity (client).** The dial renders the catalogue faithfully. | The rendered dial set equals the response; a forced stale `asOfTick` shows the re-request state, not a guessed list. Asserted against a shape AC-4a has already frozen. |
 | AC-5 | **Cause lines contain no server prose.** | Every explanation string visible on the genos sheet is composed client-side from `(code, fact, sinceTick)`; a string arriving from the server is a test failure. |
-| AC-6 | **Contrast.** §7.5.1 ratios hold in the shipped theme. | **Enforced, not aspirational.** `ContrastTokenTests` (`Genelife.Domain.Tests/Docs`) reads the colours out of `mockups.css` and the rule out of `contrast-pairs.json` — one copy each — and asserts 15 text/surface pairs; it carries `Category=Documentation`, so it runs inside the **required `unit` check** and a palette regression fails the merge. Its `The_check_can_fail` test is a permanent negative control (the v0.2 label colour, 3.23:1). `python3 GDD/mockups/assets/contrast_check.py` is the designer's fast local loop over the same rule. |
+| AC-6 | **Contrast.** §7.5.1 ratios hold in the shipped theme. | **Enforced, not aspirational.** `ContrastTokenTests` (`Genelife.Domain.Tests/Docs`) reads the colours out of `mockups.css` and the rule out of `contrast-pairs.json` — one copy each — and asserts 15 text/surface pairs; it carries `Category=Documentation`, so it runs inside the **required `unit` check** and a palette regression fails the merge. Its `The_check_can_fail` test is a permanent negative control (the v0.2 label colour, 3.23:1). `python3 docs/GDD/mockups/assets/contrast_check.py` is the designer's fast local loop over the same rule. |
 
 Until those exist, the mockups are the *intent* and the checks are the *proof*. I would rather the first client
 build fail AC-4b loudly than ship a dial that quietly disagrees with the server.

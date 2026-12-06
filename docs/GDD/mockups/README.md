@@ -48,7 +48,7 @@ The palette is checked, not asserted — and checked **in CI**, not by memory.
 - **Local (fast loop):** the same rule as a script, for editing the palette without a build:
 
 ```
-python3 GDD/mockups/assets/contrast_check.py    # 15/15 pairs pass; exit 1 on regression
+python3 docs/GDD/mockups/assets/contrast_check.py    # 15/15 pairs pass; exit 1 on regression
 ```
 
 **Refusal vocabulary** is the same shape: `assets/refusal-reasons.json` maps the canonical wire codes

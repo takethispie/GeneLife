@@ -22,7 +22,7 @@ namespace Genelife.UnitTests.Players;
 ///
 /// Scope is deliberate: the closed set is the player-action path only. Codes produced by
 /// <c>SimulationEngine</c> or the social surfaces are mapped consumer-side by wire string in
-/// <c>GDD/mockups/assets/refusal-reasons.json</c> and are NOT required to be members here.
+/// <c>docs/GDD/mockups/assets/refusal-reasons.json</c> and are NOT required to be members here.
 /// </summary>
 [Trait("Category", "Documentation")]
 public class PlayerRefusalTests

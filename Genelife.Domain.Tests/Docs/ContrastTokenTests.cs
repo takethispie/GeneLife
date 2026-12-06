@@ -13,8 +13,8 @@ namespace Genelife.UnitTests.Docs;
 /// every text-on-surface colour pair the design language permits must meet its WCAG 2.1 ratio.
 ///
 /// Two inputs, one copy each:
-///   * the <b>colours</b> live in <c>GDD/mockups/assets/mockups.css</c>;
-///   * the <b>rule</b> (pair, threshold, purpose) lives in <c>GDD/mockups/assets/contrast-pairs.json</c>.
+///   * the <b>colours</b> live in <c>docs/GDD/mockups/assets/mockups.css</c>;
+///   * the <b>rule</b> (pair, threshold, purpose) lives in <c>docs/GDD/mockups/assets/contrast-pairs.json</c>.
 /// The designer's script (<c>contrast_check.py</c>) reads the same two files, so a local pass and
 /// this merge gate cannot disagree — the pair table is not duplicated anywhere.
 ///
@@ -29,8 +29,8 @@ namespace Genelife.UnitTests.Docs;
 [Trait("Category", "Documentation")]
 public class ContrastTokenTests
 {
-    private const string TokensPath = "GDD/mockups/assets/mockups.css";
-    private const string RulesPath = "GDD/mockups/assets/contrast-pairs.json";
+    private const string TokensPath = "docs/GDD/mockups/assets/mockups.css";
+    private const string RulesPath = "docs/GDD/mockups/assets/contrast-pairs.json";
 
     /// <summary>GDD §7.5.2 permits exactly two thresholds: body text 7:1, everything else 4.5:1.</summary>
     private static readonly double[] PermittedMinimums = { 4.5, 7.0 };
