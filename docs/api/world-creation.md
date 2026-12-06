@@ -71,9 +71,9 @@ people is served — **loudly** (see above), never silently and never refused.
 
 ## Tests
 
-- `Genelife.Domain.Tests/Services/SimulationStartTests.cs` — the resolution rule, start
-  creates the population at tick 0, start after a stopped world does not inherit its
-  clock, the boot decision.
+- `Genelife.Domain.Tests/Services/SimulationStartTests.cs` — the resolution rule only
+  (`WorldPopulation.Resolve`); the start paths themselves stand up a world, so they are
+  asserted in the integration suite below, not in the unit project.
 - `Genelife.Api.IntegrationTests/Endpoints/Wolverine/SimulationStartPopulatesWorldTests.cs`
   — start on a fresh store yields a populated world (observed: `WorldPopulation.Default`
   genoses — **2,500** today), tick 0,
