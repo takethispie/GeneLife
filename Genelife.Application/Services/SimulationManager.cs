@@ -19,6 +19,7 @@ public class SimulationManager : IHostedService, IDisposable
     private readonly IWorldPersistence? worldPersistence;
     private readonly IWorldResetNotifier? worldResetNotifier;
     private readonly IWorldLoader? worldLoader;
+    private readonly IWorldStoreReset? worldStoreReset;
     private readonly ILogger<SimulationManager>? logger;
     private readonly SemaphoreSlim lifecycleGate = new(1, 1);
     private PeriodicTimer? saveTimer;
@@ -32,7 +33,7 @@ public class SimulationManager : IHostedService, IDisposable
     /// pre-P1 behaviour of generating the plane, and its saves are refused at boot by the plane checks
     /// rather than silently booting a world without terrain.
     /// </summary>
-    public SimulationManager(SimulationEngine engine, ISnapshotStore store, IWorldPersistence? worldPersistence = null, ILogger<SimulationManager>? logger = null, IWorldResetNotifier? worldResetNotifier = null, IMapPlaneStore? mapPlaneStore = null, IWorldLoader? worldLoader = null)
+    public SimulationManager(SimulationEngine engine, ISnapshotStore store, IWorldPersistence? worldPersistence = null, ILogger<SimulationManager>? logger = null, IWorldResetNotifier? worldResetNotifier = null, IMapPlaneStore? mapPlaneStore = null, IWorldLoader? worldLoader = null, IWorldStoreReset? worldStoreReset = null)
     {
         this.engine = engine;
         this.store = store;
@@ -41,6 +42,7 @@ public class SimulationManager : IHostedService, IDisposable
         this.logger = logger;
         this.worldResetNotifier = worldResetNotifier;
         this.worldLoader = worldLoader;
+        this.worldStoreReset = worldStoreReset;
     }
 
     private NetworkIdRegistry networkIds => engine.NetworkIds;
@@ -377,8 +379,10 @@ public class SimulationManager : IHostedService, IDisposable
 
     /// <summary>
     /// Replaces the world with a freshly generated map and population. This is a
-    /// destructive lifecycle operation: it stops the current simulation, builds
-    /// the new world outside the tick lock, persists it and signals clients.
+    /// destructive lifecycle operation: it stops the current simulation, <b>drops and re-provisions the world
+    /// store</b> (<see cref="IWorldStoreReset"/>, §5.1 of the plan), builds the new world outside the tick lock,
+    /// persists it and signals clients. A new world is a new store — the old world's documents, events, snapshot
+    /// and terrain go with it, because a new world's network ids restart at 1 and a stream key is the network id.
     /// </summary>
     public async Task<CreateMapResult> CreateMap(
         CreateMapRequest request,
@@ -430,6 +434,28 @@ public class SimulationManager : IHostedService, IDisposable
                 engine.Shutdown();
             networkIds.Clear();
             engine.ClearTransientState();
+
+            // THE RESET (docs/plans/event-sourced-world-state.md §5.1). A new world restarts its entity network
+            // ids at 1 while a stream key is the network id alone, so the replaced world's documents, events,
+            // snapshot and terrain are dropped and re-provisioned here — otherwise the new world would append
+            // onto the old world's streams and the next boot would load two worlds in one save. It happens
+            // after the simulation is stopped (nothing of the old world is still being emitted) and before the
+            // new one is built (nothing of the new world is written into a store that is about to disappear),
+            // and it runs to completion even if the caller disconnects: a half-dropped store is worse than
+            // either end state.
+            //
+            // This is an explicit operator action (the confirmed admin "create world"), NEVER a side effect of
+            // anything else. A load that fails — a missing component, a refused plane, another snapshot schema —
+            // still only REFUSES, and nothing here is reachable from a load path.
+            if (worldStoreReset is not null)
+            {
+                logger?.LogWarning(
+                    "Resetting the world store for a new world (issued by {IssuedBy}): every document, every event "
+                    + "and every table of the store is dropped and re-provisioned before the new world is built",
+                    issuedBy);
+
+                await worldStoreReset.ResetAsync(CancellationToken.None);
+            }
 
             engine.MapOptions = new MapOptions
             {
@@ -501,6 +527,10 @@ public class SimulationManager : IHostedService, IDisposable
             // replaced world (tick in the hundreds of thousands) would win the next
             // restore and resurrect it. Scoping the journal to the new world keeps
             // "highest tick wins" correct within a world without carrying the clock.
+            // With the reset above this deletes from an empty, freshly provisioned table; it is kept for a host
+            // without a reset service (a test, or no Postgres), and it is the last word on the journal either
+            // way — any stale capture an in-flight old-world save could still file here is dropped before the
+            // new world's own snapshot is written.
             store.Clear();
             // P1: the new world's plane is stored (one row per world identity) BEFORE the snapshot that
             // points at it — a snapshot whose plane is not stored is refused at boot, so the order is the

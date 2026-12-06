@@ -17,6 +17,13 @@ public interface IMapPlaneStore
     Task InitializeAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// Drops the plane table so <see cref="InitializeAsync"/> re-provisions it. Only the world-store reset
+    /// calls this (<see cref="IWorldStoreReset"/>): the plane is the replaced world's terrain, and this
+    /// table's own DDL is the only place that knows how to create it again.
+    /// </summary>
+    Task DropAsync(CancellationToken ct = default);
+
+    /// <summary>
     /// Every stored plane claiming <paramref name="specHash"/>, newest first. More than one can exist
     /// when a build bumps its generator version without moving the spec hash — the spec hash is computed
     /// from the generation OPTIONS, not from the generator — so the caller resolves the world's identity

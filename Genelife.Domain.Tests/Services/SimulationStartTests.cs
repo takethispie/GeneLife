@@ -171,5 +171,7 @@ public class SimulationStartTests
         public PersistedWorldState? LoadLatest() => Latest;
 
         public void Clear() => Latest = null;
+
+        public Task DropAsync(CancellationToken ct = default) => Task.CompletedTask;
     }
 }

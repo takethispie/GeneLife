@@ -74,12 +74,20 @@ public sealed class SimulationEventWriter : BackgroundService
 
                 await Task.Delay(FlushInterval, stoppingToken);
 
+                // The world-store generation this batch belongs to, read BEFORE any event leaves the
+                // channel. A world reset bumps it under the document-write gate; a batch captured before
+                // the bump is discarded instead of being appended to the store the reset re-created, so the
+                // replaced world's facts can never land on the new world's streams. (Nothing new is emitted
+                // between the bump and the world's restart, so a batch read after the reset always belongs to
+                // the store as it now stands.)
+                var generation = writeCoordinator.Generation;
+
                 while (batch.Count < MaxBatchSize && reader.TryRead(out var e))
                     batch.Add(e);
 
                 if (batch.Count > 0)
                 {
-                    await DispatchAsync(batch, stoppingToken);
+                    await DispatchAsync(batch, generation, stoppingToken);
                     batch.Clear();
                 }
 
@@ -126,25 +134,27 @@ public sealed class SimulationEventWriter : BackgroundService
 
     private async Task FlushRemainingAsync(ChannelReader<object> reader, List<object> batch)
     {
+        var generation = writeCoordinator.Generation;
+
         while (reader.TryRead(out var e))
         {
             batch.Add(e);
             if (batch.Count < MaxBatchSize)
                 continue;
 
-            await TryDispatchAsync(batch);
+            await TryDispatchAsync(batch, generation);
             batch.Clear();
         }
 
         if (batch.Count > 0)
-            await TryDispatchAsync(batch);
+            await TryDispatchAsync(batch, generation);
     }
 
-    private async Task TryDispatchAsync(List<object> batch)
+    private async Task TryDispatchAsync(List<object> batch, long generation)
     {
         try
         {
-            await DispatchAsync(batch, CancellationToken.None);
+            await DispatchAsync(batch, generation, CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -157,12 +167,12 @@ public sealed class SimulationEventWriter : BackgroundService
     /// is logged and swallowed — the digest is a read model and must never take
     /// down persistence.
     /// </summary>
-    private async Task DispatchAsync(List<object> batch, CancellationToken cancellationToken)
+    private async Task DispatchAsync(List<object> batch, long generation, CancellationToken cancellationToken)
     {
         ForwardToSinks(batch);
 
         if (documentStore is not null)
-            await FlushAsync(batch, cancellationToken);
+            await FlushAsync(batch, generation, cancellationToken);
     }
 
     private void ForwardToSinks(List<object> batch)
@@ -184,7 +194,7 @@ public sealed class SimulationEventWriter : BackgroundService
         }
     }
 
-    private async Task FlushAsync(List<object> batch, CancellationToken cancellationToken)
+    private async Task FlushAsync(List<object> batch, long generation, CancellationToken cancellationToken)
     {
         // Create documents in a separate transaction so inline update
         // projections can see them. Without this, a GenosCreated followed by
@@ -223,12 +233,12 @@ public sealed class SimulationEventWriter : BackgroundService
         }
 
         if (creates.Count > 0)
-            await AppendBatchAsync(creates, cancellationToken);
+            await AppendBatchAsync(creates, generation, cancellationToken);
         if (updates.Count > 0)
-            await AppendBatchAsync(updates, cancellationToken);
+            await AppendBatchAsync(updates, generation, cancellationToken);
     }
 
-    private Task AppendBatchAsync(List<object> batch, CancellationToken cancellationToken)
+    private Task AppendBatchAsync(List<object> batch, long generation, CancellationToken cancellationToken)
     {
         // Inline projections upsert mt_doc_genosdocument (and its NetworkId index)
         // from these appended events, so this write contends with WorldSaveService's
@@ -242,7 +252,7 @@ public sealed class SimulationEventWriter : BackgroundService
                 session.Events.Append(AggregateStreams.For(e), e);
 
             await session.SaveChangesAsync(ct);
-        }, cancellationToken);
+        }, generation, cancellationToken);
     }
 
     /// <summary>

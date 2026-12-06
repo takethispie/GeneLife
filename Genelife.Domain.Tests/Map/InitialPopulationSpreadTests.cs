@@ -197,5 +197,7 @@ public class InitialPopulationSpreadTests
         public void Save(PersistedWorldState state) { }
         public PersistedWorldState? LoadLatest() => null;
         public void Clear() { }
+
+        public Task DropAsync(CancellationToken ct = default) => Task.CompletedTask;
     }
 }

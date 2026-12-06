@@ -65,5 +65,7 @@ public class AdminCommandQueueTests
         public PersistedWorldState? LoadLatest() => null;
 
         public void Clear() { }
+
+        public Task DropAsync(CancellationToken ct = default) => Task.CompletedTask;
     }
 }

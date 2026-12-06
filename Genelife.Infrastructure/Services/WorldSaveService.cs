@@ -87,6 +87,11 @@ public class WorldSaveService : IWorldPersistence
             return;
         }
 
+        // The world-store generation this batch belongs to, read before the batch's documents are looked up.
+        // A world reset bumps it under the same gate; a save captured before the bump belongs to the replaced
+        // world and is discarded rather than written into the store the reset re-created.
+        var generation = writeCoordinator.Generation;
+
         // Serialised against the simulation event writer: both upsert the same
         // mt_doc_genosdocument rows, and unguarded concurrent upserts deadlock
         // (40P01). See DocumentWriteCoordinator for why this is the fix.
@@ -165,7 +170,7 @@ public class WorldSaveService : IWorldPersistence
             }
 
             await session.SaveChangesAsync(cancellationToken);
-        });
+        }, generation);
 
         logger?.LogInformation("World saved to Marten: {GenosCount} genoses, {CompanyCount} companies",
             batch.Genoses.Count, batch.Companies.Count);

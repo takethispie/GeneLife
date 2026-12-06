@@ -29,11 +29,35 @@ namespace Genelife.Api.Persistence;
 public interface IDocumentWriteCoordinator
 {
     /// <summary>
+    /// The store's reset generation, bumped once per world-store reset. A writer reads it <i>before</i> it
+    /// takes the events or documents it is about to write and passes it to the guarded
+    /// <see cref="ExecuteAsync(Func{CancellationToken, Task}, long, CancellationToken)"/>; a reset in
+    /// between discards that write, so a batch belonging to the replaced world can never land in the
+    /// store the reset re-created.
+    /// </summary>
+    long Generation { get; }
+
+    /// <summary>
     /// Runs <paramref name="writeOperation"/> under the process-wide document-write
     /// gate, retrying transient Postgres failures (deadlock / serialization) with
     /// bounded exponential backoff. Non-transient failures propagate unchanged.
     /// </summary>
     Task ExecuteAsync(Func<CancellationToken, Task> writeOperation, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// As <see cref="ExecuteAsync(Func{CancellationToken, Task}, CancellationToken)"/>, but discarded when the
+    /// store has been reset since <paramref name="generation"/> was read: the write describes a world the
+    /// store no longer holds. The caller need not react — the skip is logged.
+    /// </summary>
+    Task ExecuteAsync(Func<CancellationToken, Task> writeOperation, long generation, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Runs a world-store reset under the gate. Every write already in flight completes first, the
+    /// generation is bumped (discarding every write captured before it), and the reset then runs with no
+    /// other store writer able to interleave. The bump happens <i>before</i> the reset, so a reset that
+    /// throws still invalidates the writes of the world it was replacing.
+    /// </summary>
+    Task ExecuteResetAsync(Func<CancellationToken, Task> resetOperation, CancellationToken cancellationToken = default);
 }
 
 public sealed class DocumentWriteCoordinator : IDocumentWriteCoordinator
@@ -46,21 +70,73 @@ public sealed class DocumentWriteCoordinator : IDocumentWriteCoordinator
 
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly ILogger<DocumentWriteCoordinator>? logger;
+    private long generation;
 
     public DocumentWriteCoordinator(ILogger<DocumentWriteCoordinator>? logger = null)
     {
         this.logger = logger;
     }
 
-    public async Task ExecuteAsync(
+    public long Generation => Interlocked.Read(ref generation);
+
+    public Task ExecuteAsync(
         Func<CancellationToken, Task> writeOperation,
+        CancellationToken cancellationToken = default) =>
+        ExecuteAsync(writeOperation, requiredGeneration: null, cancellationToken);
+
+    public Task ExecuteAsync(
+        Func<CancellationToken, Task> writeOperation,
+        long generation,
+        CancellationToken cancellationToken = default) =>
+        ExecuteAsync(writeOperation, requiredGeneration: generation, cancellationToken);
+
+    public async Task ExecuteResetAsync(
+        Func<CancellationToken, Task> resetOperation,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(resetOperation);
+
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // The bump comes first, and is unconditional: from here on every write captured before the
+            // reset is discarded, so a reset that fails halfway still cannot be polluted by the world it
+            // was replacing. Deliberately no transient retry — a DDL failure is the operator's to see.
+            var resetGeneration = Interlocked.Increment(ref generation);
+            logger?.LogWarning(
+                "World store reset started under the document-write gate (generation {Generation}); every "
+                + "write captured before it is discarded",
+                resetGeneration);
+
+            await resetOperation(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task ExecuteAsync(
+        Func<CancellationToken, Task> writeOperation,
+        long? requiredGeneration,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(writeOperation);
 
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (requiredGeneration is { } required && required != Generation)
+            {
+                // The world this write belongs to was replaced while the write waited for the gate.
+                logger?.LogInformation(
+                    "Discarded a document-store write captured before a world reset (generation {Required}, "
+                    + "store now {Current})",
+                    required,
+                    Generation);
+                return;
+            }
+
             for (var attempt = 1; ; attempt++)
             {
                 try
