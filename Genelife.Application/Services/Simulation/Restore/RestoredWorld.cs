@@ -47,20 +47,33 @@ namespace Genelife.Api.Services;
 /// The state one restore builds as it goes: the saved documents, the registry, the plan and the
 /// network-id-to-entity maps the later steps need (a household restored early is the owner of a
 /// property restored later).
+///
+/// <para>
+/// <b>Two inputs, and only one of them was saved.</b> <see cref="State"/> is the snapshot's non-entity state
+/// (spec, seed, options, tick, the ten collections the load still reads); <see cref="Entities"/> is what the
+/// loader built from the projection's documents and is not part of any save (P2,
+/// <c>docs/plans/event-sourced-world-state.md</c> §5). Before P2 both halves arrived in the same object, which is
+/// why the payload could not stop carrying a copy of the world.
+/// </para>
 /// </summary>
 internal sealed class RestoredWorld
 {
     public RestoredWorld(
         PersistedWorldState state,
+        LoadedEntityState entities,
         NetworkIdRegistry networkIds,
         PersistedMapRestorePlan? plan)
     {
         State = state;
+        Entities = entities;
         NetworkIds = networkIds;
         Plan = plan;
     }
 
     public PersistedWorldState State { get; }
+
+    /// <summary>The entity rows the loader built from documents. Never serialised, never written by a capture.</summary>
+    public LoadedEntityState Entities { get; }
 
     public NetworkIdRegistry NetworkIds { get; }
 

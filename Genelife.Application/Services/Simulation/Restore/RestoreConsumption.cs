@@ -54,6 +54,7 @@ internal sealed class RestoreConsumption : RestoreStep
     public void Apply()
     {
         var state = Restored.State;
+        var entities = Restored.Entities;
         var networkIds = Restored.NetworkIds;
         var genosEntities = Restored.Genoses;
         var officeEntities = Restored.Offices;
@@ -110,7 +111,7 @@ internal sealed class RestoreConsumption : RestoreStep
                 networkIds.AllocateWithValue(entity, linkId);
         }
 
-        foreach (var persisted in state.HouseholdMeters)
+        foreach (var persisted in entities.HouseholdMeters)
         {
             if (!householdEntities.TryGetValue(persisted.HouseholdNetworkId, out var household))
                 continue;

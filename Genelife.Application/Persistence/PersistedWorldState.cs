@@ -1,5 +1,37 @@
 namespace Genelife.Api.Persistence;
 
+/// <summary>
+/// <b>The save.</b> One capture's <b>non-entity</b> state — the world's specification, seed and option bags, the
+/// tick, the chunk store and journal, the metric histories and the map plane <b>pointer</b> (P1) — plus the ten
+/// entity collections a load still reads.
+///
+/// <para>
+/// <b>P2 — the blob stops being a world copy</b> (<c>docs/plans/event-sourced-world-state.md</c> §5). P1c-P1n moved
+/// 22 entity collections behind documents, so this type has no field for any of them: <c>genoses</c> (P1c),
+/// <c>households</c> + <c>householdMembers</c> (P1d), <c>properties</c> + <c>housingUnits</c> + <c>householdMeters</c>
+/// (P1e), <c>relationships</c> + <c>socialEdges</c> + <c>socialRequests</c> + <c>socialSettings</c> +
+/// <c>socialRestrictions</c> (P1f), <c>companies</c> + <c>offices</c> + <c>postings</c> + <c>applications</c> +
+/// <c>loans</c> (P1g) and <c>pregnancies</c> + <c>trusts</c> + <c>stateCare</c> + <c>estateQueue</c> +
+/// <c>playerProfiles</c> + <c>familyInvitations</c> (P1n) are <b>deleted, not emptied</b> — a list defaulting to an
+/// empty array is a collection that can come back. Their entity state lives once, in documents, and reaches the
+/// restore through <see cref="LoadedEntityState"/>, an in-memory hand-over that is never serialised.
+/// </para>
+///
+/// <para>
+/// <b>The ten collections that stay are the ones a load still reads</b>, and each names its reader and the family
+/// (or decision) that removes it. None of them is entity state this phase could simply drop: dropping one is a
+/// phase that gives its reader a document or a fold, not a field deletion.
+/// </para>
+///
+/// <para>
+/// <b>Schema 21, unchanged, and that is the justified choice rather than an omission.</b> A schema-21 save written
+/// before P2 carries the 22 collections and one written after it does not, and System.Text.Json ignores members it
+/// does not know. So <b>an old save still restores</b>: it is read for the ten kept collections and for everything
+/// else this type holds, and its entity state comes from the documents exactly as a new save's does. The payload got
+/// smaller; the version did not change shape under the reader, so bumping it would refuse a save that loads
+/// correctly. Nothing is upgraded and there is no wipe line to state.
+/// </para>
+/// </summary>
 public sealed class PersistedWorldState
 {
     /// <summary>
@@ -10,11 +42,14 @@ public sealed class PersistedWorldState
     /// a start decodes its terrain instead of generating it. The pointer is a pointer — no tiles ride the
     /// snapshot, so a capture stays the size it was at 20.
     ///
+    /// 21 is also the version at which <b>the payload stops carrying entity collections</b> (P2, §5): the
+    /// version is not bumped because a pre-P2 save of the same number still restores (see the type's summary).
+    ///
     /// 20 — the world save lives in Postgres, in the same database as the events and the documents
     /// (P0). The payload is the same shape 19 carried; what changed is where it lives (<c>snapshots</c>
     /// beside the document tables) and that there is no migration ladder any more.
     ///
-    /// 19 - the mutable world is saved: the explicit generation spec plus the chunk store's baked
+    /// 19 — the mutable world is saved: the explicit generation spec plus the chunk store's baked
     /// records, journal deltas and revisions (<c>docs/plans/worldgen-rewrite/README.md</c> §4 P4).
     /// 18 and earlier carried the spec only ("the seed is the save"), so every edit was lost on restart.
     ///
@@ -29,11 +64,6 @@ public sealed class PersistedWorldState
     public int SchemaVersion { get; set; }
     public long Tick { get; set; }
     public int RandomSeed { get; set; } = 1;
-    /// <summary>
-    /// Only the removed migration ladder ever set this. Kept so the payload's shape is unchanged in P0
-    /// (it is always 0 now); the format change that drops it is P2's, not this phase's.
-    /// </summary>
-    public int MigratedFromVersion { get; set; }
     public bool BalanceBackfilled { get; set; }
     public Genelife.Economy.EconomyOptions? EconomyOptions { get; set; }
     public Genelife.Housing.HousingOptions? HousingOptions { get; set; }
@@ -44,125 +74,77 @@ public sealed class PersistedWorldState
     public Genelife.Family.InheritanceOptions? InheritanceOptions { get; set; }
     public Genelife.Family.GuardianshipOptions? GuardianshipOptions { get; set; }
     public string AttractionModelVersion { get; set; } = Genelife.Family.AttractionCoefficients.CurrentVersion;
+    /// <summary>The plane's pointer plus the generator spec and the chunk store (P1). Not entity state.</summary>
     public PersistedMap Map { get; set; } = new();
     public List<PersistedPlacement> Placements { get; set; } = [];
     public bool HousingMigrated { get; set; }
     public bool LifecycleMigrated { get; set; }
-    public List<PersistedGenos> Genoses { get; set; } = [];
-    public List<PersistedCompany> Companies { get; set; } = [];
-    public List<PersistedOffice> Offices { get; set; } = [];
-    public List<PersistedPosting> Postings { get; set; } = [];
-    public List<PersistedApplication> Applications { get; set; } = [];
-    public List<PersistedLoan> Loans { get; set; } = [];
+    /// <summary>
+    /// <b>Kept: read at load by <c>RestoreEconomyState</c>.</b> A company's per-cycle buffer of consumer demand that
+    /// the revenue pass empties every pay cycle, so a fact per purchase would state something the next cycle deletes.
+    /// Removed by the decision that gives the revenue pass a settled-cycle fold (P1g's stated P2 debt, in this
+    /// phase's follow-up list as the pending-revenue family).
+    /// </summary>
     public List<PersistedPendingRevenue> PendingRevenue { get; set; } = [];
     public List<PersistedEconomySnapshot> MetricHistory { get; set; } = [];
-    public List<PersistedProperty> Properties { get; set; } = [];
-    public List<PersistedHousingUnit> HousingUnits { get; set; } = [];
-    public List<PersistedHousehold> Households { get; set; } = [];
-    public List<PersistedHouseholdMember> HouseholdMembers { get; set; } = [];
     /// <summary>
-    /// P1f: <b>still written, no longer read at load.</b> A live relationship edge loads from its
-    /// <c>RelationshipDocument</c>; the loader keeps this collection only to refuse when the blob lists an edge the
-    /// projection has no document for. P2 removes it from the save schema
-    /// (<c>docs/plans/event-sourced-world-state.md</c> §5).
-    /// </summary>
-    public List<PersistedRelationship> Relationships { get; set; } = [];
-    /// <summary>
-    /// P1n: <b>still written, no longer read at load.</b> A pregnancy loads from its <c>PregnancyDocument</c> and the
-    /// facts folded onto it; this collection is kept only to refuse when the blob lists a pregnancy the projection has
-    /// no document for. P2 removes it from the save schema (<c>docs/plans/event-sourced-world-state.md</c> §5).
-    /// </summary>
-    public List<PersistedPregnancy> Pregnancies { get; set; } = [];
-
-    /// <inheritdoc cref="Pregnancies"/>
-    public List<PersistedTrust> Trusts { get; set; } = [];
-
-    /// <inheritdoc cref="Pregnancies"/>
-    public List<PersistedStateCare> StateCare { get; set; } = [];
-
-    /// <summary>
-    /// <b>Not P1n's family, and still read at load.</b> A construction project is the housing-development family's (the
-    /// plan left it out of P1e with "constructionProjects are projects, not units") and no P1 phase has claimed it, so
-    /// it is restored from this collection as before and <b>P2 cannot drop it</b> until that family gets its own phase.
+    /// <b>Kept: read at load by <c>RestoreEconomyState</c>.</b> A construction project is the housing-development
+    /// family's entity (P1e left it: "projects, not units") and no phase has claimed it. Removed when that family gets
+    /// its own phase.
     /// </summary>
     public List<PersistedConstructionProject> ConstructionProjects { get; set; } = [];
     public List<PersistedHousingSnapshot> HousingMetricHistory { get; set; } = [];
     public PersistedHousingMarket HousingMarket { get; set; } = new();
     /// <summary>
-    /// <b>Not P1n's family, and still read at load.</b> A school is the education family's server-side entity
-    /// (<c>RestoreOrganisations</c> rebuilds it), no P1 phase has claimed it, and it has no document — so P2 cannot drop
-    /// this collection without a phase of its own.
+    /// <b>Kept: read at load by <c>RestoreOrganisations</c>, which rebuilds the school entity.</b> A school is the
+    /// education family's entity, never claimed by a P1 phase, and it has no document. Removed by the education
+    /// family's phase.
     /// </summary>
     public List<PersistedSchool> Schools { get; set; } = [];
-
     public List<PersistedPopulationSnapshot> LifecycleMetricHistory { get; set; } = [];
-
     /// <summary>
-    /// <b>World-scoped history, and still read at load (P1n's decision, stated).</b> A mortality record is not an entity
-    /// and gets no per-entity document: every field of one is restated by <c>genos_died</c> (tick, genos, name, age,
-    /// cause, wealth), so the log is a fold of the death facts capped at the last 2,000. It stays here anyway because it
-    /// <b>is</b> read at load — <c>RestoreEconomyState</c> fills <c>LifeContext.MortalityLog</c>, which the population
-    /// metrics (ages at death, cause counts) and <c>/api/simulation/lifecycle</c> read — so P2 cannot drop it until those
-    /// readers fold the death facts instead. Nothing about it is entity state.
+    /// <b>Kept: read at load by <c>RestoreEconomyState</c>, which fills <c>LifeContext.MortalityLog</c>.</b> The
+    /// population metrics (ages at death, cause counts) and <c>/api/simulation/lifecycle</c> read that at load, while
+    /// every field of a record is restated by <c>genos_died</c> — so this is world-scoped history waiting for its two
+    /// readers to fold the death facts. Removed by that decision (the mortality-log family).
     /// </summary>
     public List<PersistedMortalityRecord> MortalityLog { get; set; } = [];
-
-    /// <inheritdoc cref="Pregnancies"/>
-    public List<PersistedEstateRequest> EstateQueue { get; set; } = [];
-
     /// <summary>
-    /// P1n: <b>still written, no longer read at load.</b> The player profile is the profile column set of the player's
-    /// own <c>PlayerDocument</c> — whose identity <i>is</i> the player id — so a player loads from that document alone;
-    /// this collection is kept only to refuse when the blob lists a player the projection has no document for. P2
-    /// removes it from the save schema.
-    /// </summary>
-    public List<PersistedPlayerProfile> PlayerProfiles { get; set; } = [];
-
-    /// <summary>
-    /// <b>Not P1n's collection, and still read at load.</b> The player's <i>life</i> state (employment, the pantry, the
-    /// pending job and lease offers) is player-keyed state that no document carries yet, so it is restored from here as
-    /// before and P2 cannot drop it.
+    /// <b>Kept: read at load by <c>RestorePlayers</c>, which hands it to the player registry.</b> The player's
+    /// <i>life</i> state (employment, the pantry, the pending job and lease offers) is player-keyed state no document
+    /// carries yet. Removed by the player-lives-and-service-links family.
     /// </summary>
     public List<PersistedPlayerLife> PlayerLives { get; set; } = [];
-
     /// <summary>
-    /// P1n: <b>still written, no longer read at load.</b> A family invitation loads from its
-    /// <c>FamilyInvitationDocument</c>, keyed by the Guid the world mints. The player-keyed
-    /// <c>PlayerRelationshipInvitations</c> below are a different collection and stay read.
+    /// <b>Kept: read at load by <c>RestorePlayers</c>.</b> Player-keyed relationship invitations ride the player
+    /// registry's own snapshot list, and P1n's family-invitation document deliberately covers only the
+    /// <c>FamilyInvitation</c> <i>entity</i> (see <c>PlayerInvited.InvitationNetworkId</c>). Removed by the
+    /// player-lives-and-service-links family.
     /// </summary>
-    public List<PersistedFamilyInvitation> FamilyInvitations { get; set; } = [];
+    public List<PersistedPlayerRelationshipInvitation> PlayerRelationshipInvitations { get; set; } = [];
+    /// <summary>
+    /// <b>Kept: read at load by <c>RestoreConsumption</c>.</b> The city's utility networks are world-scoped state with
+    /// no owning entity — the ruling P1e made when it left them out. Removed by the utility-networks family.
+    /// </summary>
     public List<PersistedUtilityNetwork> UtilityNetworks { get; set; } = [];
+    /// <summary>
+    /// <b>Kept: read at load by <c>RestoreConsumption</c>.</b> A building's link to a utility network is
+    /// building-scoped, like the network it names. Removed by the utility-networks family.
+    /// </summary>
     public List<PersistedServiceLink> ServiceLinks { get; set; } = [];
-    public List<PersistedHouseholdMeter> HouseholdMeters { get; set; } = [];
+    /// <summary>
+    /// <b>Kept: read at load by <c>RestoreConsumption</c>, which rebuilds the store shelves.</b> Per-store component
+    /// state no P1 phase claimed. Removed by the inventories-and-nutrition family.
+    /// </summary>
     public List<PersistedStoreInventory> StoreInventories { get; set; } = [];
+    /// <summary>
+    /// <b>Kept: read at load by <c>RestoreConsumption</c>, which rebuilds each genos's nutrition.</b> Per-genos
+    /// component state no P1 phase claimed. Removed by the inventories-and-nutrition family.
+    /// </summary>
     public List<PersistedNutrition> Nutrition { get; set; } = [];
     public int GroceryCatalogVersion { get; set; } = 1;
     public PersistedImmigration Immigration { get; set; } = new();
     public PersistedFiscal Fiscal { get; set; } = new();
-    /// <summary>
-    /// P1f: <b>still written, no longer read at load.</b> The social graph is player-keyed and loads from the
-    /// players' own documents (edges and privacy settings on <c>PlayerDocument</c>), the request documents and the
-    /// restriction documents. These four collections are the transport fields the load fills for the restore —
-    /// nothing is read from the saved blob — and P2 removes them from the save schema
-    /// (<c>docs/plans/event-sourced-world-state.md</c> §5).
-    /// </summary>
-    public List<PersistedSocialEdge> SocialEdges { get; set; } = [];
-
-    /// <inheritdoc cref="SocialEdges"/>
-    public List<PersistedSocialRequest> SocialRequests { get; set; } = [];
-
-    /// <inheritdoc cref="SocialEdges"/>
-    public List<PersistedSocialSettings> SocialSettings { get; set; } = [];
-
-    /// <inheritdoc cref="SocialEdges"/>
-    public List<PersistedSocialRestriction> SocialRestrictions { get; set; } = [];
-    /// <summary>
-    /// <b>Not P1n's collection, and still read at load.</b> Player-keyed relationship invitations ride the player
-    /// registry's own snapshot list (<c>RestorePlayers</c> hands them to <c>PlayerRelationshipService</c>), and P1n's
-    /// family-invitation document deliberately covers only the <c>FamilyInvitation</c> <i>entity</i> — see
-    /// <c>PlayerInvited.InvitationNetworkId</c>, which is what tells the two apart.
-    /// </summary>
-    public List<PersistedPlayerRelationshipInvitation> PlayerRelationshipInvitations { get; set; } = [];
 }
 
 public sealed class PersistedSocialEdge
@@ -534,8 +516,9 @@ public sealed class PersistedPosting
 public sealed class PersistedApplication
 {
     /// <summary>
-    /// P1g: the application's own identity, which is what its document and its facts are keyed by. The blob is
-    /// written and no longer read at load, so this rides along for the record rather than for the loader.
+    /// P1g: the application's own identity, which is what its document and its facts are keyed by. Since P2 this row
+    /// is only the loader's hand-over to the restore (<see cref="LoadedEntityState"/>); the save carries no
+    /// application.
     /// </summary>
     public Guid Id { get; set; }
     public ulong ApplicantNetworkId { get; set; }

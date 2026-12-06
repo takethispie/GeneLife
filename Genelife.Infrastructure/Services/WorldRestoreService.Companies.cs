@@ -11,10 +11,10 @@ namespace Genelife.Api.Services;
 /// <c>LoanDocument</c> alone.
 ///
 /// <para>
-/// <b>Nothing is read from the blob.</b> The snapshot's <c>Companies</c>, <c>Offices</c>, <c>Postings</c>,
-/// <c>Applications</c> and <c>Loans</c> collections are still <b>written</b> (P2 removes them from the save schema) and
-/// are <b>no longer read</b> at load: the only thing this load takes from them is the set of ids they think exist, and
-/// an entity the blob lists without a document is a refusal, not a silent drop.
+/// <b>Nothing is read from the snapshot, and since P2 there is nothing in it to read.</b> The save used to carry
+/// <c>Companies</c>, <c>Offices</c>, <c>Postings</c>, <c>Applications</c> and <c>Loans</c>; P2 deleted all five from
+/// the payload. A document that names a company, an office, a posting or an applicant with no document of its own is
+/// still a refusal, not a silent drop.
 /// </para>
 ///
 /// <para>
@@ -35,8 +35,8 @@ namespace Genelife.Api.Services;
 public sealed partial class WorldRestoreService
 {
     /// <summary>
-    /// Builds the companies the engine restores, from <see cref="CompanyDocument"/> alone (P1g). The snapshot supplies
-    /// nothing here except the set of ids it thinks exist.
+    /// Builds the companies the engine restores, from <see cref="CompanyDocument"/> alone (P1g). Nothing is read from the
+    /// snapshot here — it lists no company since P2.
     ///
     /// <para>
     /// <b>The direction is one-way now.</b> Until P1g the loader refused a <i>document</i> the snapshot had no record
@@ -46,7 +46,6 @@ public sealed partial class WorldRestoreService
     /// </para>
     /// </summary>
     private static List<PersistedCompany> BuildCompanies(
-        PersistedWorldState snapshot,
         IReadOnlyDictionary<long, CompanyDocument> documents)
     {
         var companies = new List<PersistedCompany>(documents.Count);
@@ -110,20 +109,6 @@ public sealed partial class WorldRestoreService
             });
         }
 
-        foreach (var record in snapshot.Companies)
-        {
-            if (documents.ContainsKey((long)record.NetworkId))
-                continue;
-
-            throw new WorldLoadCoverageException(
-                "company",
-                DescribeCompany((long)record.NetworkId, record.Name),
-                "every component",
-                "the world snapshot lists this company and the projection has no CompanyDocument for it. Since P1g " +
-                "a company is loaded from its document alone — the snapshot is written but not read — so a company " +
-                "with no document cannot be built at all");
-        }
-
         return companies;
     }
 
@@ -135,7 +120,6 @@ public sealed partial class WorldRestoreService
     /// <returns>The three collections, and how many office seat counts were derived rather than read.</returns>
     private static (List<PersistedOffice> Offices, List<PersistedPosting> Postings,
         List<PersistedApplication> Applications, int DerivedSeats) BuildOrganisations(
-        PersistedWorldState snapshot,
         IReadOnlyList<OfficeDocument> officeDocuments,
         IReadOnlyList<JobPostingDocument> postingDocuments,
         IReadOnlyList<JobApplicationDocument> applicationDocuments,
@@ -225,20 +209,6 @@ public sealed partial class WorldRestoreService
             });
         }
 
-        foreach (var record in snapshot.Offices)
-        {
-            if (officesById.ContainsKey((long)record.NetworkId))
-                continue;
-
-            throw new WorldLoadCoverageException(
-                "office",
-                DescribeOffice((long)record.NetworkId, record.Name),
-                "every component",
-                "the world snapshot lists this office and the projection has no OfficeDocument for it. Since P1g an " +
-                "office is loaded from its document alone — the snapshot is written but not read — so an office with " +
-                "no document cannot be built at all");
-        }
-
         // ---- postings --------------------------------------------------------------------------------------
         var postings = new List<PersistedPosting>(postingsById.Count);
         foreach (var document in postingsById.Values.OrderBy(document => document.NetworkId))
@@ -290,21 +260,6 @@ public sealed partial class WorldRestoreService
                 // exactly there; every use site tests the two together
                 IsClosed = document.OpenSeats == 0
             });
-        }
-
-        foreach (var record in snapshot.Postings)
-        {
-            if (postingsById.ContainsKey((long)record.NetworkId))
-                continue;
-
-            throw new WorldLoadCoverageException(
-                "job posting",
-                DescribePosting((long)record.NetworkId, record.Position),
-                "every component",
-                "the world snapshot lists this posting and the projection has no JobPostingDocument for it. Since P1g " +
-                "a posting is loaded from its document alone — the snapshot is written but not read — so a posting " +
-                "with no document cannot be built at all (a destroyed posting is job_posting_closed with Removed, " +
-                "and its document is deleted, not kept)");
         }
 
         // ---- applications ----------------------------------------------------------------------------------
@@ -365,21 +320,6 @@ public sealed partial class WorldRestoreService
             });
         }
 
-        foreach (var record in snapshot.Applications)
-        {
-            if (applicationDocuments.Any(document => document.ApplicationId == record.Id))
-                continue;
-
-            throw new WorldLoadCoverageException(
-                "job application",
-                $"#{record.Id} ({record.ApplicantNetworkId}→posting #{record.PostingNetworkId})",
-                "every component",
-                "the world snapshot lists this application and the projection has no JobApplicationDocument for it. " +
-                "Since P1g an application is loaded from its document alone — the snapshot is written but not read — " +
-                "so an application with no document cannot be built at all (a swept application is " +
-                "job_application_removed, and its document is deleted, not kept)");
-        }
-
         return (offices, postings, applications, offices.Count);
     }
 
@@ -389,7 +329,6 @@ public sealed partial class WorldRestoreService
     /// arrears state would be serviced from an invented one.
     /// </summary>
     private static List<PersistedLoan> BuildLoans(
-        PersistedWorldState snapshot,
         IReadOnlyList<LoanDocument> documents,
         IReadOnlyDictionary<long, CompanyDocument> companies,
         List<string> notes)
@@ -434,20 +373,6 @@ public sealed partial class WorldRestoreService
                 MissedPayments = document.MissedPayments,
                 IssuedAtTick = document.IssuedAtTick
             });
-        }
-
-        foreach (var record in snapshot.Loans)
-        {
-            if (loansById.ContainsKey((long)record.LoanId))
-                continue;
-
-            throw new WorldLoadCoverageException(
-                "loan",
-                $"#{record.LoanId} (company #{record.CompanyNetworkId})",
-                "every component",
-                "the world snapshot lists this loan and the projection has no LoanDocument for it. Since P1g a loan " +
-                "is loaded from its document alone — the snapshot is written but not read — so a loan with no " +
-                "document cannot be built at all");
         }
 
         return loans;

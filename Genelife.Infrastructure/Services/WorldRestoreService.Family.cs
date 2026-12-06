@@ -8,8 +8,8 @@ namespace Genelife.Api.Services;
 /// <summary>
 /// The estate/family half of the load (P1n, <c>docs/plans/event-sourced-world-state.md</c> §5): pregnancies, trusts,
 /// state-care placements, family invitations, the estate queue and the player profiles, each built from its documents
-/// alone. The snapshot supplies nothing here except the set of ids it thinks exist — an entity the blob lists and the
-/// projection has no document for is a <b>refusal</b>, the contract P1d–P1g established.
+/// alone. Nothing is read from the snapshot here — it lists none of these entities since P2 — and an entity a document
+/// names that has no document of its own is a <b>refusal</b>, the contract P1d–P1g established.
 ///
 /// <para>
 /// <b>The family, per component and per fact:</b> a pregnancy's identity, parents, dates and health at conception come
@@ -129,20 +129,6 @@ public sealed partial class WorldRestoreService
             });
         }
 
-        foreach (var record in snapshot.Pregnancies)
-        {
-            if (seen.Contains((long)record.NetworkId))
-                continue;
-
-            throw new WorldLoadCoverageException(
-                "pregnancy",
-                $"#{record.NetworkId}",
-                "every component",
-                "the world snapshot lists this pregnancy and the projection has no PregnancyDocument for it. Since " +
-                "P1n a pregnancy is loaded from its document alone — the snapshot is written but not read — so one " +
-                "with no document cannot be built at all");
-        }
-
         if (dropped > 0)
         {
             notes.Add($"pregnancies: {dropped} resolved pregnancy/pregnancies dropped (a parent was destroyed after " +
@@ -158,7 +144,6 @@ public sealed partial class WorldRestoreService
     /// nothing (a trust with <b>no</b> guardian is a value, 0, not a missing one).
     /// </summary>
     private static List<PersistedTrust> BuildTrusts(
-        PersistedWorldState snapshot,
         IReadOnlyList<TrustDocument> documents,
         IReadOnlyDictionary<long, GenosDocument> genoses,
         List<string> notes)
@@ -209,20 +194,6 @@ public sealed partial class WorldRestoreService
             });
         }
 
-        foreach (var record in snapshot.Trusts)
-        {
-            if (seen.Contains((long)record.NetworkId))
-                continue;
-
-            throw new WorldLoadCoverageException(
-                "trust",
-                $"#{record.NetworkId}",
-                "every component",
-                "the world snapshot lists this trust and the projection has no TrustDocument for it. Since P1n a " +
-                "trust is loaded from its document alone — the snapshot is written but not read — so one with no " +
-                "document cannot be built at all");
-        }
-
         if (trusts.Count > 0)
             notes.Add($"trusts: {trusts.Count} built from TrustDocument; each balance is the fold of its ledger legs");
 
@@ -235,7 +206,6 @@ public sealed partial class WorldRestoreService
     /// component of.
     /// </summary>
     private static List<PersistedStateCare> BuildStateCare(
-        PersistedWorldState snapshot,
         IReadOnlyList<StateCareDocument> documents,
         IReadOnlyDictionary<long, GenosDocument> genoses,
         List<string> notes)
@@ -271,20 +241,6 @@ public sealed partial class WorldRestoreService
             });
         }
 
-        foreach (var record in snapshot.StateCare)
-        {
-            if (seen.Contains((long)record.ChildNetworkId))
-                continue;
-
-            throw new WorldLoadCoverageException(
-                "state care",
-                DescribeGenos((long)record.ChildNetworkId, string.Empty),
-                "StateCare",
-                "the world snapshot lists this placement and the projection has no StateCareDocument for the child. " +
-                "Since P1n a placement is loaded from its document alone — the snapshot is written but not read — so " +
-                "one with no document cannot be built at all");
-        }
-
         return placements;
     }
 
@@ -296,7 +252,6 @@ public sealed partial class WorldRestoreService
     /// silent.
     /// </summary>
     private static (List<PersistedFamilyInvitation> Invitations, int Dropped) BuildFamilyInvitations(
-        PersistedWorldState snapshot,
         IReadOnlyList<FamilyInvitationDocument> documents,
         IReadOnlyDictionary<long, GenosDocument> genoses,
         List<string> notes)
@@ -354,20 +309,6 @@ public sealed partial class WorldRestoreService
             });
         }
 
-        foreach (var record in snapshot.FamilyInvitations)
-        {
-            if (seen.Contains((long)record.NetworkId))
-                continue;
-
-            throw new WorldLoadCoverageException(
-                "family invitation",
-                $"#{record.NetworkId} ({record.Id})",
-                "every component",
-                "the world snapshot lists this invitation and the projection has no FamilyInvitationDocument for it. " +
-                "Since P1n an invitation is loaded from its document alone — the snapshot is written but not read — so " +
-                "one with no document cannot be built at all");
-        }
-
         if (dropped > 0)
         {
             notes.Add($"family invitations: {dropped} not restored (a party is no longer in the world — invitations are " +
@@ -391,7 +332,6 @@ public sealed partial class WorldRestoreService
     /// </para>
     /// </summary>
     private static List<PersistedEstateRequest> BuildEstateQueue(
-        PersistedWorldState snapshot,
         IReadOnlyList<EstateDocument> documents,
         IReadOnlyDictionary<long, GenosDocument> genoses,
         List<string> notes)
@@ -438,20 +378,6 @@ public sealed partial class WorldRestoreService
             });
         }
 
-        foreach (var record in snapshot.EstateQueue)
-        {
-            if (seen.Contains((long)record.GenosNetworkId))
-                continue;
-
-            throw new WorldLoadCoverageException(
-                "estate",
-                DescribeGenos((long)record.GenosNetworkId, record.Name),
-                "every component",
-                "the world snapshot lists this settlement and the projection has no EstateDocument with a pending " +
-                "request for it. Since P1n the queue is loaded from the documents alone — the snapshot is written but " +
-                "not read — so a settlement with no document cannot be replayed at all");
-        }
-
         if (requests.Count > 0)
             notes.Add($"estates: {requests.Count} settlement(s) queued from EstateDocument (the estate queue waits a " +
                       "month, so a save can catch it waiting)");
@@ -472,7 +398,6 @@ public sealed partial class WorldRestoreService
     /// </para>
     /// </summary>
     private static List<PersistedPlayerProfile> BuildPlayerProfiles(
-        PersistedWorldState snapshot,
         IReadOnlyList<PlayerDocument> documents,
         IReadOnlyDictionary<long, GenosDocument> genoses,
         List<string> notes,
@@ -534,20 +459,6 @@ public sealed partial class WorldRestoreService
                 LastGenosDeathTick = document.LastGenosDeathTick,
                 PendingRespawnGenosNetworkId = document.PendingRespawnGenosNetworkId
             });
-        }
-
-        foreach (var record in snapshot.PlayerProfiles)
-        {
-            if (seen.Contains(record.PlayerId))
-                continue;
-
-            throw new WorldLoadCoverageException(
-                "player profile",
-                $"'{record.PlayerId}'",
-                "every component",
-                "the world snapshot lists this player and the projection has no PlayerDocument for them. Since P1n " +
-                "the player's profile is a column set on that document — the snapshot is written but not read — so a " +
-                "player with no document cannot be registered");
         }
 
         return profiles;

@@ -1,5 +1,6 @@
 using Arch.Core;
 using Genelife.Api.DTOs;
+using Genelife.Api.Persistence;
 using Genelife.Api.Services;
 using Genelife.Api.Snapshots;
 using Genelife.Components.Gen;
@@ -160,7 +161,7 @@ public class MapFoundationTests
         Assert.Equal(map.Options.Height, state.Map.Height);
 
         using var restored = new SimulationEngine();
-        restored.Restore(state, restored.NetworkIds);
+        restored.Restore(state, new LoadedEntityState(), restored.NetworkIds);
 
         Assert.Equal(state.Placements.Count, restored.MapContext!.Map.Placements.Count);
         Assert.Equal(state.Map.Version, restored.MapContext.Map.Version);
@@ -187,7 +188,7 @@ public class MapFoundationTests
         Assert.Equal(legacyExtent, state.Map.Height);
 
         using var restored = new SimulationEngine(); // fresh engine: MapOptions.Scaffold
-        restored.Restore(state, restored.NetworkIds);
+        restored.Restore(state, new LoadedEntityState(), restored.NetworkIds);
 
         Assert.NotEqual(MapOptions.Default.Width, restored.MapContext!.Options.Width);
         Assert.Equal(legacyExtent, restored.MapContext.Options.Width);

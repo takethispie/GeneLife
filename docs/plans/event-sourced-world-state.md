@@ -490,6 +490,34 @@ the plane plus the small non-entity state that is not derivable (spec, seed, opt
 store and journal, metric histories — ~15–40 KB today). Exit: a save is kilobytes plus the plane
 reference, not 5.87 MB.
 
+**P2 — landed.** The 22 written-but-not-read collections P1c–P1n left behind are **deleted** from
+`PersistedWorldState`, not emptied (an empty array is a collection that can come back), and the per-entity capture
+that filled them is gone with them: a capture is now the spec, seed, option bags, tick, the chunk store and journal,
+the metric histories, the plane pointer and the **ten** collections a load still reads, at roughly **0.15 MB** against
+5.87 MB — `genoses` alone was 4.13 MB, households 0.49, housingUnits 0.456, relationships 0.269, householdMeters 0.263,
+members 0.094, mortalityLog 0.111, and of the ten kept only `mortalityLog` is worth even that 0.111 MB. Entity state
+lives once, in the documents.
+
+The ten that stay, each with its reader and the family or decision that removes it: `mortalityLog` (read by the
+population metrics and `/api/simulation/lifecycle`; the mortality-log decision, which folds `genos_died` in those two
+readers), `pendingRevenue` (the revenue pass; the pending-revenue family), `playerLives` and
+`playerRelationshipInvitations` (the player registry; player lives and service links), `nutrition` and
+`storeInventories` (consumption; inventories and nutrition), `schools` (organisations; education),
+`constructionProjects` (economy restore; construction and housing development), `utilityNetworks` and `serviceLinks`
+(consumption; utility networks).
+
+The load and the save are now two objects and only one was ever saved: the loader builds the entity rows from the
+projection's documents into `LoadedEntityState`, `WorldLoadResult` returns it beside the snapshot, and the restore
+reads the two halves separately. While the loader wrote its document-built rows back into the snapshot, the payload
+could not stop carrying a copy of the world — which is the structural reason this phase was not just a field deletion.
+Schema stays **21**: `System.Text.Json` ignores members it does not know, so a save written before this phase still
+restores — read for the ten kept collections and with its entity state from the documents, exactly like a new one.
+The loader's document-side refusals are unchanged; the 18 "the snapshot lists an entity the projection has no document
+for" checks went with the collections they read, since the save lists no entity now.
+
+Out of scope, named as the follow-up families: schools/education, construction/housing development, utility networks,
+inventories/nutrition, player lives and service links, pending revenue, and the mortality log's own decision.
+
 **P3 — stream compaction, once per in-game month.** One compaction pass per aggregate at the **month
 boundary** (`IsMonthBoundary`), after the month's save and off the tick thread: fold, replace the
 snapshot, delete the folded events, stamp `compacted_version`. Retention is now only this - the age-based

@@ -54,6 +54,7 @@ internal sealed class RestorePlayerSociety : RestoreStep
     public void Apply()
     {
         var state = Restored.State;
+        var entities = Restored.Entities;
         var networkIds = Restored.NetworkIds;
         var genosEntities = Restored.Genoses;
         var officeEntities = Restored.Offices;
@@ -159,7 +160,7 @@ internal sealed class RestorePlayerSociety : RestoreStep
             }
         }
 
-        foreach (var persisted in state.FamilyInvitations)
+        foreach (var persisted in entities.FamilyInvitations)
         {
             if (!genosEntities.TryGetValue(persisted.FromGenosNetworkId, out var from) ||
                 !genosEntities.TryGetValue(persisted.ToGenosNetworkId, out var to))

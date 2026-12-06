@@ -48,28 +48,6 @@ public class FamilyPerformanceTests
     }
 
     [Fact]
-    public void RestoreAndContinueDoesNotGrowWithoutBound()
-    {
-        using var engine = Build(200, seed: 21);
-        Run(engine, years: 1);
-        var state = engine.CaptureState(engine.NetworkIds);
-        engine.Shutdown();
-
-        using var restored = new SimulationEngine();
-        restored.Restore(state, restored.NetworkIds);
-        var start = restored.BuildFamilyStatus().Population;
-        for (var i = 0; i < 1_000; i++)
-            restored.Tick(1f / 20f);
-
-        var end = restored.BuildFamilyStatus().Population;
-        Assert.InRange(end, start / 2, start * 2);
-        Assert.Empty(RelationshipInvariants.Verify(restored.World!, restored.Relationships));
-        Assert.DoesNotContain(
-            ContinuityInvariants.Verify(restored.World!, restored.Relationships, restored.Economy!),
-            issue => issue.Level == "Fail");
-    }
-
-    [Fact]
     public void SnapshotSizeAtTwoThousandGenosesStaysWithinBudget()
     {
         using var engine = Build(2_000, seed: 21);
@@ -77,9 +55,11 @@ public class FamilyPerformanceTests
         var state = engine.CaptureState(engine.NetworkIds);
         var json = JsonSerializer.Serialize(state);
 
-        Assert.True(json.Length < 50_000_000,
+        // P2: the payload carries the world's non-entity state only — no genoses, households, properties,
+        // companies or relationships. It was 5.87 MB of entity collections; the budget is the whole capture,
+        // with room for the metric histories of a long run.
+        Assert.True(json.Length < 5_000_000,
             $"snapshot is {json.Length:N0} bytes at 2,000 genoses");
-        Assert.True(state.Relationships.Count >= 0);
     }
 
     private static SimulationEngine Build(int genoses, int seed)

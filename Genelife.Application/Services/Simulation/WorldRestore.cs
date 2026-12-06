@@ -63,9 +63,13 @@ internal sealed class WorldRestore
     /// Applies one persisted state on top of the freshly initialised world. The caller holds the
     /// world write lock; this method assumes it and never takes it.
     /// </summary>
-    public void Restore(PersistedWorldState state, NetworkIdRegistry networkIds, PersistedMapRestorePlan? plan)
+    public void Restore(
+        PersistedWorldState state,
+        LoadedEntityState entities,
+        NetworkIdRegistry networkIds,
+        PersistedMapRestorePlan? plan)
     {
-        var restored = new RestoredWorld(state, networkIds, plan);
+        var restored = new RestoredWorld(state, entities, networkIds, plan);
 
         // The order matters: each step restores what the next one resolves against.
         new RestorePlane(engine, restored).Apply();

@@ -54,6 +54,7 @@ internal sealed class RestoreHousing : RestoreStep
     public void Apply()
     {
         var state = Restored.State;
+        var entities = Restored.Entities;
         var networkIds = Restored.NetworkIds;
         var genosEntities = Restored.Genoses;
         var propertyEntities = Restored.Properties;
@@ -61,7 +62,7 @@ internal sealed class RestoreHousing : RestoreStep
         var householdEntities = Restored.Households;
 
 
-        foreach (var household in state.Households)
+        foreach (var household in entities.Households)
         {
             if (!genosEntities.TryGetValue(household.HeadNetworkId, out var head))
                 continue;
@@ -96,7 +97,7 @@ internal sealed class RestoreHousing : RestoreStep
         }
 
 
-        foreach (var property in state.Properties)
+        foreach (var property in entities.Properties)
         {
             var entity = world!.Create(new Property(
                 property.Name,
@@ -113,7 +114,7 @@ internal sealed class RestoreHousing : RestoreStep
             propertyEntities[property.NetworkId] = entity;
         }
 
-        foreach (var unit in state.HousingUnits)
+        foreach (var unit in entities.HousingUnits)
         {
             if (!propertyEntities.TryGetValue(unit.PropertyNetworkId, out var property))
                 continue;
@@ -145,7 +146,7 @@ internal sealed class RestoreHousing : RestoreStep
                 world.Add(entity, new Genelife.Components.Housing.HeldForArrival());
         }
 
-        foreach (var household in state.Households)
+        foreach (var household in entities.Households)
         {
             if (!householdEntities.TryGetValue(household.NetworkId, out var entity))
                 continue;
@@ -156,7 +157,7 @@ internal sealed class RestoreHousing : RestoreStep
             world!.Get<Household>(entity) = data;
         }
 
-        foreach (var member in state.HouseholdMembers)
+        foreach (var member in entities.HouseholdMembers)
         {
             if (!householdEntities.TryGetValue(member.HouseholdNetworkId, out var household))
                 continue;

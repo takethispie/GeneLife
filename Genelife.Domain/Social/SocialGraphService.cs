@@ -12,9 +12,9 @@ namespace Genelife.Social;
 /// changed each emit the fact that states it through <see cref="Facts"/>
 /// (<c>docs/plans/event-sourced-world-state.md</c> §5). The facts are folded onto the per-player document and
 /// the request and restriction documents by <c>PlayerProjection</c> / <c>SocialRequestProjection</c> /
-/// <c>SocialRestrictionProjection</c>, and the loader rebuilds this graph from them; the world snapshot's
-/// <c>socialEdges</c>, <c>socialRequests</c>, <c>socialSettings</c> and <c>socialRestrictions</c> collections are
-/// still written and no longer read at load.
+/// <c>SocialRestrictionProjection</c>, and the loader rebuilds this graph from them. The world snapshot's
+/// <c>socialEdges</c>, <c>socialRequests</c>, <c>socialSettings</c> and <c>socialRestrictions</c> collections were
+/// written and unread from P1f and P2 deleted them from the save.
 /// </para>
 ///
 /// <para>

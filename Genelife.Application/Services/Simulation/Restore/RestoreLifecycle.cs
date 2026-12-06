@@ -54,13 +54,14 @@ internal sealed class RestoreLifecycle : RestoreStep
     public void Apply()
     {
         var state = Restored.State;
+        var entities = Restored.Entities;
         var genosEntities = Restored.Genoses;
         var unitEntities = Restored.Units;
         var householdEntities = Restored.Households;
 
         if (!state.LifecycleMigrated)
         {
-            foreach (var genos in state.Genoses)
+            foreach (var genos in entities.Genoses)
             {
                 if (!genosEntities.TryGetValue(genos.NetworkId, out var entity) || genos.IsDead)
                     continue;
@@ -113,7 +114,7 @@ internal sealed class RestoreLifecycle : RestoreStep
 
         var estateRequests = new List<EstateRequest>();
         var queuedDeaths = new HashSet<ulong>();
-        foreach (var row in state.EstateQueue)
+        foreach (var row in entities.EstateQueue)
         {
             if (!genosEntities.TryGetValue(row.GenosNetworkId, out var deadGenos) ||
                 !world!.IsAlive(deadGenos))
@@ -156,7 +157,7 @@ internal sealed class RestoreLifecycle : RestoreStep
             queuedDeaths.Add(row.GenosNetworkId);
         }
 
-        foreach (var genos in state.Genoses.Where(genos => genos.IsDead))
+        foreach (var genos in entities.Genoses.Where(genos => genos.IsDead))
         {
             if (queuedDeaths.Contains(genos.NetworkId) ||
                 !genosEntities.TryGetValue(genos.NetworkId, out var deadGenos) ||
@@ -187,7 +188,7 @@ internal sealed class RestoreLifecycle : RestoreStep
                 inheritanceOptions: inheritanceOptions,
                 trusts: trustService).Update(state.Tick);
 
-        foreach (var genos in state.Genoses.Where(genos => genos.IsDead))
+        foreach (var genos in entities.Genoses.Where(genos => genos.IsDead))
         {
             if (genosEntities.TryGetValue(genos.NetworkId, out var deadGenos) && world!.IsAlive(deadGenos))
                 economy.Life.QueueDestroy(deadGenos, state.Tick + 1);

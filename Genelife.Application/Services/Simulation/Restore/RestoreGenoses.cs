@@ -54,13 +54,14 @@ internal sealed class RestoreGenoses : RestoreStep
     public void Apply()
     {
         var state = Restored.State;
+        var entities = Restored.Entities;
         var networkIds = Restored.NetworkIds;
         var genosEntities = Restored.Genoses;
         var companyEntities = Restored.Companies;
         var officeEntities = Restored.Offices;
         var schoolEntities = Restored.Schools;
 
-        foreach (var genos in state.Genoses)
+        foreach (var genos in entities.Genoses)
         {
             var stage = Enum.TryParse<LifeStage>(genos.Stage, out var savedStage)
                 ? savedStage
@@ -276,7 +277,7 @@ internal sealed class RestoreGenoses : RestoreStep
             }
         }
 
-        foreach (var genos in state.Genoses)
+        foreach (var genos in entities.Genoses)
         {
             if (!genosEntities.TryGetValue(genos.NetworkId, out var entity))
                 continue;
@@ -333,7 +334,7 @@ internal sealed class RestoreGenoses : RestoreStep
             employmentIndex!.Add(company, entity);
         }
 
-        foreach (var genos in state.Genoses)
+        foreach (var genos in entities.Genoses)
         {
             if (!genosEntities.TryGetValue(genos.NetworkId, out var entity))
                 continue;
@@ -355,7 +356,7 @@ internal sealed class RestoreGenoses : RestoreStep
             });
         }
 
-        foreach (var genos in state.Genoses)
+        foreach (var genos in entities.Genoses)
         {
             if (!genosEntities.TryGetValue(genos.NetworkId, out var entity))
                 continue;

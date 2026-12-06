@@ -153,12 +153,16 @@ public static class SimulationEndpoints
         try
         {
             var state = simulationManager.SaveSnapshot();
+            // P2: the payload no longer carries entity collections, so these two counts describe the served
+            // world, not the save. The response keeps its shape for the client; what it reports is the world
+            // the save belongs to.
+            var world = simulationManager.GetWorldData();
             return Results.Ok(new SnapshotInfo
             {
                 Tick = state.Tick,
                 SchemaVersion = state.SchemaVersion,
-                GenosCount = state.Genoses.Count,
-                CompanyCount = state.Companies.Count,
+                GenosCount = world.Genoses.Count,
+                CompanyCount = world.Companies.Count,
                 SavedAt = DateTime.UtcNow.ToString("O")
             });
         }

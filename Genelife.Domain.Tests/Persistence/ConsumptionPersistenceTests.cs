@@ -9,7 +9,7 @@ namespace Genelife.UnitTests.Persistence;
 public class ConsumptionPersistenceTests
 {
     [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void NetworksLinksMetersAndStockRoundTripExactly()
+    public void NetworksLinksAndStockRoundTripExactly()
     {
         using var engine = new SimulationEngine();
         engine.ClockOptions = TestClock.Fast();
@@ -32,20 +32,15 @@ public class ConsumptionPersistenceTests
             engine.Tick(1f / 20f);
 
         var first = engine.CaptureState(engine.NetworkIds);
-        Assert.Equal(19, first.SchemaVersion);
+        Assert.Equal(PersistedWorldState.CurrentSchemaVersion, first.SchemaVersion);
         Assert.Equal(2, first.UtilityNetworks.Count);
         Assert.NotEmpty(first.ServiceLinks);
-        Assert.NotEmpty(first.HouseholdMeters);
         Assert.NotEmpty(first.StoreInventories);
         Assert.True(first.GroceryCatalogVersion > 0);
 
         var networkBefore = first.UtilityNetworks
             .OrderBy(network => network.Service)
             .Select(network => (network.Service, network.Capacity, network.State))
-            .ToList();
-        var meterBefore = first.HouseholdMeters
-            .OrderBy(meter => meter.HouseholdNetworkId)
-            .Select(meter => (meter.HouseholdNetworkId, meter.WaterUsage, meter.ElectricityUsage, meter.ArrearsCents))
             .ToList();
         var stockBefore = first.StoreInventories
             .OrderBy(stock => stock.StoreNetworkId)
@@ -56,16 +51,15 @@ public class ConsumptionPersistenceTests
         engine.Shutdown();
 
         using var restored = new SimulationEngine();
-        restored.Restore(first, restored.NetworkIds);
+        // P2: the payload carries no entity collection, so a meter comes from HouseholdMeterDocument and is
+        // not part of this round trip. The city's networks, their building links and the store shelves are
+        // still snapshot state and still round-trip.
+        restored.Restore(first, new LoadedEntityState(), restored.NetworkIds);
 
         var second = restored.CaptureState(restored.NetworkIds);
         Assert.Equal(networkBefore, second.UtilityNetworks
             .OrderBy(network => network.Service)
             .Select(network => (network.Service, network.Capacity, network.State))
-            .ToList());
-        Assert.Equal(meterBefore, second.HouseholdMeters
-            .OrderBy(meter => meter.HouseholdNetworkId)
-            .Select(meter => (meter.HouseholdNetworkId, meter.WaterUsage, meter.ElectricityUsage, meter.ArrearsCents))
             .ToList());
         Assert.Equal(stockBefore, second.StoreInventories
             .OrderBy(stock => stock.StoreNetworkId)
@@ -75,10 +69,8 @@ public class ConsumptionPersistenceTests
 
         var third = restored.CaptureState(restored.NetworkIds);
         Assert.Equal(second.ServiceLinks.Count, third.ServiceLinks.Count);
-        Assert.Equal(second.HouseholdMeters.Count, third.HouseholdMeters.Count);
         Assert.Equal(second.StoreInventories.Count, third.StoreInventories.Count);
 
         restored.Shutdown();
-        Assert.NotEmpty(meterBefore);
     }
 }

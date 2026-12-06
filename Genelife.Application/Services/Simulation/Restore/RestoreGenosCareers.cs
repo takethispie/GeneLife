@@ -53,12 +53,12 @@ internal sealed class RestoreGenosCareers : RestoreStep
     /// <summary>Applies this step; the caller holds the world write lock.</summary>
     public void Apply()
     {
-        var state = Restored.State;
+        var entities = Restored.Entities;
         var genosEntities = Restored.Genoses;
         var companyEntities = Restored.Companies;
         var postingEntities = Restored.Postings;
 
-        foreach (var application in state.Applications)
+        foreach (var application in entities.Applications)
         {
             if (!genosEntities.TryGetValue(application.ApplicantNetworkId, out var applicant))
                 continue;
@@ -78,7 +78,7 @@ internal sealed class RestoreGenosCareers : RestoreStep
             world!.Create(component);
         }
 
-        foreach (var loan in state.Loans)
+        foreach (var loan in entities.Loans)
         {
             if (!companyEntities.TryGetValue(loan.CompanyNetworkId, out var company))
                 continue;

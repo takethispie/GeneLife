@@ -31,11 +31,26 @@ public interface IWorldLoader
 /// <summary>
 /// The state a load produced, plus the lines to log about it: which entity types came from a document,
 /// which are still snapshot-sourced, and anything the load had to reconcile.
+///
+/// <para>
+/// <b>Two halves, and only one of them is the save.</b> <see cref="State"/> is the snapshot's non-entity state and
+/// is what a store wrote; <see cref="Entities"/> is the entity rows the load built from the projection's documents
+/// and is never serialised (P2: the blob carries no entity collection). Keeping them apart is the phase's whole
+/// point — while the loader wrote its document-built rows back into the snapshot, the save could not stop carrying
+/// a copy of the world.
+/// </para>
 /// </summary>
-public sealed record WorldLoadResult(PersistedWorldState State, IReadOnlyList<string> Notes)
+public sealed record WorldLoadResult(
+    PersistedWorldState State,
+    LoadedEntityState Entities,
+    IReadOnlyList<string> Notes)
 {
-    /// <summary>The state unchanged — what a host with no document store loads.</summary>
-    public static WorldLoadResult Unchanged(PersistedWorldState state, params string[] notes) => new(state, notes);
+    /// <summary>
+    /// The state unchanged, with no entity rows — what a host with no document store loads. That host has no
+    /// documents, so it has no entity state to build: the snapshot no longer holds a copy to fall back on.
+    /// </summary>
+    public static WorldLoadResult Unchanged(PersistedWorldState state, params string[] notes) =>
+        new(state, new LoadedEntityState(), notes);
 }
 
 /// <summary>

@@ -138,8 +138,8 @@ public class SimulationManager : IHostedService, IDisposable
                 // is decoded first (P1), the entity documents are read next (P1b), and the engine then
                 // builds the world and rebuilds the derived indices from the state it was handed.
                 var plane = ResolveMapPlane(latest);
-                var state = await LoadEntitiesAsync(latest, cancellationToken);
-                engine.Restore(state, networkIds, plane);
+                var loaded = await LoadEntitiesAsync(latest, cancellationToken);
+                engine.Restore(loaded.State, loaded.Entities, networkIds, plane);
                 LastLoadTime = DateTime.UtcNow;
                 // A world is created WITH its content (t_2f5f2dff), so boot does not
                 // invent people into a world that was saved without any: populating is
@@ -187,26 +187,28 @@ public class SimulationManager : IHostedService, IDisposable
     /// <summary>
     /// The entity half of the load path (P1b, <c>docs/plans/event-sourced-world-state.md</c> §3.2): the
     /// snapshot supplies the world's non-entity state and the plane pointer, and the loader reads the
-    /// projection's entity documents and enforces the coverage contract. With no loader wired (a test, or
-    /// a host with no document store) the snapshot is loaded as it stands.
+    /// projection's entity documents and enforces the coverage contract. With no loader wired (a test, or a
+    /// host with no document store) no entity row is produced at all — since P2 the snapshot carries no entity
+    /// collection to stand in for them.
     /// </summary>
-    private async Task<PersistedWorldState> LoadEntitiesAsync(
+    private async Task<WorldLoadResult> LoadEntitiesAsync(
         PersistedWorldState snapshot,
         CancellationToken cancellationToken)
     {
         if (worldLoader is null)
         {
             logger?.LogWarning(
-                "World load: no entity loader is wired, so the world is loaded from the snapshot's entity " +
-                "collections and no coverage guard runs (P1b).");
-            return snapshot;
+                "World load: no entity loader is wired, so no entity document is read and no coverage guard " +
+                "runs (P1b). The snapshot no longer carries entity collections (P2), so this world has no " +
+                "entities.");
+            return WorldLoadResult.Unchanged(snapshot);
         }
 
         var loaded = await worldLoader.LoadAsync(snapshot, cancellationToken);
         foreach (var note in loaded.Notes)
             logger?.LogInformation("World load: {Note}", note);
 
-        return loaded.State;
+        return loaded;
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
@@ -340,8 +342,8 @@ public class SimulationManager : IHostedService, IDisposable
         // freeze a client would see. Logged at Debug: it is the number to look at when the
         // in-game clock stalls on a save.
         logger?.LogDebug(
-            "Snapshot saved at tick {Tick} with {GenosCount} genoses, {CompanyCount} companies; capture={CaptureMs:F1}ms",
-            state.Tick, state.Genoses.Count, state.Companies.Count, captureMs);
+            "Snapshot saved at tick {Tick}: non-entity state only, no entity collection (P2); capture={CaptureMs:F1}ms",
+            state.Tick, captureMs);
         return state;
     }
 
@@ -359,8 +361,8 @@ public class SimulationManager : IHostedService, IDisposable
 
             networkIds.Clear();
             var plane = ResolveMapPlane(latest);
-            var state = LoadEntitiesAsync(latest, CancellationToken.None).GetAwaiter().GetResult();
-            engine.Restore(state, networkIds, plane);
+            var loaded = LoadEntitiesAsync(latest, CancellationToken.None).GetAwaiter().GetResult();
+            engine.Restore(loaded.State, loaded.Entities, networkIds, plane);
             LastLoadTime = DateTime.UtcNow;
             // Same rule as boot: a world loaded without people is served loudly rather
             // than refused (t_2f5f2dff); see SimulationManager.StartAsync.
@@ -924,10 +926,8 @@ public class SimulationManager : IHostedService, IDisposable
         // freeze; the worst slice is, and that is the number to watch. Logged at
         // Information so a save cycle is visible in the server log without Debug.
         logger?.LogInformation(
-            "Snapshot captured incrementally at tick {Tick}: {GenosCount} genoses, {CompanyCount} companies, {Slices} slice(s), {CaptureMs:F1}ms total, worst slice {WorstSliceMs:F1}ms",
+            "Snapshot captured incrementally at tick {Tick}: non-entity state only, no entity collection (P2), {Slices} slice(s), {CaptureMs:F1}ms total, worst slice {WorstSliceMs:F1}ms",
             snapshot.State.Tick,
-            snapshot.State.Genoses.Count,
-            snapshot.State.Companies.Count,
             snapshot.Slices,
             snapshot.CaptureMilliseconds,
             snapshot.WorstSliceMilliseconds);
