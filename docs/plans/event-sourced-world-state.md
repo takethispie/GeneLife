@@ -525,6 +525,27 @@ sweep is deleted in its own phase (P0c, §4.0), so there is one policy and it is
 Exit: a world runs across a month boundary, is restarted, and comes back — server starts, client
 connects, nothing crashes — and no sweep deletes an event compaction has not retired.
 
+**P3 — landed, and the mechanism it chose.** `StreamCompactionService` is a `BackgroundService`, not tick
+work: it polls the engine's clock, and once a month boundary has passed and the month's save has had its
+grace (two checkpoint intervals), it runs one pass against the store. The mechanism is **watermark-and-
+delete, not `Compacted<T>`** — a document is already the snapshot the loader reads, and Marten 9.62 offers no
+public way to stamp `mt_streams.compacted_version` without a registered aggregator plus a second copy of each
+aggregate's state (`RecordCompactionWatermarkOperation` is internal; `CompactStreamAsync` resolves an
+aggregate type). So the pass writes the column Marten already has and deletes the events it covers
+(`delete from mt_events where stream_id = … and version <= compacted_version`), per aggregate stream.
+The currentness test is stated per stream: an entity stream is compacted only because its document exists
+(streams are enumerated from the documents, so a stream with no document is never touched — it is counted
+and logged and the world stays loadable), and the `world` stream — checkpoints are state about many
+aggregates at once — is retired only up to `min(CheckpointTick)` over living genos documents, capped at the
+boundary; a living genos with `CheckpointTick == 0` is exempt because it was created after the last
+checkpoint and was not in it. What a pass leaves is the tail: events appended after the pass, i.e. at most
+one in-game month (~480 checkpoints × ~330 KB plus ~16 MB of facts ≈ ~175 MB, against the same four hours
+of the unbounded path's ~2.8 GB). **After a fold a rebuild from history is no longer possible** — the
+snapshot is the stream, and the documents are the snapshot. The health signal P0c's growth guard was
+replaced by is the pass line itself — compacted streams, deleted events, watermark tick — plus a warning
+for every refused aggregate (with the reason and the event count) and an overdue warning when a whole month
+passes without a completed boundary.
+
 **P4 — the plane's own compaction and Postgres maintenance.** (a) Chunk-store baking: state when the
 stored plane is rewritten and how plane and journal are proved consistent after it, evidenced by
 sampled chunk digests after an edit-heavy run. (b) Postgres maintenance: set and document the
