@@ -6,7 +6,6 @@ using Genelife.Api.DTOs;
 using Genelife.Api.Models;
 using Genelife.Messages.Commands;
 using Genelife.Messages.Queries;
-using Marten;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Wolverine.Http;
