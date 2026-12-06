@@ -54,6 +54,56 @@ public partial class GenosProjection : EventProjection
         });
     }
 
+    /// <summary>
+    /// Folds the 600-tick checkpoint onto the documents (P1b,
+    /// <c>docs/plans/event-sourced-world-state.md</c> §3.1 and §3.2). This is the projection's only source
+    /// for the volatile components - needs, action and remaining time, world position, tile and sub-tile
+    /// position, move state - because they are recomputed every tick and no fact states them.
+    ///
+    /// <para>
+    /// <b>Update only, never create.</b> A checkpoint is state about entities that already exist: a genos
+    /// document is created by <see cref="Create(GenosCreated)"/> and deleted by <see cref="Project(GenosDeleted, IDocumentOperations)"/>.
+    /// Creating one here would resurrect a genos the log says is gone, and would build a document out of
+    /// a checkpoint that carries no name, age or appearance.
+    /// </para>
+    /// </summary>
+    public async Task Project(WorldCheckpoint e, IDocumentOperations ops)
+    {
+        foreach (var checkpoint in e.Genoses)
+        {
+            var documentId = DocumentIds.ForNetworkId(checkpoint.NetworkId);
+            var doc = await ops.LoadAsync<GenosDocument>(documentId);
+            if (doc is null)
+                continue;
+
+            doc.Hunger = checkpoint.Hunger;
+            doc.Energy = checkpoint.Energy;
+            doc.Hygiene = checkpoint.Hygiene;
+            doc.Bladder = checkpoint.Bladder;
+            doc.CurrentAction = checkpoint.ActionType;
+            doc.ActionTimeRemaining = checkpoint.ActionTimeRemaining;
+            doc.X = checkpoint.X;
+            doc.Y = checkpoint.Y;
+            doc.HasTilePosition = checkpoint.HasTilePosition;
+            doc.TileX = checkpoint.TileX;
+            doc.TileY = checkpoint.TileY;
+            doc.SubTileX = checkpoint.SubTileX;
+            doc.SubTileY = checkpoint.SubTileY;
+            doc.HasMoveTarget = checkpoint.HasMoveTarget;
+            doc.MoveTargetX = checkpoint.MoveTargetX;
+            doc.MoveTargetY = checkpoint.MoveTargetY;
+            doc.MoveFromX = checkpoint.MoveFromX;
+            doc.MoveFromY = checkpoint.MoveFromY;
+            doc.MoveToX = checkpoint.MoveToX;
+            doc.MoveToY = checkpoint.MoveToY;
+            doc.MoveProgress = checkpoint.MoveProgress;
+            doc.IsMoving = checkpoint.IsMoving;
+            doc.CheckpointTick = e.Tick;
+            doc.UpdatedAt = DateTimeOffset.UtcNow;
+            ops.Store(doc);
+        }
+    }
+
     public async Task Project(GenosAged e, IDocumentOperations ops)
     {
         await UpdateByNetworkId(ops, e.GenosNetworkId, doc =>

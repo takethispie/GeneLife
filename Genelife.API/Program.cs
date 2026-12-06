@@ -133,7 +133,12 @@ builder.Services.AddSingleton<PlayerCommandService>();
 builder.Services.AddSingleton<Genelife.Api.Snapshots.ReplicationTracker>();
 builder.Services.AddSingleton<Genelife.Api.Snapshots.ReplicationMetrics>();
 builder.Services.AddSingleton<Genelife.Api.Snapshots.ViewportRegistry>();
+// The load path (P1b, docs/plans/event-sourced-world-state.md §3.2, §3.4): SimulationManager.StartAsync
+// hands the snapshot to this loader, which reads the projection's entity documents, enforces the coverage
+// enumeration and returns the state the engine builds the ECS world from.
 builder.Services.AddSingleton<WorldRestoreService>();
+builder.Services.AddSingleton<Genelife.Api.Persistence.IWorldLoader>(provider =>
+    provider.GetRequiredService<WorldRestoreService>());
 builder.Services.AddSingleton<WorldSaveService>();
 builder.Services.AddSingleton<IWorldPersistence>(provider => provider.GetRequiredService<WorldSaveService>());
 // Serialises the whole-map save and the simulation event writer so their

@@ -1024,6 +1024,12 @@ private readonly NetworkIdRegistry networkIds = new();
             if (hasEventConsumer)
             {
                 CollectMapEvents(events);
+
+                // P1b: every 600 ticks the volatile values are written as STATE instead of as a
+                // per-tick change log - the same cadence as the world snapshot, so a document is
+                // current to within 600 ticks (docs/plans/event-sourced-world-state.md §3.1, §3.3).
+                if (tick % SimulationCheckpoint.IntervalTicks == 0)
+                    CollectCheckpoint(currentWorld, events);
             }
 
             if (SnapshotsEnabled)
@@ -1443,6 +1449,125 @@ private readonly NetworkIdRegistry networkIds = new();
             householdNetworkId,
             tick));
         events.Add(new BirthRecorded(childNetworkId, 0, child.Name, tick));
+    }
+
+    /// <summary>
+    /// Emits the 600-tick checkpoint (P1b, <c>docs/plans/event-sourced-world-state.md</c> §3.1):
+    /// <c>Needs</c>, the current action and its remaining time, world position, tile and sub-tile
+    /// position, and the move state, for every genos that has them.
+    ///
+    /// <para>
+    /// One event per <see cref="SimulationCheckpoint.BatchSize"/> entities, so a 5 000-genos world
+    /// writes 3 events rather than 5 000 rows: the bytes are the same, the row count is not.
+    /// </para>
+    ///
+    /// <para>
+    /// The entity predicate is deliberately the one <c>WorldSnapshotCapture.CaptureGenos</c> uses, so
+    /// the checkpoint covers exactly the set the snapshot calls a genos. The caller holds the read lock.
+    /// </para>
+    /// </summary>
+    private void CollectCheckpoint(World currentWorld, List<object> events)
+    {
+        var entries = new List<GenosCheckpoint>(currentWorld.Size);
+        var query = new QueryDescription().WithAll<NetworkId, GenName, Needs, Alive>();
+        currentWorld.Query(in query, (Entity entity, ref NetworkId networkId, ref Needs needs) =>
+        {
+            var action = currentWorld.Has<CurrentAction>(entity)
+                ? currentWorld.Get<CurrentAction>(entity)
+                : new CurrentAction(ActionType.Idle, 0f);
+
+            var x = 0f;
+            var y = 0f;
+            if (currentWorld.Has<Location>(entity))
+            {
+                var location = currentWorld.Get<Location>(entity);
+                x = location.Position.X;
+                y = location.Position.Y;
+            }
+
+            var hasTile = currentWorld.Has<TilePosition>(entity);
+            var tileX = 0;
+            var tileY = 0;
+            if (hasTile)
+            {
+                var tile = currentWorld.Get<TilePosition>(entity).Tile;
+                tileX = tile.X;
+                tileY = tile.Y;
+            }
+
+            var hasTarget = currentWorld.Has<MoveTarget>(entity) && currentWorld.Get<MoveTarget>(entity).HasTarget;
+            var targetX = 0;
+            var targetY = 0;
+            if (hasTarget)
+            {
+                var target = currentWorld.Get<MoveTarget>(entity).Tile;
+                targetX = target.X;
+                targetY = target.Y;
+            }
+
+            var fromX = 0;
+            var fromY = 0;
+            var toX = 0;
+            var toY = 0;
+            var progress = 0f;
+            var isMoving = false;
+            var subTileX = 0f;
+            var subTileY = 0f;
+            if (currentWorld.Has<MovementState>(entity))
+            {
+                var movement = currentWorld.Get<MovementState>(entity);
+                fromX = movement.From.X;
+                fromY = movement.From.Y;
+                toX = movement.To.X;
+                toY = movement.To.Y;
+                progress = movement.Progress;
+                isMoving = movement.IsMoving;
+                // The sub-tile position is the interpolated point between the two tiles: what the
+                // entity actually stands on, which neither Location nor TilePosition alone says.
+                subTileX = movement.IsMoving
+                    ? movement.From.X + (movement.To.X - movement.From.X) * movement.Progress
+                    : 0f;
+                subTileY = movement.IsMoving
+                    ? movement.From.Y + (movement.To.Y - movement.From.Y) * movement.Progress
+                    : 0f;
+            }
+
+            entries.Add(new GenosCheckpoint(
+                networkId.Value,
+                needs.Hunger,
+                needs.Energy,
+                needs.Hygiene,
+                needs.Bladder,
+                action.Type.ToString(),
+                action.TimeRemaining,
+                x,
+                y,
+                hasTile,
+                tileX,
+                tileY,
+                subTileX,
+                subTileY,
+                hasTarget,
+                targetX,
+                targetY,
+                fromX,
+                fromY,
+                toX,
+                toY,
+                progress,
+                isMoving));
+        });
+
+        if (entries.Count == 0)
+            return;
+
+        var batchCount = (entries.Count + SimulationCheckpoint.BatchSize - 1) / SimulationCheckpoint.BatchSize;
+        for (var index = 0; index < batchCount; index++)
+        {
+            var offset = index * SimulationCheckpoint.BatchSize;
+            var size = Math.Min(SimulationCheckpoint.BatchSize, entries.Count - offset);
+            events.Add(new WorldCheckpoint(tick, index, batchCount, entries.GetRange(offset, size)));
+        }
     }
 
     private void CollectMapEvents(List<object> events)

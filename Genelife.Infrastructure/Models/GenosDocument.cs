@@ -42,6 +42,33 @@ public class GenosDocument
     public float Y { get; set; }
     public int TileX { get; set; }
     public int TileY { get; set; }
+
+    // ---- the 600-tick checkpoint's volatile components (P1b) -------------------------------------
+    // Folded from WorldCheckpoint, which is the ONLY carrier of these values: they are recomputed every
+    // tick, so no fact states them and no replay can derive them. A document is current to within 600
+    // ticks (docs/plans/event-sourced-world-state.md §3.3), and CheckpointTick is the tick it is current
+    // as of - the loader uses it to tell a document with checkpointed values from one without.
+
+    /// <summary>True when the genos has a <c>TilePosition</c>; false means "no tile", not "tile 0,0".</summary>
+    public bool HasTilePosition { get; set; }
+
+    /// <summary>The interpolated point between the move's from-tile and to-tile, or 0 when not moving.</summary>
+    public float SubTileX { get; set; }
+    public float SubTileY { get; set; }
+
+    public bool HasMoveTarget { get; set; }
+    public int MoveTargetX { get; set; }
+    public int MoveTargetY { get; set; }
+    public int MoveFromX { get; set; }
+    public int MoveFromY { get; set; }
+    public int MoveToX { get; set; }
+    public int MoveToY { get; set; }
+    public float MoveProgress { get; set; }
+    public bool IsMoving { get; set; }
+
+    /// <summary>The tick of the last <c>WorldCheckpoint</c> folded onto this document; 0 means never.</summary>
+    public long CheckpointTick { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 
