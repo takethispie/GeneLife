@@ -58,8 +58,9 @@ plane or it is not a save: there is no optional field, no "plane if present", an
 boots a plane-less world.
 
 **Schema 20 is not backward compatible, and no migration exists.** A schema-19 save is not read,
-upgraded or converted. Every existing world save is **deleted** at the upgrade — `simulation.db`, the
-Marten world documents, and any stale sibling files beside them. Nothing of value is lost: a world is
+upgraded or converted. Every existing world save is **deleted** at the upgrade — the SQLite
+`simulation.db`, the Marten world documents, and any stale sibling files beside them. Nothing of value
+is lost: a world is
 regenerable from its spec and seed, and today's live save has already been deleted and recreated
 more than once. The migration ladder in `SnapshotMigrations` is **removed, not extended** — old
 schemas stop being readable, which is the point.
@@ -69,9 +70,16 @@ makes or breaks the plan. Snapshots are written every ~600 ticks and the store i
 (`SnapshotStore`, 9.53 GB observed, ticket 0003). A 10–20 MB blob duplicated into 174 snapshots would
 add **gigabytes** and make 0003 worse, not better. Therefore:
 
-- the plane lives **once**, keyed by the world identity it belongs to
-  (`specHash` + `generatorVersion` + `passManifest`), in its own record (its own SQLite table beside
-  `snapshots`, or a Marten document — a build-time choice, not a semantic one);
+- **one database, Postgres.** The plane lives **once**, keyed by the world identity it belongs to
+  (`specHash` + `generatorVersion` + `passManifest`), in a plain table beside the snapshot table in
+  the same Postgres database Marten already uses. Not a Marten document — the payload is opaque runs
+  and nothing needs to query inside it — and **there is no SQLite store at all**: `simulation.db`
+  goes away with this decision, taking the second file, the second retention story and the second
+  failure mode with it;
+- the world snapshot itself moves to that same database if it has not already (owner ruling,
+  2026-12-05): the `ISnapshotStore` port stays exactly as it is, the SQLite adapter is replaced by a
+  Postgres one writing `snapshots` (tick, schema version, payload) beside the plane table, and
+  retention for both is one policy in one place;
 - a snapshot references it by that key; snapshot rows keep carrying spec + edits + simulation state
   and stay the size they are today;
 - the plane is **written when it changes** — at creation, and after a compaction that changes the
@@ -97,9 +105,11 @@ gets the base** — nothing about what a tile means.
 
 Each phase lands alone and leaves the game working.
 
-**P0 — delete the saves.** Wipe `simulation.db`, the Marten world documents and the stale siblings
-before schema 20 runs at all. This is an operator action performed once, not a code path, and it is
-the whole of the upgrade story: there is no migration to write and no old save to keep readable.
+**P0 — delete the saves and collapse to one database.** Wipe every existing world save — the SQLite
+`simulation.db`, the Marten world documents, the stale siblings — and move the snapshot port onto the
+Postgres database so there is one store from schema 20 onward. This is an operator action performed
+once plus one adapter swap, not a migration ladder, and together they are the whole upgrade story:
+there is no old save to keep readable and no second database left to disagree with the first.
 
 **P1 — format and codec, mandatory from the first save.** Define the plane payload, encode/decode
 beside the existing chunk RLE, digest it, bump the schema to 20 with the plane required, and write the
