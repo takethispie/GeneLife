@@ -83,14 +83,18 @@ those values are the values it stopped at. Facts appended after the last checkpo
 during the load, so money, employment, housing and relationships are exact where the volatile numbers
 are approximate. If a tighter bound is ever wanted, the cadence is the knob, not the model.
 
-**3.4 Coverage is the contract.** A load is only correct if **every ECS component** the world needs is
-either event-sourced by a fact or carried by the checkpoint. The read models are not a save and are
-not the contract: `GenosDocument` has 40 fields and carries derived display values (`Stage`, `Tenure`,
-`HousingTier`, `Seniority`, `SkillTotal`) while missing wallet and savings cents, `aptitude`,
-`morphotype`, `handedness`, `sex`, `temperament`, `heightPotential`, traits flags, birth linkage, the
-whole move state and sub-tile position. So the enumeration is the work, it is checked against the
-component types by a test that walks the types rather than files, and a component nobody lists is a
-component silently lost at start.
+**3.4 Coverage is the contract, and the loader enforces it.** A load is only correct if **every ECS
+component** the world needs is either event-sourced by a fact or carried by the checkpoint. The read
+models are not the contract: `GenosDocument` has 40 fields and carries derived display values
+(`Stage`, `Tenure`, `HousingTier`, `Seniority`, `SkillTotal`) while missing wallet and savings cents,
+`aptitude`, `morphotype`, `handedness`, `sex`, `temperament`, `heightPotential`, traits flags, birth
+linkage, the whole move state and sub-tile position.
+
+The enumeration lives in the loader, beside the code that reads it: each entity type declares the
+components it must produce, and a load that cannot produce one **fails loudly, naming the component and
+the entity**, instead of assembling an entity with a default. That is a runtime guard exercised by a
+real start, not a test — which matters, because the owner tests by hand and an entity that silently
+comes back with default needs is exactly the failure nobody would notice.
 
 **3.5 One database, and it is Postgres.** The events, the projection documents and the plane live in
 the same Postgres database Marten already uses; the plane sits in a plain table (an opaque run payload
@@ -146,9 +150,9 @@ over the same four hours) that is ~16x less and, more importantly, **bounded and
 growing without limit.
 
 **And the price of a monthly cadence is paid at boot, not on disk:** the loader replays snapshot + tail,
-so the tail can be as long as one month - ~175 MB and 480 checkpoints. Replay time therefore has to be
-measured (P3) rather than assumed; if it is unacceptable the knob is the cadence, in either direction:
-checkpoints more often shrinks the tail, compactions more often shrinks it the same way.
+so the tail can be as long as one month — ~175 MB and 480 checkpoints. That is the trade of this ruling,
+stated so it is a decision rather than a surprise; the knob, if it ever needs turning, is the cadence in
+either direction — checkpoints more often shrink the tail, compactions more often shrink it the same way.
 
 **What this costs, stated rather than implied.**
 
@@ -167,8 +171,7 @@ when it runs and proves plane and journal consistent after it, with sampled chun
 
 **Postgres maintenance** is the third, unglamorous item: the event table is append-only between
 compactions and does not bloat much, but the projection/snapshot documents are rewritten every cycle and
-leave dead tuples, so autovacuum thresholds (or a scheduled `VACUUM (ANALYZE)`) need setting, and P5
-measures table size against logical size.
+leave dead tuples, so autovacuum thresholds (or a scheduled `VACUUM (ANALYZE)`) need setting.
 
 ## 5. Phases
 
@@ -191,61 +194,40 @@ plane is stored, against the same world's 3 m 59 s today; a plane that fails its
 refuses the save with the failing check named (no silent repair).
 
 **P1b — checkpoints, and the loader.** Emit the 600-tick checkpoint event with the volatile components,
-fold it onto the projection alongside the facts, complete the component enumeration (§3.4) and the
-loader (`WorldRestoreService`) so start reads plane + projection and builds the world. Exit: a restart
-loses nothing but ≤600 ticks of volatile values; the component list is checked against the ECS
-component types by a test; the loader builds the world from a projection with no per-entity blob
-parsing.
+fold it and the facts onto the projection, give events aggregate stream identities, complete the
+component enumeration (§3.4) and the loader (`WorldRestoreService`, which covers genos and company only
+today) so start reads plane + snapshot + tail and builds the world. Exit: the server starts on a
+compacted store, the client connects, and the game does not crash; a load that cannot produce a
+component names it.
 
 **P2 — the blob stops being a world copy.** Entity collections leave the save schema; the blob carries
 the plane plus the small non-entity state that is not derivable (spec, seed, option bags, tick, chunk
 store and journal, metric histories — ~15–40 KB today). Exit: a save is kilobytes plus the plane
 reference, not 5.87 MB.
 
-**P3 - stream compaction, once per in-game month.** Aggregate-shaped streams and a fold per aggregate
-type (landed with P1b if that is cleaner), and one compaction pass per aggregate at the **month
+**P3 — stream compaction, once per in-game month.** One compaction pass per aggregate at the **month
 boundary** (`IsMonthBoundary`), after the month's save and off the tick thread: fold, replace the
-snapshot, delete the folded events, stamp `compacted_version`. Exit: the live log is bounded by one
-month of events (~175 MB at today's rates) and measured across two month boundaries; **the loader's
-replay of a full-month tail is timed**; a restart from snapshot + tail reproduces the pre-compaction
-world; and compaction's health is a metric, not a silent cron.
+snapshot, delete the folded events, stamp `compacted_version`. Exit: a world runs across a month
+boundary, is restarted, and comes back — server starts, client connects, nothing crashes.
 
 **P4 — the plane's own compaction and Postgres maintenance.** (a) Chunk-store baking: state when the
 stored plane is rewritten and how plane and journal are proved consistent after it, evidenced by
 sampled chunk digests after an edit-heavy run. (b) Postgres maintenance: set and document the
 autovacuum/VACUUM policy for the snapshot and projection documents, which are rewritten every checkpoint
-cycle.
+cycle — a setting, not a measurement.
 
-**P5 — measure and record.** Boot time before/after at 16 000², encoded plane size, decode memory,
-checkpoint payload size, log growth per hour, and projection table size against logical size (the
-bloat from rewriting document rows at checkpoint cadence).
+## 6. Acceptance — by hand, by the owner
 
-## 6. Acceptance
+The owner tests manually, and **only** these are checked:
 
-- **Boot is a load, not a render.** A restart reaches `Now listening` in seconds against today's 3 m 59 s,
-  measured on the same world, with `hasMap:true` and the same `specHash`.
-- **The world comes back from events.** After a restart, genoses, households, employment, housing,
-  relationships and money match where they stopped; volatile values match the last checkpoint, within
-  the ≤600-tick bound, stated not implied.
-- **No entity is persisted as a record.** The save carries events and the plane; no table or document is
-  the authoritative copy of an entity, and deleting the projection and re-folding the log must produce
-  the same world.
-- **Coverage is checked, not remembered.** A test walks the ECS component types and fails when one is
-  neither event-sourced nor in the checkpoint payload.
-- **Persistence is not on the read path.** Zero document queries during a client session; a route with
-  no world answers "no world".
-- **A bad plane never becomes terrain.** Missing, wrong digest, wrong dimensions or wrong identity →
-  refused, with the failing check named.
-- **The log is bounded by the month, and measured.** Steady state is one snapshot per aggregate (~6 MB)
-  plus at most one in-game month of live events (~175 MB: 480 checkpoints + ~16 MB of facts at today's
-  rates), measured as table sizes across two month boundaries - not asserted, and not a number that
-  depends on compaction "usually" running.
-- **A month-long tail still loads.** The loader replays up to 288 000 ticks of events on a cold start;
-  that timing is measured in P3, because a compacted store that takes minutes to replay has moved the
-  boot cost rather than removed it.
-- **Compaction is where it is needed and nowhere else.** Chunk baking keeps the journal short and the
-  plane consistent; Postgres maintenance keeps the projection tables honest; and nothing deletes an
-  event.
+- **The server starts** on a world saved in this shape, and comes up with the world loaded.
+- **The client connects and the game does not crash** — the world draws, the HUD reads, it keeps running.
+- **A load that cannot produce a component refuses loudly**, naming the component and the entity, rather
+  than starting with an entity that quietly has defaults.
+
+No automated tests, no timing runs, no benchmarks: everything else in this plan is an intended outcome,
+not a gate. The one check that is code rather than testing stays — the plane's digest and identity —
+because a corrupt save is refused, not repaired.
 
 ## 7. Risks, stated so they can be argued with
 
@@ -261,8 +243,10 @@ bloat from rewriting document rows at checkpoint cadence).
   138 186 streams, 1:1. Compaction on that shape is a no-op with extra writes.
 - **Staleness at start is real.** ≤600 ticks of volatile values, by design. If a player can notice it,
   the cadence is the knob; do not let it become an unstated surprise.
-- **Coverage is the failure mode that hides.** A component missing from both facts and checkpoints does
-  not throw — the entity simply comes back with a default. The type-walking test is the only guard.
+- **Coverage is the failure mode that hides** — and with manual-only testing, the load-time guard is the
+  only thing between you and an entity that comes back with defaults. It has to be exhaustive by
+  construction and loud by default; nothing else is watching.
+
 - **Checkpoint bytes are the new floor.** ~330 KB every 30 s ≈ 40 MB/hour is inherent to persisting
   volatile values at all; it is a tenth of today's blobs, not zero.
 - **Two paths during the changeover.** Until P1b lands, the blob path still exists; every phase must
@@ -275,6 +259,8 @@ bloat from rewriting document rows at checkpoint cadence).
 
 - **A whole-map digest-equality gate.** Cut by the owner; evidence is measured boot time plus sampled
   chunk digests.
+- **Automated tests.** None — the owner tests manually; the only checks are that the server starts, the
+  client connects and nothing crashes.
 - **Archive partitions / cold-storage archiving** - compaction deletes folded events; it does not
   move them elsewhere. Keeping an archive is a separate decision nobody has asked for.
 - **Folding across aggregates** (one snapshot for many entities) - the snapshot is per stream, by the
