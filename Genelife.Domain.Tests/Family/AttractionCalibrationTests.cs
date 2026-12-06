@@ -6,7 +6,7 @@ namespace Genelife.UnitTests.Family;
 
 public class AttractionCalibrationTests
 {
-    [Fact]
+    [WorldFact]
     public void DefaultCoefficientsMatchThePinnedRuntimeVersion()
     {
         var coefficients = AttractionCoefficients.Default;
@@ -17,7 +17,7 @@ public class AttractionCalibrationTests
         Assert.Equal(10_000, AttractionScorer.ScoreScale);
     }
 
-    [Fact]
+    [WorldFact]
     public void GeneratedFixtureMatchesRuntimeCoefficients()
     {
         var root = FindRepositoryRoot();
@@ -47,7 +47,7 @@ public class AttractionCalibrationTests
         Assert.Equal(coefficients.TemperamentWeight, weights.GetProperty("temperament").GetInt32());
     }
 
-    [Fact]
+    [WorldFact]
     public void ScoringIsIntegerAndReturnsTheComponentList()
     {
         var first = new Traits { EyeColor = EyeColor.Brown, Aptitude = Aptitude.Science };
@@ -70,7 +70,7 @@ public class AttractionCalibrationTests
             score.Stability + score.Health + score.Availability);
     }
 
-    [Fact]
+    [WorldFact]
     public void TraitCompatibilityIsDeterministicAndSymmetric()
     {
         var first = new Traits { EyeColor = EyeColor.Brown, HeightPotential = HeightPotential.Tall };
@@ -83,7 +83,7 @@ public class AttractionCalibrationTests
         Assert.InRange(forward, 0, AttractionCoefficients.Default.TraitCompatibility);
     }
 
-    [Fact]
+    [WorldFact]
     public void RuntimeProjectsDoNotReferenceMicrosoftMl()
     {
         var root = FindRepositoryRoot();

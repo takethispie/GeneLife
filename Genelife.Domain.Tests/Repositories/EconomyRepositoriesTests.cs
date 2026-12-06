@@ -12,7 +12,7 @@ namespace Genelife.UnitTests.Repositories;
 
 public class EconomyRepositoriesTests
 {
-    [Fact]
+    [WorldFact]
     public void CompanyRepository_SeedsAccountAndHeadquarters()
     {
         var world = World.Create();
@@ -29,7 +29,7 @@ public class EconomyRepositoriesTests
         Assert.Equal(CompanySolvency.Healthy.ToString(), status.Solvency);
     }
 
-    [Fact]
+    [WorldFact]
     public void OfficeRepository_RejectsCapacityBelowUsedSeatsAndCloseWithEmployees()
     {
         var world = World.Create();
@@ -54,7 +54,7 @@ public class EconomyRepositoriesTests
         Assert.True(world.Get<Office>(office).IsClosed);
     }
 
-    [Fact]
+    [WorldFact]
     public void JobPostingRepository_RespectsOfficeCapacityAndClosesCleanly()
     {
         var world = World.Create();
@@ -101,7 +101,7 @@ public class EconomyRepositoriesTests
             Assert.Equal(ApplicationStatus.Rejected, world.Get<JobApplication>(entity).Status));
     }
 
-    [Fact]
+    [WorldFact]
     public void EmploymentRepository_Fire_ReopensExactlyOneSeat()
     {
         var world = World.Create();

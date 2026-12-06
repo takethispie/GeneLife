@@ -11,7 +11,7 @@ namespace Genelife.UnitTests.Consumption;
 
 public class UtilityNetworkTests
 {
-    [Fact]
+    [WorldFact]
     public void LoadStateAndPrioritySheddingAreDeterministic()
     {
         var world = World.Create();
@@ -61,7 +61,7 @@ public class UtilityNetworkTests
         Assert.Equal(UtilityNetworkState.Normal, world.Get<UtilityNetwork>(water).State);
     }
 
-    [Fact]
+    [WorldFact]
     public void ExpandingWithoutGovernmentFundsFailsAndMovesNoMoney()
     {
         var world = World.Create();

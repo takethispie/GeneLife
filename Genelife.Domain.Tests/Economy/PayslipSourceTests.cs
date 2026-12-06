@@ -54,7 +54,7 @@ public sealed class PayslipSourceTests
         return economy.PendingEvents.OfType<WagesPaid>().Single();
     }
 
-    [Fact]
+    [WorldFact]
     public void The_employee_pension_and_the_employer_contribution_are_separate_on_the_event()
     {
         var (world, economy, _, employee, payroll) = Fixture(companyCapitalUnits: 10_000m);
@@ -81,7 +81,7 @@ public sealed class PayslipSourceTests
         world.Dispose();
     }
 
-    [Fact]
+    [WorldFact]
     public void A_shortfall_rides_the_same_event_as_the_part_paid_remainder()
     {
         // Cash needed is net 75 + tax 20 + employee pension 5 + employer pension 7 = 107 cents;
@@ -106,7 +106,7 @@ public sealed class PayslipSourceTests
         world.Dispose();
     }
 
-    [Fact]
+    [WorldFact]
     public void A_withholding_rate_above_100_percent_states_no_remainder_rather_than_a_negative_one()
     {
         // EconomyOptions does not validate the withholding rates, so a tax rate above 100% is a

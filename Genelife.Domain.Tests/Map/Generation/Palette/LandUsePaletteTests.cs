@@ -59,7 +59,7 @@ public class LandUsePaletteTests
         "#7f9a55", "#8aa35e"
     ];
 
-    [Fact]
+    [WorldFact]
     public void The_palette_carries_the_visual_targets_49_fills_across_13_families()
     {
         Assert.Equal(13, PaletteFamilies.Count);
@@ -73,7 +73,7 @@ public class LandUsePaletteTests
         Assert.Equal(49, LandUsePalette.All.Select(f => f.Hex).Distinct(StringComparer.OrdinalIgnoreCase).Count());
     }
 
-    [Fact]
+    [WorldFact]
     public void The_derived_lab_matches_the_colour_science_for_a_known_fill()
     {
         // The water anchor #17517a is the visual target's water base; its CIELAB coordinates are the
@@ -122,7 +122,7 @@ public class LandUsePaletteTests
         [PaletteFamily.Orchard] = [(Zone.Orchard, BiomeId.Grassland, MaterialId.Soil)]
     };
 
-    [Fact]
+    [WorldFact]
     public void Every_family_and_every_variant_is_reachable_from_land_use()
     {
         var familiesReached = new HashSet<PaletteFamily>();
@@ -146,7 +146,7 @@ public class LandUsePaletteTests
         Assert.Equal(PaletteFamilies.All.OrderBy(f => f).ToArray(), familiesReached.OrderBy(f => f).ToArray());
     }
 
-    [Fact]
+    [WorldFact]
     public void The_land_use_vocabulary_maps_to_the_documented_families()
     {
         Assert.Equal(PaletteFamily.Grass, LandUsePalette.FamilyFor(Zone.Nature, BiomeId.Grassland, MaterialId.Soil));
@@ -165,7 +165,7 @@ public class LandUsePaletteTests
         Assert.Equal(PaletteFamily.Rock, LandUsePalette.FamilyFor(Zone.Nature, BiomeId.TemperateForest, MaterialId.Rock));
     }
 
-    [Fact]
+    [WorldFact]
     public void One_tile_is_one_colour()
     {
         foreach (var zone in Zones.All)
@@ -181,7 +181,7 @@ public class LandUsePaletteTests
 
     // ── determinism ─────────────────────────────────────────────────────────
 
-    [Fact]
+    [WorldFact]
     public void The_same_inputs_always_produce_the_same_fill()
     {
         var a = LandUsePalette.FillAt(Seed, 4000, 9000, Zone.ResidentialMid, BiomeId.TemperateForest, MaterialId.Soil);
@@ -193,7 +193,7 @@ public class LandUsePaletteTests
         Assert.Equal(a.Family, c.Family);
     }
 
-    [Theory]
+    [WorldTheory]
     [InlineData(16)]
     [InlineData(32)]
     [InlineData(64)]
@@ -204,7 +204,7 @@ public class LandUsePaletteTests
         Assert.Equal(RenderPalette(context, 1024, ChunkOrder.RowMajor), RenderPalette(context, chunkSize, ChunkOrder.RowMajor));
     }
 
-    [Theory]
+    [WorldTheory]
     [InlineData(ChunkOrder.ColumnMajor, 0UL)]
     [InlineData(ChunkOrder.Shuffled, 1UL)]
     [InlineData(ChunkOrder.Shuffled, 42UL)]
@@ -218,7 +218,7 @@ public class LandUsePaletteTests
 
     // ── the map still reads: the structure §8.2 and §9 depend on ─────────────
 
-    [Fact]
+    [WorldFact]
     public void The_palette_has_a_dark_mass_a_mid_mass_and_a_light_mass()
     {
         var structure = PaletteValidation.Structure();
@@ -234,7 +234,7 @@ public class LandUsePaletteTests
         Assert.Contains(bases, y => y > 0.20 && y < 0.50);
     }
 
-    [Fact]
+    [WorldFact]
     public void Water_still_reads_apart_from_the_land_it_touches()
     {
         // §8.2's macro-structure claim, measured: the strongest natural boundary on the map is water
@@ -245,7 +245,7 @@ public class LandUsePaletteTests
         Assert.True(LandUsePalette.DeltaE(water, LandUsePalette.FamilyBase(PaletteFamily.Snow)) > 40);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_generated_world_reaches_many_fills_and_families_not_a_handful()
     {
         var context = ZonedContext(2048);

@@ -44,7 +44,7 @@ public class PayrollSystemTests
     /// <summary>One day's wage: the pay cycle is 90 in-game days at the default clock.</summary>
     private static Money DayWage(Money salaryPerCycle) => salaryPerCycle.Multiply(1m / 90m);
 
-    [Fact]
+    [WorldFact]
     public void PayShift_PaysADayWageNetOfTaxAndPension()
     {
         var world = World.Create();
@@ -73,7 +73,7 @@ public class PayrollSystemTests
         Assert.False(world.Has<WageClaim>(employee));
     }
 
-    [Fact]
+    [WorldFact]
     public void PayShift_PaysAtMostOncePerInGameDay()
     {
         var world = World.Create();
@@ -98,7 +98,7 @@ public class PayrollSystemTests
         Assert.True(world.Get<Wallet>(employee).Balance > afterFirst);
     }
 
-    [Fact]
+    [WorldFact]
     public void PayShift_AnInterruptedShiftPaysOnlyTheShareItWorked()
     {
         var world = World.Create();
@@ -117,7 +117,7 @@ public class PayrollSystemTests
         Assert.Equal(expectedNet, world.Get<Wallet>(employee).Balance);
     }
 
-    [Fact]
+    [WorldFact]
     public void ThePeriodicRun_DoesNotPayAWage_ItSettlesArrears()
     {
         var world = World.Create();
@@ -135,7 +135,7 @@ public class PayrollSystemTests
         Assert.Equal(Money.FromUnits(10_000m), world.Get<CompanyAccount>(company).Balance);
     }
 
-    [Fact]
+    [WorldFact]
     public void PayShift_ShortfallCreatesAClaimWithoutMintingMoney()
     {
         var world = World.Create();
@@ -156,7 +156,7 @@ public class PayrollSystemTests
         Assert.True(world.Get<CompanyAccount>(company).Arrears.IsPositive);
     }
 
-    [Fact]
+    [WorldFact]
     public void ThePeriodicRun_SettlesArrearsOnceTheCompanyCanPay()
     {
         var world = World.Create();

@@ -13,7 +13,7 @@ namespace Genelife.UnitTests.Family;
 
 public class ReproductionInvariantTests
 {
-    [Fact]
+    [WorldFact]
     public void DuplicateActivePregnancyIsAFailure()
     {
         var world = World.Create();
@@ -36,7 +36,7 @@ public class ReproductionInvariantTests
         Assert.Contains(issues, issue => issue.Name == "pregnancy.duplicate-active" && issue.Level == "Fail");
     }
 
-    [Fact]
+    [WorldFact]
     public void ChildEmploymentIsAFailure()
     {
         var world = World.Create();
@@ -50,7 +50,7 @@ public class ReproductionInvariantTests
         Assert.Contains(issues, issue => issue.Name == "child.employed" && issue.Level == "Fail");
     }
 
-    [Fact]
+    [WorldFact]
     public void NewbornWithoutParentEdgesIsAFailure()
     {
         var world = World.Create();
@@ -67,7 +67,7 @@ public class ReproductionInvariantTests
         Assert.Contains(issues, issue => issue.Name == "newborn.parent-edges" && issue.Level == "Fail");
     }
 
-    [Fact]
+    [WorldFact]
     public void ParentEdgeInvariantAppliesToMinorsButNotAdults()
     {
         var world = World.Create();
@@ -96,7 +96,7 @@ public class ReproductionInvariantTests
             issue => issue.Detail.StartsWith($"Newborn {minor.Id} "));
     }
 
-    [Fact]
+    [WorldFact]
     public void OvercrowdedHouseholdIsAWarning()
     {
         var world = World.Create();
@@ -117,7 +117,7 @@ public class ReproductionInvariantTests
         Assert.Contains(issues, issue => issue.Name == "housing.overcrowded" && issue.Level == "Warn");
     }
 
-    [Fact]
+    [WorldFact]
     public void OvercrowdedHouseholdIsReportedOncePerHousehold()
     {
         var world = World.Create();

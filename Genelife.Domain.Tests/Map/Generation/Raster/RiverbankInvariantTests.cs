@@ -30,7 +30,7 @@ public class RiverbankInvariantTests
 
     // ── invariant 1: continuity ─────────────────────────────────────────────
 
-    [Fact]
+    [WorldFact]
     public void Continuity_holds_for_one_connected_river()
     {
         var mask = Mask();
@@ -39,7 +39,7 @@ public class RiverbankInvariantTests
         Assert.Empty(RiverbankInvariants.CheckContinuity(mask));
     }
 
-    [Fact]
+    [WorldFact]
     public void Continuity_fails_when_a_river_is_split_in_two()
     {
         var mask = Mask();
@@ -55,7 +55,7 @@ public class RiverbankInvariantTests
 
     // ── invariant 2: minimum width ──────────────────────────────────────────
 
-    [Fact]
+    [WorldFact]
     public void Minimum_width_holds_for_a_three_tile_band()
     {
         var mask = Mask();
@@ -65,7 +65,7 @@ public class RiverbankInvariantTests
         Assert.Empty(RiverbankInvariants.CheckMinimumWidth(mask, new[] { river }));
     }
 
-    [Fact]
+    [WorldFact]
     public void Minimum_width_fails_when_a_river_section_is_two_tiles_wide()
     {
         var mask = Mask();
@@ -80,7 +80,7 @@ public class RiverbankInvariantTests
 
     // ── invariant 3: no orphan water ────────────────────────────────────────
 
-    [Fact]
+    [WorldFact]
     public void No_orphan_water_holds_for_a_normal_river()
     {
         var mask = Mask();
@@ -89,7 +89,7 @@ public class RiverbankInvariantTests
         Assert.Empty(RiverbankInvariants.CheckNoOrphanWater(mask));
     }
 
-    [Fact]
+    [WorldFact]
     public void No_orphan_water_fails_for_a_two_tile_speck()
     {
         var mask = Mask();
@@ -103,7 +103,7 @@ public class RiverbankInvariantTests
 
     // ── invariant 4: small features exempt ──────────────────────────────────
 
-    [Fact]
+    [WorldFact]
     public void Small_features_are_exempt_when_they_are_untouched()
     {
         var before = Mask();
@@ -114,7 +114,7 @@ public class RiverbankInvariantTests
         Assert.Empty(RiverbankInvariants.CheckSmallFeaturesExempt(before, after));
     }
 
-    [Fact]
+    [WorldFact]
     public void Small_features_exempt_fails_when_a_pond_is_eroded()
     {
         var before = Mask();

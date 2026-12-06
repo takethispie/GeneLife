@@ -97,7 +97,7 @@ public class PlayerRefusalTests
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload))).ToLowerInvariant()[..16];
     }
 
-    [Fact]
+    [WorldFact]
     public void The_closed_set_is_exactly_the_frozen_vocabulary()
     {
         var declared = Enum.GetValues<PlayerRefusal>().ToHashSet();
@@ -120,7 +120,7 @@ public class PlayerRefusalTests
         Assert.False(PlayerRefusalVocabulary.IsDefined(default), "zero must not be a member — it is what an unset value looks like");
     }
 
-    [Fact]
+    [WorldFact]
     public void Canonical_strings_round_trip_and_the_set_is_closed()
     {
         Assert.All(Frozen, entry =>
@@ -135,7 +135,7 @@ public class PlayerRefusalTests
         Assert.False(PlayerRefusalVocabulary.TryParse("", out _));
     }
 
-    [Fact]
+    [WorldFact]
     public void RefusalEnumVersion_is_derived_from_the_canonical_strings()
     {
         var canonical = PlayerRefusalVocabulary.All.Select(refusal => refusal.WireCode()).ToArray();
@@ -159,7 +159,7 @@ public class PlayerRefusalTests
         Assert.NotEqual(version, Hash(removed));
     }
 
-    [Fact]
+    [WorldFact]
     public void Every_member_is_reachable_from_the_action_path()
     {
         var referenced = ActionServicePaths
@@ -187,7 +187,7 @@ public class PlayerRefusalTests
     /// The ratchet. The action path's vocabulary lives in the enum and nowhere else, so the next
     /// hand-written <c>Reject("…")</c> is a compile-time-looking edit that this fails on.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void No_Reject_string_literal_survives_in_the_action_path()
     {
         foreach (var path in ActionServicePaths)
@@ -199,7 +199,7 @@ public class PlayerRefusalTests
     }
 
     /// <summary>Both result types carry the canonical string on the wire; the enum is only the source.</summary>
-    [Fact]
+    [WorldFact]
     public void The_result_types_put_the_canonical_string_on_the_wire()
     {
         var action = PlayerActionResult.Reject(PlayerRefusal.NotAvailable, "nope");

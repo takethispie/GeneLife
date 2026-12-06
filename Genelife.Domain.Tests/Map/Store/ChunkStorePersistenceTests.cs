@@ -72,7 +72,7 @@ public class ChunkStorePersistenceTests
     /// freshly generated store, and every tile, every revision, every baked byte and the global counter
     /// must be identical — and a second capture must equal the first, byte for byte.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void Fuzz_capture_rehydrate_is_bit_identical_and_repack_is_byte_identical()
     {
         // 3x3 chunks with a clipped edge row/column, like a real world whose extent is not a multiple of 64.
@@ -144,7 +144,7 @@ public class ChunkStorePersistenceTests
     /// and the guarantee that persistence is proportional to change, not to world area (the store below
     /// spans a product-extent 250x250 chunk grid without touching a tile).
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void An_untouched_world_captures_empty_regardless_of_area()
     {
         var bounds = new MapBounds(0, 0, (250 * 64) - 1, (250 * 64) - 1);
@@ -169,7 +169,7 @@ public class ChunkStorePersistenceTests
     /// A save at the plan's §8 scale: 1 M synthetic edits over 10 % of a product-extent world's chunks,
     /// encoded exactly as the save writes them (base64 chunk bytes + journal deltas), in MB.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void Save_size_at_one_million_edits_stays_under_the_plan_ceiling()
     {
         const int columns = 250; // 16000 / 64 — the product extent's chunk grid
@@ -271,7 +271,7 @@ public class ChunkStorePersistenceTests
     /// A reloaded store refuses an out-of-order journal segment — the corruption the fuzz test exists to
     /// catch. Restoring must never re-sort deltas to make a save "work".
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void Rehydrate_refuses_out_of_order_journal_deltas()
     {
         var bounds = new MapBounds(0, 0, 63, 63);

@@ -9,7 +9,7 @@ public class SpatialIndexTests
 {
     private static readonly WorldBounds DefaultBounds = new(halfExtent: 1000f);
 
-    [Fact]
+    [WorldFact]
     public void Add_PutsEntityInCorrectCell()
     {
         var index = new SpatialIndex(10f, DefaultBounds);
@@ -25,7 +25,7 @@ public class SpatialIndexTests
         Assert.Equal(entity, inCell[0]);
     }
 
-    [Fact]
+    [WorldFact]
     public void Add_MultipleEntitiesSameCell_GroupsThem()
     {
         var index = new SpatialIndex(10f, DefaultBounds);
@@ -42,7 +42,7 @@ public class SpatialIndexTests
         Assert.Equal(2, inCell.Count);
     }
 
-    [Fact]
+    [WorldFact]
     public void Add_MultipleEntitiesDifferentCells()
     {
         var index = new SpatialIndex(10f, DefaultBounds);
@@ -57,7 +57,7 @@ public class SpatialIndexTests
         Assert.Equal(2, index.CellCount);
     }
 
-    [Fact]
+    [WorldFact]
     public void Remove_DeletesEntityFromGrid()
     {
         var index = new SpatialIndex(10f, DefaultBounds);
@@ -75,7 +75,7 @@ public class SpatialIndexTests
         Assert.Empty(inCell);
     }
 
-    [Fact]
+    [WorldFact]
     public void Remove_NonExistentEntity_DoesNotThrow()
     {
         var index = new SpatialIndex(10f, DefaultBounds);
@@ -87,7 +87,7 @@ public class SpatialIndexTests
         Assert.Equal(0, index.EntityCount);
     }
 
-    [Fact]
+    [WorldFact]
     public void Move_UpdatesCell()
     {
         var index = new SpatialIndex(10f, DefaultBounds);
@@ -105,7 +105,7 @@ public class SpatialIndexTests
         Assert.Equal(entity, newCell[0]);
     }
 
-    [Fact]
+    [WorldFact]
     public void Move_WithinSameCell_Noop()
     {
         var index = new SpatialIndex(10f, DefaultBounds);
@@ -121,7 +121,7 @@ public class SpatialIndexTests
         Assert.Single(inCell);
     }
 
-    [Fact]
+    [WorldFact]
     public void Move_UntrackedEntity_DoesNotThrow()
     {
         var index = new SpatialIndex(10f, DefaultBounds);
@@ -132,7 +132,7 @@ public class SpatialIndexTests
         Assert.Equal(0, index.EntityCount);
     }
 
-    [Fact]
+    [WorldFact]
     public void Clear_RemovesAllEntities()
     {
         var index = new SpatialIndex(10f, DefaultBounds);
@@ -147,7 +147,7 @@ public class SpatialIndexTests
         Assert.Equal(0, index.CellCount);
     }
 
-    [Fact]
+    [WorldFact]
     public void GetNeighbors_FindsEntitiesWithinRadius()
     {
         var index = new SpatialIndex(10f, DefaultBounds);
@@ -174,7 +174,7 @@ public class SpatialIndexTests
         Assert.Equal(e2, neighbors[1].Entity);
     }
 
-    [Fact]
+    [WorldFact]
     public void GetNeighbors_EmptyResult_WhenNothingInRadius()
     {
         var index = new SpatialIndex(10f, DefaultBounds);
@@ -192,7 +192,7 @@ public class SpatialIndexTests
         Assert.Empty(neighbors);
     }
 
-    [Fact]
+    [WorldFact]
     public void GetNeighbors_SortsByDistance()
     {
         var index = new SpatialIndex(10f, DefaultBounds);
@@ -220,7 +220,7 @@ public class SpatialIndexTests
         Assert.Equal(e1, neighbors[2].Entity);
     }
 
-    [Fact]
+    [WorldFact]
     public void GetEntitiesInAABB_ReturnsEntitiesInsideBounds()
     {
         var index = new SpatialIndex(10f, DefaultBounds);
@@ -240,7 +240,7 @@ public class SpatialIndexTests
         Assert.Contains(e2, results);
     }
 
-    [Fact]
+    [WorldFact]
     public void SpawnMoveDestroy_Churn_KeepsGridConsistent()
     {
         var index = new SpatialIndex(10f, DefaultBounds);
@@ -279,7 +279,7 @@ public class SpatialIndexTests
         Assert.Equal(0, index.CellCount);
     }
 
-    [Fact]
+    [WorldFact]
     public void WorldBounds_ClampsPositionsOutside()
     {
         var bounds = new WorldBounds(-500f, -500f, 500f, 500f);
@@ -300,14 +300,14 @@ public class SpatialIndexTests
         Assert.Single(neighbors);
     }
 
-    [Fact]
+    [WorldFact]
     public void CellSize_ZeroOrNegative_Throws()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new SpatialIndex(0f, DefaultBounds));
         Assert.Throws<ArgumentOutOfRangeException>(() => new SpatialIndex(-1f, DefaultBounds));
     }
 
-    [Fact]
+    [WorldFact]
     public void CreateDefault_ProducesUsableIndex()
     {
         var index = SpatialIndex.CreateDefault();
@@ -320,7 +320,7 @@ public class SpatialIndexTests
         Assert.Equal(1, index.EntityCount);
     }
 
-    [Fact]
+    [WorldFact]
     public void CreateForMap_DerivesBoundsFromMapOptions_SoTheAoiCapIsGone()
     {
         var options = MapOptions.Default;
@@ -351,7 +351,7 @@ public class SpatialIndexTests
         Assert.Equal(near, neighbors[0].Entity);
     }
 
-    [Fact]
+    [WorldFact]
     public void CreateDefault_DerivesItsExtentFromDefaultMapOptions()
     {
         var index = SpatialIndex.CreateDefault();
@@ -364,7 +364,7 @@ public class SpatialIndexTests
         Assert.Equal(MapOptions.Default.Bounds.MaxX, index.Bounds.MaxX, 3);
     }
 
-    [Fact]
+    [WorldFact]
     public void GetOccupiedCellsInRadius_ReturnsOnlyOccupiedCells()
     {
         var index = new SpatialIndex(10f, DefaultBounds);
@@ -379,13 +379,13 @@ public class SpatialIndexTests
         Assert.True(cells.Count >= 2);
     }
 
-    [Fact]
+    [WorldFact]
     public void ThrowsException_OnInit_NegativeCellSize()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new SpatialIndex(-1f, DefaultBounds));
     }
 
-    [Fact]
+    [WorldFact]
     public void LargeWorld_ManyEntities_HandlesChurn()
     {
         var index = SpatialIndex.CreateDefault();

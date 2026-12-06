@@ -14,7 +14,7 @@ namespace Genelife.UnitTests.Players;
 
 public class PlayerLifeSystemsTests
 {
-    [Fact]
+    [WorldFact]
     public void NewGenosContinuation_AttachesControlAfterDeath()
     {
         var world = World.Create();
@@ -43,7 +43,7 @@ public class PlayerLifeSystemsTests
         Assert.Same(profile, byGenos);
     }
 
-    [Fact]
+    [WorldFact]
     public void RespawnPolicy_CapturesTheDeadGenosAndWaitsForThePlayer()
     {
         var world = World.Create();
@@ -70,7 +70,7 @@ public class PlayerLifeSystemsTests
         Assert.False(players.TryGetByGenos(dead, out _));
     }
 
-    [Fact]
+    [WorldFact]
     public void ObserverPolicy_DeathNoticeCannotRespawn()
     {
         var world = World.Create();
@@ -87,7 +87,7 @@ public class PlayerLifeSystemsTests
         Assert.False(notice.CanRespawn);
     }
 
-    [Fact]
+    [WorldFact]
     public void ObserverPolicy_StaysAwaitingWithoutCreatingAGenos()
     {
         var world = World.Create();
@@ -105,7 +105,7 @@ public class PlayerLifeSystemsTests
         Assert.Equal(Entity.Null, profile.ControlledGenos);
     }
 
-    [Fact]
+    [WorldFact]
     public void Employment_RecordsAttendanceAndTerminatesAfterThreeMissedMonths()
     {
         var world = World.Create();

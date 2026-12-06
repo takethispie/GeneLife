@@ -16,7 +16,7 @@ namespace Genelife.UnitTests.Economy;
 /// </summary>
 public class HouseholdPoolingTests
 {
-    [Fact]
+    [WorldFact]
     public void GenosWithAnEmptyWallet_IsFedFromHouseholdCash()
     {
         var (world, economy, broke, spouse) = HouseholdWithOneBrokePartner();
@@ -29,7 +29,7 @@ public class HouseholdPoolingTests
             "the spouse's wallet should carry the purchase");
     }
 
-    [Fact]
+    [WorldFact]
     public void GenosWithAnEmptyWallet_StaysUnfedWhenTheWholeHouseholdIsBroke()
     {
         var (world, economy, broke, spouse) = HouseholdWithOneBrokePartner(spouseBalance: Money.Zero);

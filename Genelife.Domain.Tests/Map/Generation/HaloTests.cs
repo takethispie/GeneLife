@@ -38,7 +38,7 @@ public class HaloTests
         return (new PassPipeline([new PositionalLayerPass(), probe]), probe);
     }
 
-    [Fact]
+    [WorldFact]
     public void The_production_pipeline_declares_no_halo()
     {
         var pipeline = MapGenerator.CreatePipeline();
@@ -55,7 +55,7 @@ public class HaloTests
         }
     }
 
-    [Fact]
+    [WorldFact]
     public void Doubled_halo_produces_identical_interior_tiles()
     {
         var context = Context256();
@@ -85,7 +85,7 @@ public class HaloTests
         }
     }
 
-    [Fact]
+    [WorldFact]
     public void Doubled_halo_produces_identical_interior_tiles_at_the_world_edge()
     {
         // A chunk on the world border has its padding clipped on that side. It must behave exactly like an
@@ -103,7 +103,7 @@ public class HaloTests
             "padding past the world edge changed the interior tiles of an edge chunk");
     }
 
-    [Fact]
+    [WorldFact]
     public void The_halo_is_materialised_at_the_declared_width()
     {
         var context = Context256();
@@ -121,7 +121,7 @@ public class HaloTests
         Assert.Equal(Chunk64.Height + 4 * ProbeRadius, doubled.Height);
     }
 
-    [Fact]
+    [WorldFact]
     public void Reading_past_the_declared_radius_throws()
     {
         // The declaration is the contract: the padded set is exactly chunk ± radius, so a read one tile
@@ -136,7 +136,7 @@ public class HaloTests
         Assert.Contains("owns only chunk", exception.Message);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_halo_pass_is_independent_of_chunk_size()
     {
         var context = Context256();
@@ -148,7 +148,7 @@ public class HaloTests
         Assert.True(chunks32.Surface.ContentEquals(chunks64.Surface, out var difference), difference);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_local_pipeline_is_unchanged_by_the_halo_path()
     {
         // The production passes read no neighbour: forcing a wide halo must not move a single tile. This is

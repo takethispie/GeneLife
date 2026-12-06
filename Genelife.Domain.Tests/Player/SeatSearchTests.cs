@@ -24,7 +24,7 @@ public sealed class SeatSearchTests
     private const long Tick = 200;
     private const int Budget = PlayerOnboarding.WalkBudgetTiles;   // 512
 
-    [Fact]
+    [WorldFact]
     public void No_tile_to_measure_from_publishes_nothing()
     {
         var world = World.Create();
@@ -35,7 +35,7 @@ public sealed class SeatSearchTests
         Assert.NotEqual(Entity.Null, office);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_town_with_no_posting_has_nothing_to_offer()
     {
         var world = World.Create();
@@ -52,7 +52,7 @@ public sealed class SeatSearchTests
         Assert.Equal(Budget, search.WalkBudgetTiles);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_near_office_with_capacity_is_an_opening_inside_the_budget()
     {
         var world = World.Create();
@@ -70,7 +70,7 @@ public sealed class SeatSearchTests
         Assert.Equal(SeatSearchOutcomes.Near, search.Outcome);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_far_office_is_counted_but_is_not_near()
     {
         var world = World.Create();
@@ -86,7 +86,7 @@ public sealed class SeatSearchTests
         Assert.Equal(SeatSearchOutcomes.NoneNear, search.Outcome);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_full_office_with_no_open_seat_is_no_opening()
     {
         var world = World.Create();
@@ -104,7 +104,7 @@ public sealed class SeatSearchTests
         Assert.Equal(SeatSearchOutcomes.NoOpenings, search.Outcome);
     }
 
-    [Fact]
+    [WorldFact]
     public void Spare_capacity_is_counted_once_per_office_not_once_per_posting()
     {
         var world = World.Create();
@@ -122,7 +122,7 @@ public sealed class SeatSearchTests
         Assert.Equal(SeatSearchOutcomes.Near, search.Outcome);
     }
 
-    [Fact]
+    [WorldFact]
     public void An_office_with_no_door_has_seats_but_no_walk()
     {
         var world = World.Create();
@@ -138,7 +138,7 @@ public sealed class SeatSearchTests
         Assert.Equal(SeatSearchOutcomes.NoneNear, search.Outcome);
     }
 
-    [Fact]
+    [WorldFact]
     public void Near_is_a_straight_line_and_never_promises_a_route()
     {
         // GLF-79: `near` is a distance fact. This world has no map at all — so no route to the office

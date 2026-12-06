@@ -6,7 +6,7 @@ public sealed class ConnectionRegistryTests
 {
     private readonly ConnectionRegistry registry = new();
 
-    [Fact]
+    [WorldFact]
     public void Register_maps_connection_to_player()
     {
         registry.Register("connection-1", "player-1");
@@ -15,7 +15,7 @@ public sealed class ConnectionRegistryTests
         Assert.Equal("player-1", playerId);
     }
 
-    [Fact]
+    [WorldFact]
     public void Register_replaces_existing_mapping_for_connection()
     {
         registry.Register("connection-1", "player-1");
@@ -26,7 +26,7 @@ public sealed class ConnectionRegistryTests
         Assert.Empty(registry.GetConnections("player-1"));
     }
 
-    [Fact]
+    [WorldFact]
     public void GetConnections_returns_all_connections_for_player()
     {
         registry.Register("connection-1", "player-1");
@@ -40,7 +40,7 @@ public sealed class ConnectionRegistryTests
         Assert.Contains("connection-2", connections);
     }
 
-    [Fact]
+    [WorldFact]
     public void GetPlayerIds_returns_distinct_players()
     {
         registry.Register("connection-1", "player-1");
@@ -54,7 +54,7 @@ public sealed class ConnectionRegistryTests
         Assert.Contains("player-2", playerIds);
     }
 
-    [Fact]
+    [WorldFact]
     public void TryUnregister_removes_mapping()
     {
         registry.Register("connection-1", "player-1");
@@ -64,14 +64,14 @@ public sealed class ConnectionRegistryTests
         Assert.False(registry.TryGetPlayerId("connection-1", out _));
     }
 
-    [Fact]
+    [WorldFact]
     public void TryUnregister_returns_false_for_unknown_connection()
     {
         Assert.False(registry.TryUnregister("missing", out var playerId));
         Assert.Null(playerId);
     }
 
-    [Theory]
+    [WorldTheory]
     [InlineData("")]
     [InlineData("   ")]
     public void Register_rejects_blank_values(string value)

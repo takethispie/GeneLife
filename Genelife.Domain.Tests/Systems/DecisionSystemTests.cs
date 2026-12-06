@@ -7,7 +7,7 @@ namespace Genelife.UnitTests.Systems;
 
 public class DecisionSystemTests
 {
-    [Fact]
+    [WorldFact]
     public void Update_AssignsActionWhenNeedBelowThreshold()
     {
         var world = World.Create();
@@ -24,7 +24,7 @@ public class DecisionSystemTests
         Assert.Equal(5f, action.TimeRemaining);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_DoesNothingWhenNoNeedBelowThreshold()
     {
         var world = World.Create();
@@ -40,7 +40,7 @@ public class DecisionSystemTests
         Assert.Equal(ActionType.Idle, action.Type);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_DoesNotInterruptActiveAction()
     {
         var world = World.Create();
@@ -56,7 +56,7 @@ public class DecisionSystemTests
         Assert.Equal(ActionType.Sleeping, action.Type);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_PicksLowestNeed()
     {
         var world = World.Create();
@@ -73,7 +73,7 @@ public class DecisionSystemTests
         Assert.Equal(8f, action.TimeRemaining);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_Allocates_ZeroBytes_Per_Tick()
     {
         var world = World.Create();
@@ -105,7 +105,7 @@ public class DecisionSystemTests
         Assert.Equal(0, allocatedAfter - allocatedBefore);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_SkipsOnlinePlayerGenoses()
     {
         // A player-controlled genos WITHOUT the Absent marker is online: its owner is
@@ -127,7 +127,7 @@ public class DecisionSystemTests
         });
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_DecidesForAnAbsentPlayerGenos()
     {
         // The same genos, marked absent, must be decided for exactly like an NPC —
@@ -148,7 +148,7 @@ public class DecisionSystemTests
         Assert.Equal(5f, action.TimeRemaining);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_NpcAtCriticalHunger_AutoEats()
     {
         var world = World.Create();
@@ -164,7 +164,7 @@ public class DecisionSystemTests
         Assert.Equal(ActionType.Eating, action.Type);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_ServesStalestNeedNotLowestValue()
     {
         var world = World.Create();
@@ -183,7 +183,7 @@ public class DecisionSystemTests
         Assert.Equal(3f, action.TimeRemaining);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_StillIgnoresNeedsAboveThreshold()
     {
         var world = World.Create();

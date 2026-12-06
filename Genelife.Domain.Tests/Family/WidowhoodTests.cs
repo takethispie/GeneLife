@@ -15,7 +15,7 @@ namespace Genelife.UnitTests.Family;
 
 public class WidowhoodTests
 {
-    [Fact]
+    [WorldFact]
     public void PartnerDeathKeepsTheFamilyTogetherAndTrustsTheMinorShare()
     {
         var context = new Context();
@@ -34,7 +34,7 @@ public class WidowhoodTests
         Assert.Equal(before, context.Economy.TotalMoneySupply());
     }
 
-    [Fact]
+    [WorldFact]
     public void OrphanMovesToAnAdultRelative()
     {
         var context = new Context();
@@ -61,7 +61,7 @@ public class WidowhoodTests
         Assert.False(context.World.Has<StateCare>(context.Child));
     }
 
-    [Fact]
+    [WorldFact]
     public void ChildWithoutARelativeGetsStateCare()
     {
         var context = new Context();
@@ -75,7 +75,7 @@ public class WidowhoodTests
         Assert.True(context.World.Has<StateCare>(context.Child));
     }
 
-    [Fact]
+    [WorldFact]
     public void MinorOutsideDeadParentsHouseholdGetsLivingGuardian()
     {
         var context = new Context();
@@ -97,7 +97,7 @@ public class WidowhoodTests
         Assert.Equal(grandparentHousehold, context.Economy.Housing.HouseholdOf(context.Child));
     }
 
-    [Fact]
+    [WorldFact]
     public void OrphanedMinorOutsideHouseholdGetsStateCareAfterParentEdgesClear()
     {
         var context = new Context();

@@ -14,7 +14,7 @@ namespace Genelife.UnitTests.Services;
 
 public class WorldSaveServiceTests
 {
-    [Fact]
+    [WorldFact]
     public void Build_PopulatesCompanyFinancialFieldsAndOfficeCount()
     {
         var world = World.Create();
@@ -71,7 +71,7 @@ public class WorldSaveServiceTests
     /// <see cref="GenosDocument"/> that actually serves <c>GET /api/genoses</c> did not, so the
     /// endpoint silently served nulls. Both producers must carry them.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void Build_PopulatesGenosOccupancyLinksAndPosition()
     {
         var world = World.Create();
@@ -152,7 +152,7 @@ public class WorldSaveServiceTests
         Assert.Null(drifter.HousingUnitNumber);
     }
 
-    [Fact]
+    [WorldFact]
     public void ToGenosStatus_MapsUnsetOccupancyLinksToNull_NotZero()
     {
         var status = new GenosDocument().ToGenosStatus();
@@ -170,7 +170,7 @@ public class WorldSaveServiceTests
     /// drop or duplicate a document, and the company office count is a cross-entity
     /// aggregate that must still be complete when the last slice lands.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void Sliced_build_matches_the_whole_world_build()
     {
         var world = World.Create();

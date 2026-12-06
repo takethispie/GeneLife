@@ -4,7 +4,7 @@ namespace Genelife.UnitTests.Values;
 
 public class MoneyTests
 {
-    [Fact]
+    [WorldFact]
     public void FromUnits_RoundsToCents()
     {
         Assert.Equal(12345, Money.FromUnits(123.45m).Cents);
@@ -12,7 +12,7 @@ public class MoneyTests
         Assert.Equal(-12345, Money.FromUnits(-123.45m).Cents);
     }
 
-    [Fact]
+    [WorldFact]
     public void Multiply_RoundsAwayFromZero()
     {
         Assert.Equal(5000, Money.FromUnits(1000m).Multiply(0.05m).Cents);
@@ -20,7 +20,7 @@ public class MoneyTests
         Assert.Equal(2, Money.FromCents(3).Multiply(0.5m).Cents);
     }
 
-    [Fact]
+    [WorldFact]
     public void Arithmetic_IsExact()
     {
         var a = Money.FromUnits(0.10m);

@@ -20,7 +20,7 @@ public class MapFoundationTests
             new MapOptions { Seed = seed, Width = 64, Height = 64 },
             new MapGenerationOptions { RoadSpacing = 10, WaterFraction = 0.01f });
 
-    [Fact]
+    [WorldFact]
     public void Generator_is_deterministic_for_the_same_seed()
     {
         var generator = new MapGenerator();
@@ -33,7 +33,7 @@ public class MapFoundationTests
         Assert.Equal(first.SpawnPoints, second.SpawnPoints);
     }
 
-    [Fact]
+    [WorldFact]
     public void Generator_varies_with_the_seed()
     {
         var generator = new MapGenerator();
@@ -43,7 +43,7 @@ public class MapFoundationTests
         Assert.NotEqual(first.CanonicalSignature, second.CanonicalSignature);
     }
 
-    [Fact]
+    [WorldFact]
     public void Placement_reserves_footprint_and_rejects_overlap()
     {
         using var world = World.Create();
@@ -78,7 +78,7 @@ public class MapFoundationTests
         Assert.Equal(PlacementError.Occupied, overlap.Error);
     }
 
-    [Fact]
+    [WorldFact]
     public void Pathfinder_routes_around_a_building()
     {
         using var world = World.Create();
@@ -97,7 +97,7 @@ public class MapFoundationTests
         Assert.Equal(new TileCoord(6, 0), path![^1]);
     }
 
-    [Fact]
+    [WorldFact]
     public void Pathfinder_caps_expansions_when_no_path_is_within_budget()
     {
         // The reported iteration count is the caller's per-tick work budget, so a
@@ -123,7 +123,7 @@ public class MapFoundationTests
         Assert.True(iterations <= budget, $"expanded {iterations} nodes for a budget of {budget}");
     }
 
-    [Fact]
+    [WorldFact]
     public void Aoi_keeps_the_players_own_genos_outside_the_viewport()
     {
         var snapshot = new WorldSnapshot(
@@ -142,7 +142,7 @@ public class MapFoundationTests
         Assert.Contains(filtered.Genoses, genos => genos.NetworkId == 2);
     }
 
-    [Fact]
+    [WorldFact]
     public void Bootstrap_creates_placements_and_restore_preserves_them()
     {
         using var engine = new SimulationEngine();
@@ -166,7 +166,7 @@ public class MapFoundationTests
         Assert.Equal(state.Map.Version, restored.MapContext.Map.Version);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_persisted_world_keeps_its_own_extent_not_the_config_default()
     {
         // Save-compat: a world that persisted its own extent must keep running at that

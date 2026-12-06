@@ -26,7 +26,7 @@ public class ApiReadLockTests
     private const int Population = 200;
     private static readonly TimeSpan HoldTime = TimeSpan.FromSeconds(2);
 
-    [Fact]
+    [WorldFact]
     public void The_positions_read_does_not_queue_behind_a_long_world_lock_hold()
     {
         using var engine = NewEngine();
@@ -51,7 +51,7 @@ public class ApiReadLockTests
         Assert.Equal(published.Genoses.Count, whileHeld.Genoses.Count);
     }
 
-    [Fact]
+    [WorldFact]
     public void The_published_positions_are_the_same_agents_and_positions_as_the_world()
     {
         using var engine = NewEngine();
@@ -90,7 +90,7 @@ public class ApiReadLockTests
         Assert.InRange(read.AsOfTick, 0, engine.CurrentTick);
     }
 
-    [Fact]
+    [WorldFact]
     public void The_tile_rectangle_filter_selects_exactly_the_agents_inside_it()
     {
         using var engine = NewEngine();

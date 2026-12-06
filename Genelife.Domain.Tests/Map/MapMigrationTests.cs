@@ -10,7 +10,7 @@ namespace Genelife.UnitTests.Map;
 
 public class MapMigrationTests
 {
-    [Fact]
+    [WorldFact]
     public void V4_snapshot_backfills_map_and_walkable_genos_positions()
     {
         using var engine = new SimulationEngine();
@@ -51,7 +51,7 @@ public class MapMigrationTests
         Assert.True(allWalkable);
     }
 
-    [Fact]
+    [WorldFact]
     public void V18_map_less_save_restores_the_scaffold_without_inventing_a_world()
     {
         using var engine = new SimulationEngine();
@@ -80,7 +80,7 @@ public class MapMigrationTests
         Assert.Equal(MapOptions.Scaffold.Height, restored.MapContext.Options.Height);
     }
 
-    [Fact]
+    [WorldFact]
     public void Mid_route_movement_state_round_trips()
     {
         using var engine = new SimulationEngine();

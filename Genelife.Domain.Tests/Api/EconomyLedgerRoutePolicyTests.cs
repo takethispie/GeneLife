@@ -26,7 +26,7 @@ public sealed class EconomyLedgerRoutePolicyTests
         return policies[0];
     }
 
-    [Fact]
+    [WorldFact]
     public void The_operator_ledger_route_is_admin_only()
     {
         var method = typeof(EconomyEndpoints).GetMethod(nameof(EconomyEndpoints.Ledger));
@@ -40,7 +40,7 @@ public sealed class EconomyLedgerRoutePolicyTests
         Assert.Equal(AuthPolicies.Admin, authorize.Policy);
     }
 
-    [Fact]
+    [WorldFact]
     public void The_redacted_world_read_keeps_every_section_it_is_not_hiding()
     {
         var live = new WorldDataStatus
@@ -72,7 +72,7 @@ public sealed class EconomyLedgerRoutePolicyTests
         Assert.Same(live.Genoses[0], live.Genoses[0]);
     }
 
-    [Fact]
+    [WorldFact]
     public void Redacting_a_world_read_does_not_empty_the_cached_copy()
     {
         var live = new WorldDataStatus

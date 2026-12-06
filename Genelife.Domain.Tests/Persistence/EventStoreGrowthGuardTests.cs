@@ -12,7 +12,7 @@ public class EventStoreGrowthGuardTests
     private static readonly DateTimeOffset Start = new(2026, 11, 30, 12, 0, 0, TimeSpan.Zero);
 
     /// <summary>The real baseline: +94,208 events/min measured on the fresh world.</summary>
-    [Fact]
+    [WorldFact]
     public void The_measured_94208_per_minute_baseline_trips_the_rate_guard()
     {
         var options = new EventStoreMaintenanceOptions();
@@ -27,7 +27,7 @@ public class EventStoreGrowthGuardTests
     }
 
     /// <summary>The shipped rate at the store's scale-up took ~16 hours to reach 47 GB.</summary>
-    [Theory]
+    [WorldTheory]
     [InlineData(94_208d, true)]
     [InlineData(20_001d, true)]
     [InlineData(20_000d, false)]
@@ -44,7 +44,7 @@ public class EventStoreGrowthGuardTests
         Assert.Equal(expected, assessment.RateExceeded);
     }
 
-    [Fact]
+    [WorldFact]
     public void The_size_guard_fires_above_the_row_ceiling()
     {
         var options = new EventStoreMaintenanceOptions();
@@ -58,7 +58,7 @@ public class EventStoreGrowthGuardTests
     }
 
     /// <summary>A retention sweep or a world reset shrinks the store; that is not a breach.</summary>
-    [Fact]
+    [WorldFact]
     public void Shrinking_the_store_is_not_a_breach()
     {
         var options = new EventStoreMaintenanceOptions();
@@ -72,7 +72,7 @@ public class EventStoreGrowthGuardTests
     }
 
     /// <summary>A zero-minute interval cannot produce a rate, so it must not divide by zero.</summary>
-    [Fact]
+    [WorldFact]
     public void A_zero_length_interval_does_not_divide_by_zero()
     {
         var options = new EventStoreMaintenanceOptions();
@@ -85,7 +85,7 @@ public class EventStoreGrowthGuardTests
     }
 
     /// <summary>A budget of zero disables that half of the guard rather than firing on everything.</summary>
-    [Fact]
+    [WorldFact]
     public void A_disabled_threshold_never_fires()
     {
         var options = new EventStoreMaintenanceOptions { MaxEventsPerMinute = 0, MaxEvents = 0 };

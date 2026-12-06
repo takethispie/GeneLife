@@ -8,14 +8,14 @@ namespace Genelife.UnitTests.Components;
 
 public class ComponentHygieneTests
 {
-    [Fact]
+    [WorldFact]
     public void HotEmploymentComponents_ContainNoListFields()
     {
         AssertNoListFields(typeof(JobPosting));
         AssertNoListFields(typeof(JobSeeker));
     }
 
-    [Fact]
+    [WorldFact]
     public void HotHousingComponents_ContainNoListFields()
     {
         AssertNoListFields(typeof(Property));
@@ -27,7 +27,7 @@ public class ComponentHygieneTests
         AssertNoListFields(typeof(NeedsModifier));
     }
 
-    [Fact]
+    [WorldFact]
     public void JobSeeker_SkillsUseBitmaskTokens()
     {
         var seeker = new JobSeeker(skills: Skill.Programming | Skill.Medical);

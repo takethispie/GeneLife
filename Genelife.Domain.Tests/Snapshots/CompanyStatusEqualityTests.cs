@@ -10,7 +10,7 @@ namespace Genelife.UnitTests.Snapshots;
 /// </summary>
 public class CompanyStatusEqualityTests
 {
-    [Fact]
+    [WorldFact]
     public void IdenticalCopies_CompareEqual()
     {
         var baseline = Baseline();
@@ -18,7 +18,7 @@ public class CompanyStatusEqualityTests
         Assert.True(WorldSnapshotDelta.CompaniesEqual(baseline, DtoGuard.Clone(baseline)));
     }
 
-    [Fact]
+    [WorldFact]
     public void EveryProperty_ParticipatesInEquality()
     {
         var ignored = DtoGuard.IgnoredProperties(Baseline(), WorldSnapshotDelta.CompaniesEqual);

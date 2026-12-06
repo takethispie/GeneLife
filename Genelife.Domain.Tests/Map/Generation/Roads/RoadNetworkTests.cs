@@ -34,7 +34,7 @@ public class RoadNetworkTests
         return new MapBounds(minX, minY, minX + WindowSize - 1, minY + WindowSize - 1);
     }
 
-    [Fact]
+    [WorldFact]
     public void The_world_has_a_real_hierarchical_network()
     {
         Assert.True(Roads.Bands.Count > 0, "the generator produced no roads");
@@ -46,7 +46,7 @@ public class RoadNetworkTests
         Assert.Contains(RoadClass.Boulevard, classes);
     }
 
-    [Fact]
+    [WorldFact]
     public void Every_band_is_cardinal_even_and_at_least_two_tiles_wide()
     {
         foreach (var band in Roads.Bands)
@@ -60,7 +60,7 @@ public class RoadNetworkTests
         }
     }
 
-    [Fact]
+    [WorldFact]
     public void Every_graph_edge_is_cardinal()
     {
         foreach (var edge in Roads.Graph.Edges)
@@ -71,7 +71,7 @@ public class RoadNetworkTests
         }
     }
 
-    [Fact]
+    [WorldFact]
     public void W1_the_window_is_dominated_by_one_component_and_has_no_tiny_fragments()
     {
         var sizes = RoadValidation.ComponentSizes(Window);
@@ -86,13 +86,13 @@ public class RoadNetworkTests
             Assert.True(size >= RoadWidths.MinimumTiles * 4, $"a fragment of {size} tiles looks like a bug");
     }
 
-    [Fact]
+    [WorldFact]
     public void W2_no_road_tile_lacks_an_all_road_2x2()
     {
         Assert.Equal(0, RoadValidation.TilesWithout2x2(Window));
     }
 
-    [Fact]
+    [WorldFact]
     public void W3_there_are_no_pinhole_voids()
     {
         // Enclosed voids are city blocks and boulevard medians; a pinhole is a rendering defect.
@@ -100,13 +100,13 @@ public class RoadNetworkTests
             Assert.True(v.Area >= 16, $"a {v.Width}x{v.Height} void at ({v.MinX},{v.MinY}) is a hole, not a block");
     }
 
-    [Fact]
+    [WorldFact]
     public void W4_no_cut_plane_of_width_one()
     {
         Assert.Equal(0, RoadValidation.ThroatCuts(Window));
     }
 
-    [Fact]
+    [WorldFact]
     public void W5_every_junction_box_is_an_exact_rectangle()
     {
         Assert.True(RoadValidation.JunctionWidthsConsistent(Roads.Junctions));
@@ -121,7 +121,7 @@ public class RoadNetworkTests
         Assert.Empty(RoadValidation.NonRectangularJunctions(Window, boxes));
     }
 
-    [Fact]
+    [WorldFact]
     public void The_width_hierarchy_is_monotone_and_confined_to_settled_land()
     {
         // Hierarchy is the DISTRIBUTION OF LENGTHS, not a per-window tile count. The old assertion
@@ -165,14 +165,14 @@ public class RoadNetworkTests
         Assert.True(inside >= 0.8 * sampled, $"only {100.0 * inside / sampled:F1} % of road tiles are on settled land");
     }
 
-    [Fact]
+    [WorldFact]
     public void The_window_coverage_is_urban_not_a_hamlet_grid()
     {
         var share = 100.0 * Window.RoadTileCount() / Window.Bounds.Area;
         Assert.InRange(share, 8.0, 30.0);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_boulevard_median_is_non_road_except_inside_a_junction_box()
     {
         var boulevard = Roads.Bands.First(b => b.HasMedian);
@@ -204,7 +204,7 @@ public class RoadNetworkTests
         return true;
     }
 
-    [Fact]
+    [WorldFact]
     public void Building_the_same_world_twice_produces_the_same_network()
     {
         var again = PassContext.ForRoadWorld(new MapOptions { Seed = 20261130, Width = Extent, Height = Extent });

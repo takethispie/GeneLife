@@ -8,7 +8,7 @@ namespace Genelife.UnitTests.Family;
 
 public class EligibilityTests
 {
-    [Fact]
+    [WorldFact]
     public void SameSexPairingIsDisabledByDefault()
     {
         var context = new Context();
@@ -21,7 +21,7 @@ public class EligibilityTests
         Assert.Equal("same-sex-not-allowed", result.Code);
     }
 
-    [Fact]
+    [WorldFact]
     public void SameSexPairingCanBeEnabledByPolicy()
     {
         var context = new Context();
@@ -34,7 +34,7 @@ public class EligibilityTests
         Assert.True(result.Eligible);
     }
 
-    [Theory]
+    [WorldTheory]
     [InlineData(17, 30, "minor")]
     [InlineData(30, 30, null)]
     [InlineData(30, 71, "too-old")]
@@ -51,7 +51,7 @@ public class EligibilityTests
         Assert.Equal(expectedCode, result.Code);
     }
 
-    [Fact]
+    [WorldFact]
     public void DependantsAndPartneredGenosesAreRejected()
     {
         var context = new Context();
@@ -72,7 +72,7 @@ public class EligibilityTests
             EligibilityPolicy.Evaluate(context.World, context.Index, first, third).Code);
     }
 
-    [Fact]
+    [WorldFact]
     public void CloseRelativesAreRejected()
     {
         var context = new Context();
@@ -89,7 +89,7 @@ public class EligibilityTests
             EligibilityPolicy.Evaluate(context.World, context.Index, child, sibling).Code);
     }
 
-    [Fact]
+    [WorldFact]
     public void FirstCousinsAreRejected()
     {
         var context = new Context();
@@ -111,7 +111,7 @@ public class EligibilityTests
             EligibilityPolicy.Evaluate(context.World, context.Index, cousinA, cousinB).Code);
     }
 
-    [Fact]
+    [WorldFact]
     public void CooldownCallbackRejectsThePair()
     {
         var context = new Context();

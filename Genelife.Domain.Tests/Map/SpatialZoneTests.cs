@@ -25,7 +25,7 @@ public class SpatialZoneTests
     private static (int X, int Y) Centre(MapLot lot) =>
         ((lot.Bounds.MinX + lot.Bounds.MaxX) / 2, (lot.Bounds.MinY + lot.Bounds.MaxY) / 2);
 
-    [Fact]
+    [WorldFact]
     public void All_eight_zone_classes_are_representable()
     {
         var map = new MapGenerator().Generate(new MapOptions { Seed = 1, Width = 4096, Height = 4096 });
@@ -36,7 +36,7 @@ public class SpatialZoneTests
             Assert.Contains(zone, present);
     }
 
-    [Fact]
+    [WorldFact]
     public void Zone_assignment_is_deterministic_for_the_same_seed()
     {
         var generator = new MapGenerator();
@@ -48,7 +48,7 @@ public class SpatialZoneTests
         Assert.Equal(first, second);
     }
 
-    [Fact]
+    [WorldFact]
     public void Zone_is_spatial_not_a_lot_index_quota()
     {
         // The old rule was a contiguous quota over the lot index, so the first N lots shared a
@@ -62,7 +62,7 @@ public class SpatialZoneTests
             $"expected the first 100 lots to span several zones, saw {distinctInFirstHundred}");
     }
 
-    [Fact]
+    [WorldFact]
     public void The_floor_never_invents_or_removes_countryside()
     {
         // The class floor re-scores settled lots against the map's design proportions; it never
@@ -87,7 +87,7 @@ public class SpatialZoneTests
         Assert.True(checkedAny, "no rural lots to check");
     }
 
-    [Fact]
+    [WorldFact]
     public void Offices_schools_and_shelters_can_be_placed_on_a_generated_world()
     {
         // The card's acceptance. A building of kind K may only stand on a K or Mixed lot
@@ -119,7 +119,7 @@ public class SpatialZoneTests
         }
     }
 
-    [Fact]
+    [WorldFact]
     public void Moving_to_spatial_zones_changes_the_signature()
     {
         // The spec string carries the zone-floor options and GeneratorVersion is 14 (5 when zoning
@@ -142,7 +142,7 @@ public class SpatialZoneTests
         Assert.NotEqual("80B6D2E6A5351D85D7242E8C4919741598851215740C1ED123CE3AC2DF8FB59C", signature);
     }
 
-    [Fact]
+    [WorldFact]
     public void Zone_rule_reads_only_the_spec_inputs()
     {
         // Same spec inputs ⇒ same zones even from independent generators/processes

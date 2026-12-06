@@ -53,7 +53,7 @@ public sealed class ActionCatalogueTests
     private static CatalogueNeedAffinity? Affinity(ActionCatalogue catalogue, PlayerActionKind kind) =>
         Assert.Single(catalogue.Entries.Where(entry => entry.Kind == kind)).NeedAffinity;
 
-    [Fact]
+    [WorldFact]
     public void Every_PlayerActionKind_appears_in_the_fixture_matrix()
     {
         var covered = Matrix.Select(fixture => fixture.Kind).Distinct().OrderBy(kind => (byte)kind).ToArray();
@@ -62,7 +62,7 @@ public sealed class ActionCatalogueTests
         Assert.Equal(declared, covered);
     }
 
-    [Fact]
+    [WorldFact]
     public void Catalogue_entry_equals_Evaluate_for_every_fixture()
     {
         foreach (var fixture in Matrix)
@@ -98,7 +98,7 @@ public sealed class ActionCatalogueTests
         }
     }
 
-    [Fact]
+    [WorldFact]
     public void The_catalogue_publishes_the_food_body_when_the_pantry_has_food()
     {
         // GLF-74, the eat half: the dial has no shape for ConsumeItem, so the server publishes the body
@@ -120,7 +120,7 @@ public sealed class ActionCatalogueTests
         Assert.True(accepted.Allowed, accepted.RefusalCode);
     }
 
-    [Fact]
+    [WorldFact]
     public void An_unavailable_body_is_absent_not_a_body_of_zeroes()
     {
         // An empty pantry: no food body is published, and the dial is told why (never store 0 / qty 0).
@@ -135,7 +135,7 @@ public sealed class ActionCatalogueTests
         Assert.Null(eat.TargetPayload);
     }
 
-    [Fact]
+    [WorldFact]
     public void The_catalogue_publishes_the_purchase_body_it_would_accept()
     {
         // GLF-74, the buy half: the store, the item and the quantity are the server's, not the dial's.
@@ -162,7 +162,7 @@ public sealed class ActionCatalogueTests
         Assert.True(accepted.Allowed, accepted.RefusalCode);
     }
 
-    [Fact]
+    [WorldFact]
     public void An_unavailable_verb_carries_a_code_the_dial_can_render()
     {
         foreach (var fixture in Matrix)
@@ -184,7 +184,7 @@ public sealed class ActionCatalogueTests
         }
     }
 
-    [Fact]
+    [WorldFact]
     public void The_envelope_carries_the_shape_and_refusal_versions()
     {
         using var scenario = new Scenario();
@@ -201,7 +201,7 @@ public sealed class ActionCatalogueTests
         Assert.All(catalogue.Entries, entry => Assert.Equal(Tick, entry.AsOfTick));
     }
 
-    [Fact]
+    [WorldFact]
     public void A_catalogue_for_another_players_genos_refuses_every_kind_as_not_owner()
     {
         using var scenario = new Scenario();
@@ -217,7 +217,7 @@ public sealed class ActionCatalogueTests
         });
     }
 
-    [Fact]
+    [WorldFact]
     public void Home_verbs_commit_their_declared_span_in_seconds()
     {
         // Shower 100 ticks and UseToilet 33 are fixed; both land on CurrentAction.TimeRemaining in SECONDS
@@ -241,7 +241,7 @@ public sealed class ActionCatalogueTests
         }
     }
 
-    [Fact]
+    [WorldFact]
     public void Walking_to_a_named_building_commits_the_same_walk_GoToWork_does()
     {
         // GLF-85: one movement mechanism. The verb resolves a target and the apply half is ApplyWalk —
@@ -260,7 +260,7 @@ public sealed class ActionCatalogueTests
         Assert.Equal(entry, scenario.World.Get<MoveTarget>(scenario.Genos).Tile);
     }
 
-    [Fact]
+    [WorldFact]
     public void Sleep_ends_at_0630_and_a_full_day_is_9600_ticks_not_zero()
     {
         // The day is 9,600 ticks and 06:30 is tick 2,600. At tick 100 there are 2,500 ticks left; standing
@@ -282,7 +282,7 @@ public sealed class ActionCatalogueTests
         Assert.Equal(9600, onTheDot.DurationTicks);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_talk_commits_the_declared_span_in_seconds()
     {
         // 100 ticks at 20 ticks/s is 5 s on CurrentAction.TimeRemaining — the dial says 15 in-game min and
@@ -297,7 +297,7 @@ public sealed class ActionCatalogueTests
         Assert.Equal(5f, action.TimeRemaining, precision: 3);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_movement_verb_starts_the_walk_through_the_action_path()
     {
         // GLF-26: the dial has ONE commit path. The action path starts the walk through the same
@@ -321,7 +321,7 @@ public sealed class ActionCatalogueTests
             "the action path set a move target but never asked the pathfinder for a route");
     }
 
-    [Fact]
+    [WorldFact]
     public void A_movement_verb_without_a_live_map_never_reports_success()
     {
         // No pathfinder, no walk. Saying "world not ready" is the honest answer; reporting success for a
@@ -336,7 +336,7 @@ public sealed class ActionCatalogueTests
         Assert.Equal(PlayerRefusal.WorldNotReady.WireCode(), applied.Code);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_use_building_verb_enters_through_the_action_path()
     {
         // GLF-28: entering commits through the same UseBuildingCommand the hub's use-building intent uses,
@@ -352,7 +352,7 @@ public sealed class ActionCatalogueTests
         Assert.Equal(ActionType.Working, scenario.World.Get<CurrentAction>(scenario.Genos).Type);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_use_building_verb_refuses_a_building_that_is_no_longer_there()
     {
         // Between render and commit the building can go. That is invalid_state -> not_ready, not
@@ -366,7 +366,7 @@ public sealed class ActionCatalogueTests
         Assert.Equal(PlayerRefusal.InvalidState.WireCode(), applied.Code);
     }
 
-    [Fact]
+    [WorldFact]
     public void Offer_and_invitation_kinds_declare_no_action_length()
     {
         // GLF-27: durationTicks is the action's length, and the dial renders it as "how long this takes". An
@@ -391,7 +391,7 @@ public sealed class ActionCatalogueTests
         }
     }
 
-    [Fact]
+    [WorldFact]
     public void The_offer_and_invitation_surfaces_still_publish_their_expiry()
     {
         // The other half of GLF-27: zeroing the field would lose a fact a player can see if the lifetime were

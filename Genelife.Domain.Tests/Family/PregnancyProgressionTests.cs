@@ -14,7 +14,7 @@ namespace Genelife.UnitTests.Family;
 
 public class PregnancyProgressionTests
 {
-    [Fact]
+    [WorldFact]
     public void PrenatalCareIsChargedAndTransferred()
     {
         var context = new Context(wallet: Money.FromUnits(1_000m));
@@ -31,7 +31,7 @@ public class PregnancyProgressionTests
         Assert.Equal(PregnancyStatus.Active, data.Status);
     }
 
-    [Fact]
+    [WorldFact]
     public void NoFundsProducesArrearsAndHigherRiskWithoutNegativeMoney()
     {
         var context = new Context(wallet: Money.Zero);
@@ -47,7 +47,7 @@ public class PregnancyProgressionTests
         Assert.Equal(Money.Zero, context.Economy.Government.Balance);
     }
 
-    [Fact]
+    [WorldFact]
     public void DuePregnancyBecomesReadyForBirthWithoutAnotherCareCharge()
     {
         var context = new Context(wallet: Money.FromUnits(1_000m));
@@ -59,7 +59,7 @@ public class PregnancyProgressionTests
         Assert.Equal(Money.Zero, context.World.Get<Pregnancy>(pregnancy).CarePaid);
     }
 
-    [Fact]
+    [WorldFact]
     public void LossSetsStatusAndStartsCooldown()
     {
         var context = new Context(wallet: Money.FromUnits(1_000m));
@@ -75,7 +75,7 @@ public class PregnancyProgressionTests
             @event => @event is Genelife.Messages.Events.PregnancyLost);
     }
 
-    [Fact]
+    [WorldFact]
     public void MissingCarryingParentCancelsPregnancyWithoutThrowing()
     {
         var context = new Context(wallet: Money.FromUnits(1_000m));
@@ -87,7 +87,7 @@ public class PregnancyProgressionTests
         Assert.Equal(PregnancyStatus.Cancelled, context.World.Get<Pregnancy>(pregnancy).Status);
     }
 
-    [Fact]
+    [WorldFact]
     public void DeadOtherParentCancelsPregnancy()
     {
         var context = new Context(wallet: Money.FromUnits(1_000m));
@@ -102,7 +102,7 @@ public class PregnancyProgressionTests
             issue => issue.Name == "pregnancy.parents" && issue.Level == "Fail");
     }
 
-    [Fact]
+    [WorldFact]
     public void ReadyToBirthPregnancyIsCancelledWhenOtherParentDies()
     {
         var context = new Context(wallet: Money.FromUnits(1_000m));

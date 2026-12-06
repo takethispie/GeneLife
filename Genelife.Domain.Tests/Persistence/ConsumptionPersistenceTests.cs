@@ -8,7 +8,7 @@ namespace Genelife.UnitTests.Persistence;
 
 public class ConsumptionPersistenceTests
 {
-    [Fact]
+    [WorldFact]
     public void NetworksLinksMetersAndStockRoundTripExactly()
     {
         using var engine = new SimulationEngine();

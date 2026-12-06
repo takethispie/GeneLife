@@ -37,7 +37,7 @@ public class PassFrameworkTests
         return Convert.ToHexString(SHA256.HashData(bytes));
     }
 
-    [Fact]
+    [WorldFact]
     public void Pipeline_output_is_byte_identical_to_the_pinned_world()
     {
         var render = DeterminismHarness.Render(Context256(), PinnedPipeline, 32, ChunkOrder.RowMajor);
@@ -45,7 +45,7 @@ public class PassFrameworkTests
         Assert.Equal(Pinned256Digest, render.Surface.Sha256Hex());
     }
 
-    [Fact]
+    [WorldFact]
     public void Production_product_extent_tiles_are_the_pipeline_composition()
     {
         // At the product extent the pipeline world IS the world: the legacy lot contract is
@@ -81,7 +81,7 @@ public class PassFrameworkTests
         }
     }
 
-    [Fact]
+    [WorldFact]
     public void Below_the_product_extent_the_world_carries_the_legacy_lot_contract()
     {
         // Below the product extent the 16 km-calibrated pipeline cannot give the legacy lot
@@ -118,7 +118,7 @@ public class PassFrameworkTests
         return false;
     }
 
-    [Theory]
+    [WorldTheory]
     [InlineData(16)]
     [InlineData(32)]
     [InlineData(64)]
@@ -130,7 +130,7 @@ public class PassFrameworkTests
         Assert.Equal(Pinned256Digest, render.Surface.Sha256Hex());
     }
 
-    [Theory]
+    [WorldTheory]
     [InlineData(ChunkOrder.ColumnMajor, 0UL)]
     [InlineData(ChunkOrder.Shuffled, 1UL)]
     [InlineData(ChunkOrder.Shuffled, 2UL)]
@@ -147,7 +147,7 @@ public class PassFrameworkTests
         Assert.Equal(Pinned256Digest, other.Surface.Sha256Hex());
     }
 
-    [Fact]
+    [WorldFact]
     public void Chunk_buffer_rejects_a_write_outside_the_chunk()
     {
         var buffer = new ChunkBuffer(LayerIds.Tiles, new MapBounds(0, 0, 31, 31));
@@ -162,7 +162,7 @@ public class PassFrameworkTests
         Assert.Equal(1, buffer[31, 31]);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_pass_that_writes_outside_its_chunk_fails_at_the_write()
     {
         var pipeline = new PassPipeline([new OutOfChunkWritePass()]);
@@ -173,7 +173,7 @@ public class PassFrameworkTests
         Assert.Contains("Cross-chunk content must be emitted as a feature record", exception.Message);
     }
 
-    [Fact]
+    [WorldFact]
     public void Pipeline_rejects_out_of_order_pass_ids()
     {
         var exception = Assert.Throws<ArgumentException>(() =>
@@ -182,7 +182,7 @@ public class PassFrameworkTests
         Assert.Contains("strictly ascending", exception.Message);
     }
 
-    [Fact]
+    [WorldFact]
     public void Pipeline_rejects_two_writers_for_one_layer()
     {
         var exception = Assert.Throws<ArgumentException>(() =>
@@ -191,13 +191,13 @@ public class PassFrameworkTests
         Assert.Contains("more than one writer", exception.Message);
     }
 
-    [Fact]
+    [WorldFact]
     public void Pipeline_rejects_an_empty_pass_list()
     {
         Assert.Throws<ArgumentException>(() => new PassPipeline([]));
     }
 
-    [Fact]
+    [WorldFact]
     public void Pipeline_runs_passes_in_declared_order_and_shares_layers_within_the_chunk()
     {
         var first = new RecordingPass(new PassId(3), new LayerId(2), fill: 7);

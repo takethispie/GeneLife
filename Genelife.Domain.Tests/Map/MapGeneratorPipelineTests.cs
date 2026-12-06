@@ -10,7 +10,7 @@ namespace Genelife.UnitTests.Map;
 /// </summary>
 public class MapGeneratorPipelineTests
 {
-    [Fact]
+    [WorldFact]
     public void Production_pipeline_is_the_five_world_generation_passes_in_order()
     {
         var pipeline = MapGenerator.CreatePipeline();
@@ -28,7 +28,7 @@ public class MapGeneratorPipelineTests
         Assert.Equal(LayerIds.RasterTiles, pipeline.TerminalLayer);
     }
 
-    [Fact]
+    [WorldFact]
     public void Canvas_relative_relief_is_a_no_op_at_the_product_extent()
     {
         var product = MapGenerator.ResolveTerrainOptions(new MapOptions
@@ -40,7 +40,7 @@ public class MapGeneratorPipelineTests
         Assert.Equal(TerrainOptions.Default, product);
     }
 
-    [Fact]
+    [WorldFact]
     public void Canvas_relative_relief_scales_below_the_product_extent()
     {
         var small = MapGenerator.ResolveTerrainOptions(new MapOptions { Width = 512, Height = 512 });
@@ -51,7 +51,7 @@ public class MapGeneratorPipelineTests
         Assert.True(small.ReliefMaxMetres >= 2);
     }
 
-    [Fact]
+    [WorldFact]
     public void Below_the_product_extent_the_historical_classifier_is_the_world()
     {
         var options = new MapOptions { Width = 128, Height = 128, Seed = 12 };

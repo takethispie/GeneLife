@@ -9,7 +9,7 @@ namespace Genelife.UnitTests.Family;
 
 public class PregnancyDomainTests
 {
-    [Fact]
+    [WorldFact]
     public void StartCreatesNetworkIdActiveEntryAndHistory()
     {
         var context = new Context();
@@ -31,7 +31,7 @@ public class PregnancyDomainTests
         Assert.Equal(PregnancyStatus.Active, data.Status);
     }
 
-    [Fact]
+    [WorldFact]
     public void DuplicateActivePregnancyIsRejected()
     {
         var context = new Context();
@@ -47,7 +47,7 @@ public class PregnancyDomainTests
         Assert.Equal(PregnancyError.ActivePregnancy, error);
     }
 
-    [Fact]
+    [WorldFact]
     public void MinorAndDependentCarryingParentsAreRejected()
     {
         var context = new Context();
@@ -69,7 +69,7 @@ public class PregnancyDomainTests
         Assert.Equal(PregnancyError.Dependent, dependentError);
     }
 
-    [Fact]
+    [WorldFact]
     public void ResolveKeepsHistoryAndUpdatesIndex()
     {
         var context = new Context();
@@ -86,7 +86,7 @@ public class PregnancyDomainTests
         Assert.Equal(1_000, data.ResolvedTick);
     }
 
-    [Fact]
+    [WorldFact]
     public void RebuildRestoresActiveAndHistoricalLookups()
     {
         var context = new Context();

@@ -18,7 +18,7 @@ public sealed class WalkRouteTests
 {
     private static readonly int Cap = MovementOptions.Default.MaxPathLength;
 
-    [Fact]
+    [WorldFact]
     public void An_open_walk_routes_and_an_unroutable_one_is_refused_at_admission()
     {
         var world = World.Create();
@@ -44,7 +44,7 @@ public sealed class WalkRouteTests
         Assert.True(world.Get<MoveTarget>(genos).HasTarget);
     }
 
-    [Fact]
+    [WorldFact]
     public void Without_a_live_map_the_request_is_queued_exactly_as_before()
     {
         // Fixtures and mapless worlds cannot answer a route; they must keep the old asynchronous path.
@@ -59,7 +59,7 @@ public sealed class WalkRouteTests
         Assert.False(index.HasRoute(genos));
     }
 
-    [Fact]
+    [WorldFact]
     public void A_target_beyond_the_length_cap_is_refused_without_a_search()
     {
         // 2,000 tiles is inside the cap; 5,000 is not. Both are checked by FindRoute, and the far one is
@@ -78,7 +78,7 @@ public sealed class WalkRouteTests
         Assert.True(5_000 > Cap);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_dead_or_tileless_genos_is_unavailable_not_unroutable()
     {
         var world = World.Create();

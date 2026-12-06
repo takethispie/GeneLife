@@ -18,7 +18,7 @@ public class NeedFulfilmentReproTests
     private const float DeltaTime = 1f / 20f;
     private const int MaxTicks = 6000;
 
-    [Fact]
+    [WorldFact]
     public void Control_NoShift_ReachesFullHungerAndEnergy()
     {
         var r = Run(employed: false, hasConsumptionState: false, foodPurchased: false);
@@ -26,14 +26,14 @@ public class NeedFulfilmentReproTests
         Assert.True(r.ReachedEnergy, $"control energy: {r}");
     }
 
-    [Fact]
+    [WorldFact]
     public void Gate_NoFoodPurchase_BlocksHungerAtFull()
     {
         var r = Run(employed: false, hasConsumptionState: true, foodPurchased: false);
         Assert.False(r.ReachedHunger, $"hunger should be gated when food was not bought: {r}");
     }
 
-    [Fact]
+    [WorldFact]
     public void Employed_ReachesFullHungerAndEnergy()
     {
         var r = Run(employed: true, hasConsumptionState: true, foodPurchased: true);

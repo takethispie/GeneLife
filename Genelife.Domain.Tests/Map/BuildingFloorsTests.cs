@@ -23,7 +23,7 @@ public class BuildingFloorsTests
     /// A footprint is sized by <see cref="BuildingFootprints"/> to hold the whole programme on one
     /// storey, so every kind placed at its generated footprint is one storey.
     /// </summary>
-    [Theory]
+    [WorldTheory]
     [InlineData(BuildingKind.Residential, 30)]
     [InlineData(BuildingKind.Civic, 6)]
     [InlineData(BuildingKind.Office, 20)]
@@ -45,7 +45,7 @@ public class BuildingFloorsTests
     /// plate holds three units (3 tiles above the 9-tile lobby, one place per 5 tiles), the fourth
     /// unit moves the building to two storeys.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void A_floor_plate_stacks_extra_storeys_when_it_cannot_hold_the_places()
     {
         var plate = new Footprint(6, 4); // 24 tiles, minus the 9-tile lobby = 15 = 3 places
@@ -60,7 +60,7 @@ public class BuildingFloorsTests
     /// A school whose programme exceeds the largest footprint the generator may place (the 23x23
     /// clamp in <see cref="BuildingFootprints.MaxDimension"/>) spills onto a second storey.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void A_clamped_school_footprint_is_two_storeys()
     {
         var footprint = BuildingFootprints.ForSchool(115);
@@ -71,7 +71,7 @@ public class BuildingFloorsTests
     }
 
     /// <summary>Defensive inputs still publish a floor count, never 0 and never a negative.</summary>
-    [Fact]
+    [WorldFact]
     public void Empty_inputs_still_yield_one_storey()
     {
         Assert.Equal(1, BuildingFloors.For(BuildingKind.Residential, new Footprint(0, 0), 0));
@@ -84,7 +84,7 @@ public class BuildingFloorsTests
     /// The acceptance bound: the whole building index of a freshly generated world carries a
     /// non-null integer floor count of at least one for every placed building.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public async Task Every_building_of_a_fresh_world_publishes_a_floor_count()
     {
         using var manager = await FreshWorldAsync(seed: 21, population: 40);
@@ -102,7 +102,7 @@ public class BuildingFloorsTests
     /// The single-id read (what the client's detail fetch uses) publishes the same count the whole
     /// index does.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public async Task A_single_building_read_publishes_the_same_floor_count()
     {
         using var manager = await FreshWorldAsync(seed: 22, population: 40);
@@ -118,7 +118,7 @@ public class BuildingFloorsTests
     }
 
     /// <summary>Same seed, same world, same storey count: the derivation holds no hidden state.</summary>
-    [Fact]
+    [WorldFact]
     public async Task Floor_counts_are_stable_across_two_generations_of_the_same_seed()
     {
         using var first = await FreshWorldAsync(seed: 23, population: 40);
@@ -146,7 +146,7 @@ public class BuildingFloorsTests
     /// An older server omits <c>floors</c>; the client's <c>BuildingDetailStore</c> then reads null
     /// and reports "no floor data" instead of the building having zero storeys.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void A_payload_without_floors_deserialises_as_null()
     {
         const string older =
@@ -159,7 +159,7 @@ public class BuildingFloorsTests
     }
 
     /// <summary>The key on the wire is exactly <c>floors</c> — the name the client already reads.</summary>
-    [Fact]
+    [WorldFact]
     public void The_published_key_is_floors()
     {
         var json = JsonSerializer.Serialize(

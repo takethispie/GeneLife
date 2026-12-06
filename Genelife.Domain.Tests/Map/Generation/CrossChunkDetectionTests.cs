@@ -30,7 +30,7 @@ public class CrossChunkDetectionTests
         return DeterminismHarness.Render(context, new PassPipeline([rogue]), chunkSize, order, surface, shuffleSeed);
     }
 
-    [Fact]
+    [WorldFact]
     public void Pass_order_shuffle_test_detects_a_pass_that_writes_outside_its_chunk()
     {
         var rowMajor = RenderRogue(ChunkOrder.RowMajor, 32);
@@ -42,7 +42,7 @@ public class CrossChunkDetectionTests
         Assert.False(string.IsNullOrEmpty(difference));
     }
 
-    [Fact]
+    [WorldFact]
     public void Chunk_size_independence_test_detects_a_pass_that_writes_outside_its_chunk()
     {
         var chunks16 = RenderRogue(ChunkOrder.RowMajor, 16);
@@ -54,7 +54,7 @@ public class CrossChunkDetectionTests
         Assert.False(string.IsNullOrEmpty(difference));
     }
 
-    [Fact]
+    [WorldFact]
     public void The_same_comparisons_pass_for_the_pinned_final_pass()
     {
         // Control for the two tests above: the honest pipeline under the same

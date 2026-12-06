@@ -14,7 +14,7 @@ namespace Genelife.UnitTests.Map;
 /// </summary>
 public class WorldScaleGuardRuleTests
 {
-    [Fact]
+    [WorldFact]
     public void The_historical_5000_in_256x256_world_is_rejected()
     {
         var verdict = WorldScaleGuardTests.Describe(width: 256, height: 256, population: 5000);
@@ -23,7 +23,7 @@ public class WorldScaleGuardRuleTests
         Assert.Contains("256x256 population 5000", verdict);
     }
 
-    [Fact]
+    [WorldFact]
     public void The_accepted_fixture_on_a_cramped_extent_is_allowed()
     {
         // The PO ruling (t_2b3900e0): keep the 256x256 geometry, drop the population well
@@ -34,7 +34,7 @@ public class WorldScaleGuardRuleTests
             width: 256, height: 256, population: WorldPopulation.Default / 10));
     }
 
-    [Fact]
+    [WorldFact]
     public void The_product_world_itself_is_allowed()
     {
         Assert.Null(WorldScaleGuardTests.Describe(
@@ -43,7 +43,7 @@ public class WorldScaleGuardRuleTests
             WorldPopulation.Default));
     }
 
-    [Fact]
+    [WorldFact]
     public void The_product_population_on_a_cramped_extent_is_rejected()
     {
         // The same population the product runs, on any smaller extent, is denser than the product.
@@ -53,14 +53,14 @@ public class WorldScaleGuardRuleTests
             WorldPopulation.Default));
     }
 
-    [Fact]
+    [WorldFact]
     public void An_over_maximum_population_is_a_rejection_test_not_a_world()
     {
         // MapCreationEndpointTests posts 9000 to prove the API rejects it; nothing is ever created.
         Assert.Null(WorldScaleGuardTests.Describe(width: 128, height: 128, population: 9000));
     }
 
-    [Fact]
+    [WorldFact]
     public void Small_fixtures_below_the_large_population_floor_stay_legitimate()
     {
         // Small extents with tiny populations are placement/extent fixtures — the guard does not

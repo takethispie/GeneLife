@@ -8,7 +8,7 @@ namespace Genelife.UnitTests.Map;
 
 public class MovementTests
 {
-    [Fact]
+    [WorldFact]
     public void Pathfinding_and_movement_walk_a_genos_to_the_target()
     {
         using var world = World.Create();
@@ -36,7 +36,7 @@ public class MovementTests
         Assert.False(world.Get<MoveTarget>(genos).HasTarget);
     }
 
-    [Fact]
+    [WorldFact]
     public void Spawner_chooses_a_walkable_tile()
     {
         using var world = World.Create();

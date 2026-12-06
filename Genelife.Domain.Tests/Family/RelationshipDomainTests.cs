@@ -7,7 +7,7 @@ namespace Genelife.UnitTests.Family;
 
 public class RelationshipDomainTests
 {
-    [Fact]
+    [WorldFact]
     public void PartnerPairCreatesMirroredEdgesAndIndexEntries()
     {
         var (world, index, service, a, b) = Setup();
@@ -22,7 +22,7 @@ public class RelationshipDomainTests
         Assert.True(index.TryGetEdge(b, a, RelationshipKind.Partner, out _));
     }
 
-    [Fact]
+    [WorldFact]
     public void ParentPairCreatesParentAndChildMirror()
     {
         var (world, index, service, parent, child) = Setup();
@@ -36,7 +36,7 @@ public class RelationshipDomainTests
         Assert.True(world.Has<Relationship>(index.Edges.First()));
     }
 
-    [Fact]
+    [WorldFact]
     public void DuplicateAndSelfEdgesAreRejected()
     {
         var (_, _, service, a, b) = Setup();
@@ -51,7 +51,7 @@ public class RelationshipDomainTests
         Assert.Equal(RelationshipError.SelfEdge, self);
     }
 
-    [Fact]
+    [WorldFact]
     public void SecondActivePartnerIsRejected()
     {
         var (_, _, service, a, b, c) = SetupThree();
@@ -62,7 +62,7 @@ public class RelationshipDomainTests
         Assert.Equal(RelationshipError.SecondPartner, error);
     }
 
-    [Fact]
+    [WorldFact]
     public void AncestryCycleIsRejected()
     {
         var (_, _, service, a, b, c) = SetupThree();
@@ -73,7 +73,7 @@ public class RelationshipDomainTests
         Assert.Equal(RelationshipError.AncestryCycle, error);
     }
 
-    [Fact]
+    [WorldFact]
     public void EndingPartnershipKeepsHistoricalExPartnerEdges()
     {
         var (_, index, service, a, b) = Setup();
@@ -87,7 +87,7 @@ public class RelationshipDomainTests
         Assert.True(index.TryGetEdge(b, a, RelationshipKind.ExPartner, out _));
     }
 
-    [Fact]
+    [WorldFact]
     public void RemovingGenosEdgesRemovesMirrorsAndLeavesNoStaleIndex()
     {
         var (world, index, service, a, b) = Setup();
@@ -102,7 +102,7 @@ public class RelationshipDomainTests
         Assert.Equal(0, components);
     }
 
-    [Fact]
+    [WorldFact]
     public void RebuildRestoresTheIndexFromComponents()
     {
         var (world, index, service, a, b) = Setup();
@@ -117,7 +117,7 @@ public class RelationshipDomainTests
         Assert.Equal([b], index.PartnersOf(a));
     }
 
-    [Fact]
+    [WorldFact]
     public void IndexRelationshipsAreOrderedByNetworkId()
     {
         var world = World.Create();
@@ -137,7 +137,7 @@ public class RelationshipDomainTests
     }
 
 
-    [Fact]
+    [WorldFact]
     public void RemovingAnEdgeNotifiesBothMirrors()
     {
         var (_, _, service, a, b) = Setup();

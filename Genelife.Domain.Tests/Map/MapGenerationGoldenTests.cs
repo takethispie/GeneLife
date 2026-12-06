@@ -90,7 +90,7 @@ public class MapGenerationGoldenTests
         return Convert.ToHexString(SHA256.HashData(bytes));
     }
 
-    [Fact]
+    [WorldFact]
     public void TwoFiftySix_world_is_unchanged()
     {
         // Pins the historical 256x256 world explicitly: the product default
@@ -107,7 +107,7 @@ public class MapGenerationGoldenTests
         Assert.Equal(9, map.SpawnPoints.Count);
     }
 
-    [Fact]
+    [WorldFact]
     public void Small_world_with_custom_generation_options_is_unchanged()
     {
         var map = new MapGenerator().Generate(
@@ -121,7 +121,7 @@ public class MapGenerationGoldenTests
         Assert.Equal(9, map.SpawnPoints.Count);
     }
 
-    [Fact]
+    [WorldFact]
     public void Small_world_with_default_generation_options_is_unchanged()
     {
         var map = new MapGenerator().Generate(new MapOptions { Seed = 42, Width = 64, Height = 64 });
@@ -132,7 +132,7 @@ public class MapGenerationGoldenTests
         Assert.Equal(4, map.Lots.Count);
     }
 
-    [Fact]
+    [WorldFact]
     public void Water_free_world_is_unchanged()
     {
         var map = new MapGenerator().Generate(
@@ -218,7 +218,7 @@ public class MapGenerationGoldenTests
     /// still the world.
     /// </para>
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void Signature_is_a_pure_function_of_the_generator_spec()
     {
         var map = new MapGenerator().Generate(
@@ -247,8 +247,17 @@ public class MapGenerationGoldenTests
     /// plane plus the band working set). That is the accepted trade of the ticket: the cost moved from
     /// every chunk read to boot, and the owner measures it by hand instead of gating on it here.
     /// </para>
+    ///
+    /// <para>
+    /// <b>Scenario, not fast loop.</b> It asserts product-extent geometry — the plane's tile count is
+    /// 16,000², the band count is derived from 16,000, and a tile one past the edge must be empty — so
+    /// shrinking it would change what it asserts. It is also the single most expensive test in the
+    /// project (a full bulk run at the product extent, 213-217 s of CPU), which is exactly why it
+    /// belongs in the Scenario tier and not in the unit gate.
+    /// </para>
     /// </summary>
-    [Fact]
+    [ScenarioFact]
+    [Trait("Category", "Scenario")]
     public void Product_world_is_generated_as_one_dense_plane()
     {
         var map = new MapGenerator().Generate(

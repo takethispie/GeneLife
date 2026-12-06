@@ -7,7 +7,7 @@ namespace Genelife.UnitTests.Systems;
 
 public class ActionSystemTests
 {
-    [Fact]
+    [WorldFact]
     public void Update_SleepingRestoresEnergy()
     {
         var world = World.Create();
@@ -23,7 +23,7 @@ public class ActionSystemTests
         Assert.Equal(55f, needs.Energy, 3);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_ShoweringFillsHygieneImmediately()
     {
         var world = World.Create();
@@ -44,7 +44,7 @@ public class ActionSystemTests
         Assert.Equal(9f, action.TimeRemaining, 3);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_EatingRestoresHunger()
     {
         var world = World.Create();
@@ -60,7 +60,7 @@ public class ActionSystemTests
         Assert.Equal(58f, needs.Hunger, 3);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_UsingToiletRestoresBladder()
     {
         var world = World.Create();
@@ -76,7 +76,7 @@ public class ActionSystemTests
         Assert.Equal(65f, needs.Bladder, 3);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_IdleDoesNothing()
     {
         var world = World.Create();
@@ -95,7 +95,7 @@ public class ActionSystemTests
         Assert.Equal(50f, needs.Bladder);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_CompletesActionAndReturnsToIdle()
     {
         var world = World.Create();
@@ -112,7 +112,7 @@ public class ActionSystemTests
         Assert.Equal(0f, action.TimeRemaining);
     }
 
-    [Theory]
+    [WorldTheory]
     [InlineData(ActionType.Sleeping)]
     [InlineData(ActionType.Showering)]
     [InlineData(ActionType.Eating)]
@@ -135,7 +135,7 @@ public class ActionSystemTests
         Assert.Equal(actionType == ActionType.UsingToilet ? 100f : 40f, needs.Bladder);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_ClampsNeedAtHundred()
     {
         var world = World.Create();

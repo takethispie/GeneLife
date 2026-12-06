@@ -8,7 +8,7 @@ namespace Genelife.UnitTests.Repositories;
 
 public class NetworkIdRepositoryTests
 {
-    [Fact]
+    [WorldFact]
     public void GenosRepository_Add_AssignsNetworkIdToStatus()
     {
         var world = World.Create();
@@ -23,7 +23,7 @@ public class NetworkIdRepositoryTests
         Assert.True(world.IsAlive(entity));
     }
 
-    [Fact]
+    [WorldFact]
     public void CompanyRepository_AddGetAndGetAll_UseNetworkId()
     {
         var world = World.Create();
@@ -41,7 +41,7 @@ public class NetworkIdRepositoryTests
         Assert.Equal(networkId.Value, all.NetworkId);
     }
 
-    [Fact]
+    [WorldFact]
     public void CompanyRepository_Get_UnknownNetworkId_ReturnsNull()
     {
         var world = World.Create();

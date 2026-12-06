@@ -50,7 +50,7 @@ public class EstateSettlementDigestTests
         "EstateSettled { GenosNetworkId = 8, AssetsCents = 20000, DebtsCents = 0, FuneralCents = 10000, " +
         "TaxCents = 0, DistributedCents = 0, EscheatCents = 10000, Heirs = 0, Tick = 10 }]";
 
-    [Fact]
+    [WorldFact]
     public void MonthOfDeaths_DrainsTheSameLedgerWalletsAndEvents()
     {
         var world = World.Create();

@@ -31,10 +31,16 @@ public class InitialPopulationSpreadTests
     private const int DefaultHalfW = 40;
     private const int DefaultHalfH = 22;
 
-    [Fact]
+    /// <summary>
+    /// <b>Scenario, not fast loop:</b> "the ruled world" is the product extent (16,000², 5,000 lives),
+    /// which is minutes of CPU since generation became eager (PR #339). The assertion is about that
+    /// world, so it is tagged and opted in rather than shrunk.
+    /// </summary>
+    [ScenarioFact]
+    [Trait("Category", "Scenario")]
     public async Task Ruled_world_population_occupies_distinct_tiles_in_settlements()
     {
-        var engine = await BootAsync(RuledExtent, RuledExtent, RuledPopulation, seed: 76);
+        var engine = await BootAsync(RuledExtent, RuledExtent, RuledPopulation, seed: 76, allowProductExtent: true);
 
         var tiles = Tiles(engine);
 
@@ -52,10 +58,16 @@ public class InitialPopulationSpreadTests
             $"only {capital}/{RuledPopulation} agents were in the capital");
     }
 
-    [Fact]
+    /// <summary>
+    /// <b>Scenario, not fast loop</b> for the same reason as
+    /// <see cref="Ruled_world_population_occupies_distinct_tiles_in_settlements"/>: the view being
+    /// asserted is a window on the product-extent world.
+    /// </summary>
+    [ScenarioFact]
+    [Trait("Category", "Scenario")]
     public async Task The_clients_default_view_at_the_city_is_dense_with_individual_markers()
     {
-        var engine = await BootAsync(RuledExtent, RuledExtent, RuledPopulation, seed: 76);
+        var engine = await BootAsync(RuledExtent, RuledExtent, RuledPopulation, seed: 76, allowProductExtent: true);
 
         var tiles = Tiles(engine);
 
@@ -69,7 +81,7 @@ public class InitialPopulationSpreadTests
             $"the default view at the city held only {inView} agents");
     }
 
-    [Fact]
+    [ScenarioFact]
     public async Task Every_placed_genos_stands_on_a_walkable_tile()
     {
         var engine = await BootAsync(2048, 2048, 900, seed: 11);
@@ -90,7 +102,7 @@ public class InitialPopulationSpreadTests
         });
     }
 
-    [Fact]
+    [ScenarioFact]
     public async Task Placement_is_deterministic_for_the_same_seed()
     {
         var a = await PositionsAsync(1024, 1024, 400, seed: 5);
@@ -99,7 +111,7 @@ public class InitialPopulationSpreadTests
         Assert.Equal(a, b);
     }
 
-    [Fact]
+    [ScenarioFact]
     public void Settlement_placement_is_a_pure_function_that_stays_in_a_settlement()
     {
         using var world = World.Create();
@@ -153,9 +165,10 @@ public class InitialPopulationSpreadTests
             return tiles;
         });
 
-    private static async Task<SimulationEngine> BootAsync(int width, int height, int population, int seed)
+    private static async Task<SimulationEngine> BootAsync(
+        int width, int height, int population, int seed, bool allowProductExtent = false)
     {
-        var engine = new SimulationEngine();
+        var engine = new SimulationEngine { AllowProductExtent = allowProductExtent };
         var manager = new SimulationManager(engine, new InMemorySnapshotStore());
         manager.StartSimulation();
         await manager.CreateMap(

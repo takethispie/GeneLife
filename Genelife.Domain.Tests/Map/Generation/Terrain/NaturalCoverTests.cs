@@ -25,7 +25,7 @@ public class NaturalCoverTests
 
     private static readonly PassContext Context = PassContext.ForZonedWorld(Options);
 
-    [Fact]
+    [WorldFact]
     public void The_cover_is_resolved_per_tile_not_read_off_the_region_map()
     {
         var terrain = Context.Terrain!;
@@ -52,7 +52,7 @@ public class NaturalCoverTests
             + "the cover is not being resolved at the tile");
     }
 
-    [Fact]
+    [WorldFact]
     public void The_cover_is_a_pure_function_of_the_seed_and_the_coordinate()
     {
         var again = PassContext.ForZonedWorld(Options);
@@ -70,7 +70,7 @@ public class NaturalCoverTests
         }
     }
 
-    [Fact]
+    [WorldFact]
     public void A_zone_can_change_inside_a_64_tile_chunk()
     {
         // The shipped zone is quantised to the zoning lattice, so this is the measurable form of

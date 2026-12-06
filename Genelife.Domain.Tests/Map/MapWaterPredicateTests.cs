@@ -20,7 +20,7 @@ public class MapWaterPredicateTests
 {
     private static int Spacing(MapGenerationOptions options) => Math.Max(4, options.RoadSpacing);
 
-    [Fact]
+    [WorldFact]
     public void Expected_water_fraction_matches_the_configured_fraction()
     {
         // 2048x2048 = 4.19e6 tiles: a 10% tolerance is ~30x the sampling noise of
@@ -41,7 +41,7 @@ public class MapWaterPredicateTests
         Assert.InRange(water, target * 0.9, target * 1.1);
     }
 
-    [Fact]
+    [WorldFact]
     public void Water_is_dry_in_the_centre_spawn_region()
     {
         var options = new MapOptions { Seed = 5, Width = 256, Height = 256 };
@@ -59,7 +59,7 @@ public class MapWaterPredicateTests
         Assert.True(CountWater(map) > 0);
     }
 
-    [Fact]
+    [WorldFact]
     public void Water_never_lands_inside_a_lot_interior()
     {
         // A lot is a buildable parcel; a water tile on it makes it unbuildable.
@@ -85,7 +85,7 @@ public class MapWaterPredicateTests
         Assert.True(water > 0, "the fixture must actually contain water");
     }
 
-    [Fact]
+    [WorldFact]
     public void Water_is_a_pure_function_of_the_coordinate()
     {
         var options = new MapOptions { Seed = 3, Width = 512, Height = 512 };
@@ -118,7 +118,7 @@ public class MapWaterPredicateTests
     /// pipeline — the water is a function, not a world-sized table.
     /// </para>
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void Product_world_plans_water_and_a_far_chunk_is_decided_from_its_coordinate()
     {
         var options = new MapOptions { Seed = 1, Width = MapOptions.Default.Width, Height = MapOptions.Default.Height };

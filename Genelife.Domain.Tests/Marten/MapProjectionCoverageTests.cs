@@ -10,7 +10,7 @@ namespace Genelife.UnitTests.Marten;
 /// </summary>
 public class MapProjectionCoverageTests
 {
-    [Fact]
+    [WorldFact]
     public void EveryDurableMapEventHasAProjectionHandler()
     {
         var handled = typeof(MapProjection).Assembly.GetTypes()

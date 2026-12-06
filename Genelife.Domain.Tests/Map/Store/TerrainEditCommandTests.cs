@@ -136,7 +136,7 @@ public class TerrainEditCommandTests
     /// The card's first acceptance: for each of the four bad commands, the journal length, every chunk
     /// revision and <see cref="ChunkStore.EditRevision"/> are unchanged after the call.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void A_rejected_command_appends_nothing()
     {
         var cases = new (string Name, Func<TerrainEditService, TerrainEditResult> Run, TerrainEditRefusalCode Code)[]
@@ -197,7 +197,7 @@ public class TerrainEditCommandTests
     /// deleting the ground-cover check makes <see cref="A_rejected_command_appends_nothing"/> and this
     /// test fail together.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void Every_tile_value_is_either_a_ground_cover_or_refused_by_name()
     {
         var allowed = new HashSet<TileFlags>
@@ -248,7 +248,7 @@ public class TerrainEditCommandTests
     /// Water is world-owned and the refusal must say so, not just "bad value" — the PO ruling is enforced
     /// in the command, so the message is part of the contract the caller reads.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void A_water_value_is_refused_by_name_and_explains_why()
     {
         var store = NewStore();
@@ -267,7 +267,7 @@ public class TerrainEditCommandTests
     /// An inverted rectangle is its own refusal (<c>invalid-rect</c>), distinct from "outside the world",
     /// and appends nothing.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void An_inverted_rect_is_refused_as_invalid_rect()
     {
         var store = NewStore();
@@ -285,7 +285,7 @@ public class TerrainEditCommandTests
     /// The area cap is stated and enforced: one command paints at most 64×64 = 4 096 tiles = one chunk.
     /// Exactly-at-cap is accepted.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void The_area_cap_is_one_chunk()
     {
         Assert.Equal(ChunkStore.TilesPerChunk, TerrainEditService.MaxTilesPerCommand);
@@ -316,7 +316,7 @@ public class TerrainEditCommandTests
     /// since the previous revision names <b>exactly</b> the touched chunks (no more, no fewer), the
     /// materialised chunk carries the new tiles AND the bumped revision, and the spec hash is unchanged.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void An_accepted_command_is_coherent_end_to_end()
     {
         var store = NewStore();
@@ -386,7 +386,7 @@ public class TerrainEditCommandTests
     /// that moves no revision — so a client polling the versions endpoint is not woken by a command that
     /// changed nothing.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void A_repaint_of_the_same_value_appends_nothing()
     {
         var store = NewStore();
@@ -414,7 +414,7 @@ public class TerrainEditCommandTests
     /// the painted value in the opaque parameter — and it rides the appended deltas. The undo mechanism
     /// is deliberately not built; the record is.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void Every_delta_records_the_command_intent()
     {
         var store = NewStore();
@@ -446,7 +446,7 @@ public class TerrainEditCommandTests
     /// The edit survives a materialise round trip <b>with and without compaction</b>: reading the chunk
     /// returns the painted tiles before a bake, after a bake, and after a second (idempotent) bake.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void The_edit_survives_a_materialise_round_trip_with_and_without_compaction()
     {
         var store = NewStore();
@@ -491,7 +491,7 @@ public class TerrainEditCommandTests
     /// independent oracle — the base with the last accepted paint per tile applied. This is the test that
     /// catches delta ordering and compaction bugs.
     /// </summary>
-    [Theory]
+    [WorldTheory]
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
@@ -583,7 +583,7 @@ public class TerrainEditCommandTests
     /// <see cref="TileFlags.None"/> and never throws, and a command that reaches outside is refused with
     /// the interior tiles untouched — the write path never clips into the world.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void Out_of_bounds_silence_holds_on_every_edge_and_corner()
     {
         var store = NewStore();
@@ -651,7 +651,7 @@ public class TerrainEditCommandTests
     /// A write path that touches one tile of an otherwise valid rect across a chunk boundary lands in
     /// both chunks, and the command layer invalidates exactly those (the callback a TileGrid hangs off).
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void A_rect_across_a_chunk_boundary_reports_every_touched_chunk()
     {
         var invalidated = new List<MapBounds>();

@@ -14,7 +14,7 @@ namespace Genelife.UnitTests.Causes;
 
 public class CauseReadModelTests
 {
-    [Fact]
+    [WorldFact]
     public void Build_emits_meal_and_money_facts_without_prose()
     {
         var world = World.Create();
@@ -49,7 +49,7 @@ public class CauseReadModelTests
         Assert.Equal(1_050, ledgerFact.SinceTick);
     }
 
-    [Fact]
+    [WorldFact]
     public void Build_states_homelessness_as_a_raw_fact_and_invents_no_tenure()
     {
         var world = World.Create();
@@ -67,7 +67,7 @@ public class CauseReadModelTests
         Assert.DoesNotContain(facts, f => f.Code == CauseCodes.LedgerEntry);
     }
 
-    [Fact]
+    [WorldFact]
     public void Build_uses_the_contract_code_set_only()
     {
         var contractCodes = typeof(CauseCodes)

@@ -4,7 +4,7 @@ namespace Genelife.UnitTests.Social;
 
 public class SocialGraphTests
 {
-    [Fact]
+    [WorldFact]
     public void AcceptingAFriendRequestCreatesMirroredEdgesAndRejectsDuplicates()
     {
         var graph = new SocialGraphService();
@@ -26,7 +26,7 @@ public class SocialGraphTests
         Assert.Equal("self_edge", graph.AddFriend("carol", "carol", tick: 3).Code);
     }
 
-    [Fact]
+    [WorldFact]
     public void OnlyTheTargetCanRespondAndDeclineStartsACooldown()
     {
         var graph = new SocialGraphService(new SocialGraphOptions
@@ -47,7 +47,7 @@ public class SocialGraphTests
         Assert.True(graph.RequestFriend("alice", "bob", tick: 54).Accepted);
     }
 
-    [Fact]
+    [WorldFact]
     public void FriendRequestsExpireLazily()
     {
         var graph = new SocialGraphService(new SocialGraphOptions
@@ -63,7 +63,7 @@ public class SocialGraphTests
         Assert.Empty(graph.Overview("bob", tick: 20).IncomingRequests);
     }
 
-    [Fact]
+    [WorldFact]
     public void BlocksAreSymmetricCancelRequestsAndRemoveFriendship()
     {
         var graph = new SocialGraphService();
@@ -84,7 +84,7 @@ public class SocialGraphTests
         Assert.False(graph.IsBlocked("bob", "alice"));
     }
 
-    [Fact]
+    [WorldFact]
     public void BlockCancelsPendingRequestsInBothDirections()
     {
         var graph = new SocialGraphService();
@@ -106,7 +106,7 @@ public class SocialGraphTests
             graph.AdminRequests().Single(request => request.Id == inbound.Request!.Id).Status);
     }
 
-    [Fact]
+    [WorldFact]
     public void MutesAreOneDirectionalAndDoNotBlockOrEndFriendship()
     {
         var graph = new SocialGraphService();
@@ -123,7 +123,7 @@ public class SocialGraphTests
         Assert.False(graph.IsMuted("alice", "bob"));
     }
 
-    [Fact]
+    [WorldFact]
     public void ReportsCaptureEvidenceAndAreIdempotentWithinTheWindow()
     {
         var graph = new SocialGraphService(new SocialGraphOptions
@@ -151,7 +151,7 @@ public class SocialGraphTests
             "alice", "alice", ReportReason.Other, null, null, tick: 12).Code);
     }
 
-    [Fact]
+    [WorldFact]
     public void AdminCanReadAndResolveReports()
     {
         var graph = new SocialGraphService();
@@ -164,7 +164,7 @@ public class SocialGraphTests
         Assert.False(graph.SetReportStatus(Guid.NewGuid(), ReportStatus.Dismissed));
     }
 
-    [Fact]
+    [WorldFact]
     public void SnapshotRoundTripIsExactAndDoubleRestoreIsIdempotent()
     {
         var graph = new SocialGraphService();

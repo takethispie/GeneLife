@@ -15,7 +15,7 @@ public class GenosActionLedgerTests
 {
     private const long Day = 2880;
 
-    [Fact]
+    [WorldFact]
     public void A_completed_action_is_closed_at_the_tick_the_next_action_starts()
     {
         var ledger = new GenosActionLedger();
@@ -30,7 +30,7 @@ public class GenosActionLedgerTests
         Assert.False(ledger.HasOpen);
     }
 
-    [Fact]
+    [WorldFact]
     public void An_action_that_never_completes_is_closed_at_its_duration()
     {
         var ledger = new GenosActionLedger();
@@ -51,7 +51,7 @@ public class GenosActionLedgerTests
         Assert.Equal(140, entry.EndTick);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_late_completion_cannot_stretch_a_span_past_its_expected_end()
     {
         var ledger = new GenosActionLedger();
@@ -64,7 +64,7 @@ public class GenosActionLedgerTests
         Assert.Equal(140, entry.EndTick);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_duration_less_action_runs_until_the_action_actually_changes()
     {
         var ledger = new GenosActionLedger();
@@ -88,7 +88,7 @@ public class GenosActionLedgerTests
         Assert.Equal(575, entry.EndTick);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_span_that_learns_its_duration_a_tick_late_keeps_its_start_and_gains_its_end()
     {
         var ledger = new GenosActionLedger();
@@ -106,7 +106,7 @@ public class GenosActionLedgerTests
         Assert.Equal(175, ledger.OpenExpectedEndTick);
     }
 
-    [Fact]
+    [WorldFact]
     public void Learning_the_duration_does_not_splice_a_second_span_at_the_expected_end()
     {
         var ledger = new GenosActionLedger();
@@ -127,7 +127,7 @@ public class GenosActionLedgerTests
         Assert.Equal(175, entry.EndTick);
     }
 
-    [Fact]
+    [WorldFact]
     public void Pruning_drops_the_previous_day_and_the_strip_starts_empty()
     {
         var ledger = new GenosActionLedger();
@@ -150,7 +150,7 @@ public class GenosActionLedgerTests
         Assert.Equal(Day + 90, entry.EndTick);
     }
 
-    [Fact]
+    [WorldFact]
     public void An_open_span_started_yesterday_survives_the_rollover_as_the_current_action()
     {
         var ledger = new GenosActionLedger();
@@ -164,7 +164,7 @@ public class GenosActionLedgerTests
         Assert.Empty(ledger.Closed);
     }
 
-    [Fact]
+    [WorldFact]
     public void The_store_only_answers_for_genoses_the_world_has_seen()
     {
         var store = new GenosActionLedgerStore();
@@ -186,7 +186,7 @@ public class GenosActionLedgerTests
     /// End to end over a real ticking world: the ledger fills with closed spans carrying real ticks and
     /// keeps the action in flight as the current span.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void A_running_world_fills_the_day_ledger_with_real_spans()
     {
         using var engine = NewEngine(seed: 20261202, extent: 256);
@@ -217,7 +217,7 @@ public class GenosActionLedgerTests
             day.Entries.Select(e => e.StartTick));
     }
 
-    [Fact]
+    [WorldFact]
     public void A_live_genos_with_nothing_recorded_yet_gets_an_empty_day_not_a_404()
     {
         using var engine = NewEngine(seed: 5, extent: 256);
@@ -233,7 +233,7 @@ public class GenosActionLedgerTests
         Assert.Equal(day.AsOfTick - day.AsOfTick % day.TicksPerDay, day.DayStartTick);
     }
 
-    [Fact]
+    [WorldFact]
     public void An_unknown_genos_has_no_day()
     {
         using var engine = NewEngine(seed: 3, extent: 256);

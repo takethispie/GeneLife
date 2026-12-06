@@ -32,7 +32,7 @@ public class ChunkVersionGridTests
         return tiles;
     }
 
-    [Fact]
+    [WorldFact]
     public void Dense_grid_is_row_major_and_zero_for_a_fresh_world()
     {
         var store = new ChunkStore(Bounds, BaseChunk);
@@ -52,7 +52,7 @@ public class ChunkVersionGridTests
         Assert.All(versions.Grid, row => Assert.All(row, revision => Assert.Equal(0, revision)));
     }
 
-    [Fact]
+    [WorldFact]
     public void An_explicit_zero_since_asks_for_the_dense_grid()
     {
         var store = new ChunkStore(Bounds, BaseChunk);
@@ -67,7 +67,7 @@ public class ChunkVersionGridTests
         Assert.Equal(1, versions.Now);
     }
 
-    [Fact]
+    [WorldFact]
     public void One_write_moves_exactly_one_chunk_and_the_diff_names_it()
     {
         var store = new ChunkStore(Bounds, BaseChunk);
@@ -117,7 +117,7 @@ public class ChunkVersionGridTests
         Assert.Null(idle.Changed);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_15x10_dense_grid_stays_under_a_kilobyte_of_json()
     {
         var store = new ChunkStore(Bounds, BaseChunk);
@@ -134,7 +134,7 @@ public class ChunkVersionGridTests
         Assert.True(json.Length <= 1024, $"a 15x10 dense grid costs {json.Length} B: {json}");
     }
 
-    [Fact]
+    [WorldFact]
     public void A_world_without_a_chunk_store_reports_zero_revisions_rather_than_failing()
     {
         // A world restored from bytes has no store yet (P4's business); the honest answer is
@@ -149,7 +149,7 @@ public class ChunkVersionGridTests
         Assert.Null(diff.Changed);
     }
 
-    [Fact]
+    [WorldFact]
     public void An_inverted_range_is_rejected()
     {
         var store = new ChunkStore(Bounds, BaseChunk);

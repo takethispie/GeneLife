@@ -7,7 +7,7 @@ namespace Genelife.UnitTests.Family;
 
 public class RelationshipInvariantTests
 {
-    [Fact]
+    [WorldFact]
     public void MissingMirrorIsReported()
     {
         var world = World.Create();
@@ -30,7 +30,7 @@ public class RelationshipInvariantTests
         Assert.Contains(issues, issue => issue.Name == "relationship.mirror" && issue.Level == "Fail");
     }
 
-    [Fact]
+    [WorldFact]
     public void StaleIndexEntryIsReported()
     {
         var world = World.Create();
@@ -51,7 +51,7 @@ public class RelationshipInvariantTests
         Assert.Contains(issues, issue => issue.Name == "relationship.index-count");
     }
 
-    [Fact]
+    [WorldFact]
     public void MissingTraitsAreReportedByTraitInvariants()
     {
         var world = World.Create();

@@ -21,7 +21,7 @@ public class RoadInvariantTests
 
     // ── W1 — single component ────────────────────────────────────────────────
 
-    [Fact]
+    [WorldFact]
     public void W1_a_crossing_network_is_one_component()
     {
         var mask = Mask(24, 24);
@@ -31,7 +31,7 @@ public class RoadInvariantTests
         Assert.Equal(1, RoadValidation.ComponentCount(mask));
     }
 
-    [Fact]
+    [WorldFact]
     public void W1_fails_on_two_disconnected_bands()
     {
         var mask = Mask(24, 24);
@@ -43,7 +43,7 @@ public class RoadInvariantTests
 
     // ── W2 — no 1-tile passage ───────────────────────────────────────────────
 
-    [Fact]
+    [WorldFact]
     public void W2_a_two_wide_band_has_no_tile_without_a_2x2()
     {
         var mask = Mask(20, 20);
@@ -52,7 +52,7 @@ public class RoadInvariantTests
         Assert.Equal(0, RoadValidation.TilesWithout2x2(mask));
     }
 
-    [Fact]
+    [WorldFact]
     public void W2_fails_on_a_one_tile_passage()
     {
         // A 2-wide road necked down to a single row for three tiles.
@@ -66,7 +66,7 @@ public class RoadInvariantTests
 
     // ── W3 — no unintended enclosed void ─────────────────────────────────────
 
-    [Fact]
+    [WorldFact]
     public void W3_a_ring_encloses_exactly_one_void()
     {
         var mask = Mask(30, 30);
@@ -78,7 +78,7 @@ public class RoadInvariantTests
         Assert.Single(RoadValidation.EnclosedVoids(mask));
     }
 
-    [Fact]
+    [WorldFact]
     public void W3_fails_when_a_stray_hole_is_not_whitelisted()
     {
         var mask = Mask(30, 30);
@@ -95,7 +95,7 @@ public class RoadInvariantTests
 
     // ── W4 — no cut plane of width 1 (the throat detector) ───────────────────
 
-    [Fact]
+    [WorldFact]
     public void W4_a_proper_t_junction_has_no_throat()
     {
         var mask = Mask(28, 28);
@@ -105,7 +105,7 @@ public class RoadInvariantTests
         Assert.Equal(0, RoadValidation.ThroatCuts(mask));
     }
 
-    [Fact]
+    [WorldFact]
     public void W4_fails_on_a_t_junction_whose_stem_is_offset_by_one_tile()
     {
         var mask = Mask(28, 28);
@@ -122,7 +122,7 @@ public class RoadInvariantTests
 
     // ── W5 — junction rectangularity ─────────────────────────────────────────
 
-    [Fact]
+    [WorldFact]
     public void W5_an_exact_junction_box_is_rectangular()
     {
         var mask = Mask(24, 24);
@@ -134,7 +134,7 @@ public class RoadInvariantTests
         Assert.True(RoadValidation.JunctionWidthsConsistent([box]));
     }
 
-    [Fact]
+    [WorldFact]
     public void W5_fails_on_a_notched_junction_footprint()
     {
         var mask = Mask(24, 24);
@@ -148,7 +148,7 @@ public class RoadInvariantTests
 
     // ── width table, parity and the 2-tile floor ─────────────────────────────
 
-    [Fact]
+    [WorldFact]
     public void Every_width_class_is_even_and_the_floor_is_two_tiles()
     {
         Assert.True(RoadWidths.AllEven());
@@ -160,7 +160,7 @@ public class RoadInvariantTests
         Assert.Equal(2, RoadWidths.MinimumTiles);
     }
 
-    [Fact]
+    [WorldFact]
     public void A_band_width_always_equals_its_class_width()
     {
         foreach (var cls in new[] { RoadClass.Lane, RoadClass.Local, RoadClass.Collector, RoadClass.Arterial, RoadClass.Boulevard })
@@ -176,7 +176,7 @@ public class RoadInvariantTests
 
     // ── cardinal-only, enforced at insert ────────────────────────────────────
 
-    [Fact]
+    [WorldFact]
     public void A_diagonal_edge_is_rejected_at_insert_time()
     {
         var graph = new RoadGraph();
@@ -186,7 +186,7 @@ public class RoadInvariantTests
         Assert.Throws<ArgumentException>(() => graph.AddEdge(a, b, RoadClass.Local));
     }
 
-    [Fact]
+    [WorldFact]
     public void A_diagonal_band_is_rejected()
     {
         Assert.Throws<ArgumentException>(() => RoadBand.Between(0, 0, 5, 5, RoadClass.Local));
@@ -194,7 +194,7 @@ public class RoadInvariantTests
 
     // ── §7 staircases ────────────────────────────────────────────────────────
 
-    [Fact]
+    [WorldFact]
     public void A_staircase_is_cardinal_one_component_and_has_no_throat()
     {
         var bands = Staircase.Plan(4, 4, 44, 44, RoadClass.Lane, 2);
@@ -207,7 +207,7 @@ public class RoadInvariantTests
         Assert.Equal(0, RoadValidation.TilesWithout2x2(mask));
     }
 
-    [Fact]
+    [WorldFact]
     public void A_staircase_of_a_wide_class_is_rejected()
     {
         Assert.Throws<ArgumentException>(() => Staircase.Plan(0, 0, 40, 40, RoadClass.Arterial));

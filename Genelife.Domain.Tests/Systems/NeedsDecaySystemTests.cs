@@ -6,7 +6,7 @@ namespace Genelife.UnitTests.Systems;
 
 public class NeedsDecaySystemTests
 {
-    [Fact]
+    [WorldFact]
     public void Update_DecaysAllNeeds()
     {
         var world = World.Create();
@@ -22,7 +22,7 @@ public class NeedsDecaySystemTests
         Assert.Equal(99.6f, needs.Bladder, 3);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_ClampsAtZero()
     {
         var world = World.Create();
@@ -38,7 +38,7 @@ public class NeedsDecaySystemTests
         Assert.Equal(0f, needs.Bladder);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_ScalesWithDeltaTime()
     {
         var world = World.Create();
@@ -51,7 +51,7 @@ public class NeedsDecaySystemTests
         Assert.Equal(99f, needs.Hunger, 3);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_SkipsAbsentGenosesButDecaysPresentOnes()
     {
         var world = World.Create();

@@ -101,7 +101,7 @@ public class ContrastTokenTests
         return (high + 0.05) / (low + 0.05);
     }
 
-    [Fact]
+    [WorldFact]
     public void Design_language_palette_declares_every_token_the_rule_checks()
     {
         var tokens = ParseTokens(Read(TokensPath));
@@ -119,7 +119,7 @@ public class ContrastTokenTests
             "If a token was renamed, update contrast-pairs.json in the same change (GDD 07 §7.5).");
     }
 
-    [Fact]
+    [WorldFact]
     public void Every_permitted_text_pair_meets_its_wcag_ratio()
     {
         var tokens = ParseTokens(Read(TokensPath));
@@ -145,7 +145,7 @@ public class ContrastTokenTests
     /// Guards the rule file itself: a threshold cannot be lowered to make a failing palette pass, a
     /// pair cannot be deleted to shrink coverage, and the domain colours cannot disappear.
     /// </summary>
-    [Fact]
+    [WorldFact]
     public void The_rule_cannot_be_softened_or_emptied()
     {
         var pairs = ParsePairs(Read(RulesPath));
@@ -174,7 +174,7 @@ public class ContrastTokenTests
             $"{TokensPath} must keep declaring {token} — it is part of the design language."));
     }
 
-    [Fact]
+    [WorldFact]
     public void The_check_can_fail()
     {
         // Negative control: the light grey that shipped in chapter 07 v0.2 measured 3.23:1 on paper.

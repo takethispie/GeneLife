@@ -11,7 +11,7 @@ namespace Genelife.UnitTests.Marten;
 /// </summary>
 public class FamilyProjectionCoverageTests
 {
-    [Fact]
+    [WorldFact]
     public void EveryDurableFamilyEventHasAProjectionHandler()
     {
         var projectionTypes = typeof(FamilyProjection).Assembly.GetTypes()

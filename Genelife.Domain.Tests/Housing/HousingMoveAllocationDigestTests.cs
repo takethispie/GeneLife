@@ -34,7 +34,7 @@ public class HousingMoveAllocationDigestTests
         "45:Renter:9:16800:0|49:Renter:0:40000:0] occupancy[2,1,2,3,1,2,3,1,2,3,0,0,0,0,0,0] " +
         "vacant=6 moves=9";
 
-    [Fact]
+    [WorldFact]
     public void MonthlyPass_AllocatesTheSameUnitsAsTheLiveComponentScan()
     {
         var world = World.Create();

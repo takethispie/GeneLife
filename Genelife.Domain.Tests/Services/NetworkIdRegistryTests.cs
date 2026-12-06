@@ -6,7 +6,7 @@ namespace Genelife.UnitTests.Services;
 
 public class NetworkIdRegistryTests
 {
-    [Fact]
+    [WorldFact]
     public void Allocate_ReturnsDistinctIdsForDistinctEntities()
     {
         var world = World.Create();
@@ -19,7 +19,7 @@ public class NetworkIdRegistryTests
         Assert.Equal(2, registry.Count);
     }
 
-    [Fact]
+    [WorldFact]
     public void Allocate_IsIdempotentForSameEntity()
     {
         var world = World.Create();
@@ -33,7 +33,7 @@ public class NetworkIdRegistryTests
         Assert.Equal(1, registry.Count);
     }
 
-    [Fact]
+    [WorldFact]
     public void CreateDestroyRecreate_DoesNotReuseNetworkId()
     {
         var world = World.Create();
@@ -52,7 +52,7 @@ public class NetworkIdRegistryTests
         Assert.Equal(second, resolved);
     }
 
-    [Fact]
+    [WorldFact]
     public void TryGet_MapsBothDirections()
     {
         var world = World.Create();
@@ -67,7 +67,7 @@ public class NetworkIdRegistryTests
         Assert.Equal(networkId, resolvedId);
     }
 
-    [Fact]
+    [WorldFact]
     public void Remove_CleansBothMaps()
     {
         var world = World.Create();
@@ -82,7 +82,7 @@ public class NetworkIdRegistryTests
         Assert.Equal(0, registry.Count);
     }
 
-    [Fact]
+    [WorldFact]
     public void RemoveByNetworkId_CleansBothMaps()
     {
         var world = World.Create();
@@ -96,7 +96,7 @@ public class NetworkIdRegistryTests
         Assert.False(registry.TryGetNetworkId(entity, out _));
     }
 
-    [Fact]
+    [WorldFact]
     public void Clear_RemovesMappingsWithoutReusingIds()
     {
         var world = World.Create();

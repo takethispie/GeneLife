@@ -5,7 +5,7 @@ namespace Genelife.UnitTests.Services;
 
 public class MetricsTests
 {
-    [Fact]
+    [WorldFact]
     public void Snapshot_ComputesTickPercentilesAndAverage()
     {
         var clock = new FakeClock();
@@ -23,7 +23,7 @@ public class MetricsTests
         Assert.Equal(50.5, snapshot.AverageTickMilliseconds, 6);
     }
 
-    [Fact]
+    [WorldFact]
     public void Snapshot_ComputesEffectiveTickRate()
     {
         var clock = new FakeClock();
@@ -41,7 +41,7 @@ public class MetricsTests
         Assert.Equal(25, snapshot.TickRatePerSecond, 3);
     }
 
-    [Fact]
+    [WorldFact]
     public void Snapshot_TracksAllocationsPerTick()
     {
         var clock = new FakeClock();
@@ -59,7 +59,7 @@ public class MetricsTests
         Assert.Equal(200, snapshot.AllocatedBytesPerTick, 6);
     }
 
-    [Fact]
+    [WorldFact]
     public void Snapshot_TracksEntityCountAndObservedChurn()
     {
         var clock = new FakeClock();
@@ -76,7 +76,7 @@ public class MetricsTests
         Assert.Equal(5, snapshot.EntitiesDestroyed);
     }
 
-    [Fact]
+    [WorldFact]
     public void Snapshot_AggregatesPerSystemTimings()
     {
         var clock = new FakeClock();
@@ -99,7 +99,7 @@ public class MetricsTests
         Assert.Equal(2, beta.TotalMilliseconds, 6);
     }
 
-    [Fact]
+    [WorldFact]
     public void Snapshot_TracksGen0Collections()
     {
         var clock = new FakeClock();
@@ -116,7 +116,7 @@ public class MetricsTests
         Assert.True(snapshot.Gen0CollectionsPerMinute >= 1);
     }
 
-    [Fact]
+    [WorldFact]
     public void RecordTick_LogsAtConfiguredInterval()
     {
         var clock = new FakeClock();
@@ -143,7 +143,7 @@ public class MetricsTests
         Assert.Contains("entities=", line);
     }
 
-    [Fact]
+    [WorldFact]
     public void Snapshot_TracksWindowMaxTickSeparatelyFromTheMean()
     {
         // p50 of 0.24 ms can hide a single enormous tick in the mean; the window

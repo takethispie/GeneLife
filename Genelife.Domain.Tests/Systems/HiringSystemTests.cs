@@ -27,7 +27,7 @@ public class HiringSystemTests
         );
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_CreatesApplicationForSeeker()
     {
         var world = World.Create();
@@ -45,7 +45,7 @@ public class HiringSystemTests
         Assert.Equal(1, count);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_StoresPostingDetailsOnApplication()
     {
         var world = World.Create();
@@ -66,7 +66,7 @@ public class HiringSystemTests
         Assert.Equal(company, application.Company);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_PreservesApplicationDetailsAfterPostingIsClosed()
     {
         var world = World.Create();
@@ -91,7 +91,7 @@ public class HiringSystemTests
         Assert.Equal(company, application.Company);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_HiresApplicantAndRemovesJobSeeker()
     {
         var world = World.Create();
@@ -113,7 +113,7 @@ public class HiringSystemTests
         Assert.Equal(company, employee.Company);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_UpdatesEmploymentIndexOnHire()
     {
         var world = World.Create();
@@ -129,7 +129,7 @@ public class HiringSystemTests
         Assert.Equal(1, index.CountEmployees(company));
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_DoesNotHireWhenNoOpenPositions()
     {
         var world = World.Create();
@@ -145,7 +145,7 @@ public class HiringSystemTests
         Assert.False(world.Has<Employee>(seeker));
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_RejectsApplicationWhenNoSeatAvailable()
     {
         var world = World.Create();
@@ -177,7 +177,7 @@ public class HiringSystemTests
         Assert.Equal(1, rejected);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_ClosesFilledPosting()
     {
         var world = World.Create();
@@ -194,7 +194,7 @@ public class HiringSystemTests
         Assert.True(world.Get<JobPosting>(posting).IsClosed);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_DoesNotApplyWhenScoreTooLow()
     {
         var world = World.Create();
@@ -213,7 +213,7 @@ public class HiringSystemTests
         Assert.Equal(0, count);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_AppliesForAnAbsentPlayerSeekerButNotAnOnlineOne()
     {
         var world = World.Create();
@@ -242,7 +242,7 @@ public class HiringSystemTests
         Assert.Equal(away, Assert.Single(applicants));
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_CapsRetainedResolvedApplications()
     {
         var world = World.Create();
@@ -267,7 +267,7 @@ public class HiringSystemTests
         Assert.Equal(HiringSystem.MaxResolvedApplications, count);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_KeepsNewestResolvedApplications()
     {
         var world = World.Create();
@@ -294,7 +294,7 @@ public class HiringSystemTests
         Assert.Equal(50, minRetainedTick);
     }
 
-    [Fact]
+    [WorldFact]
     public void Update_NeverSweepsPendingApplications()
     {
         var world = World.Create();

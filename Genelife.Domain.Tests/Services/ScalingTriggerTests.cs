@@ -55,7 +55,7 @@ public class ScalingTriggerTests
         AllocatedBytes: allocated,
         AverageAllocatedBytes: allocated);
 
-    [Fact]
+    [WorldFact]
     public void Evaluate_NoTrigger_ReturnsNone()
     {
         var decision = ScalingTriggers.Evaluate(Metrics(), Replication());
@@ -64,7 +64,7 @@ public class ScalingTriggerTests
         Assert.Equal(ScalingAction.None, decision.Action);
     }
 
-    [Fact]
+    [WorldFact]
     public void Evaluate_ExtremeTickP95_RecommendsLoadShedding()
     {
         var decision = ScalingTriggers.Evaluate(Metrics(p95: 200), Replication());
@@ -73,7 +73,7 @@ public class ScalingTriggerTests
         Assert.Equal(ScalingAction.LoadShedding, decision.Action);
     }
 
-    [Fact]
+    [WorldFact]
     public void Evaluate_ExcessBandwidth_RecommendsInterestManagement()
     {
         var decision = ScalingTriggers.Evaluate(Metrics(), Replication(bytesPerClientPerSecond: 100_000));
@@ -82,7 +82,7 @@ public class ScalingTriggerTests
         Assert.Equal(ScalingAction.InterestManagement, decision.Action);
     }
 
-    [Fact]
+    [WorldFact]
     public void Evaluate_DecisionSystemDominatesAtScale_RecommendsSpatialGrid()
     {
         var metrics = Metrics(
@@ -98,7 +98,7 @@ public class ScalingTriggerTests
         Assert.Contains("Decision", decision.Trigger);
     }
 
-    [Fact]
+    [WorldFact]
     public void Evaluate_NonNeighborDominantSystem_RecommendsParallelPureSystems()
     {
         var metrics = Metrics(
