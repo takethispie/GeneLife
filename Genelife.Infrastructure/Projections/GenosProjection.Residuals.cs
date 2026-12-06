@@ -153,6 +153,12 @@ public partial class GenosProjection
     /// the sum of the transfers it is a party to, not a checkpointed balance.
     ///
     /// <para>
+    /// <b>Known gap, stated rather than implied.</b> Three legacy paths credit a household head's wallet
+    /// without a ledger leg (<c>RentSystem</c>'s landlord credit, <c>HousingMoveSystem</c>'s deposit return
+    /// and <c>HousingRepository</c>'s sale proceeds). A landlord genos's income from those paths is
+    /// therefore not in the fold until they record a ledger entry; every other genos money movement goes
+    /// through <c>CompanyAccountService</c> or <c>HouseholdFinanceService</c>, which do.
+    ///
     /// <b>Savings are excluded here</b>: a deposit moves money between the same genos's two pots, and
     /// <c>LedgerEntryRecorded</c> records both sides with the genos's id, so it cannot say which pot. The
     /// savings facts (<see cref="SavingsDeposited"/>, <see cref="SavingsWithdrawn"/>,
