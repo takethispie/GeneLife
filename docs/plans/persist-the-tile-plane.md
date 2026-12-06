@@ -87,36 +87,40 @@ world, and the entities are almost all of it (measured on the latest save, 5.87 
 duplication to remove. Therefore a save becomes two halves:
 
 - **The plane, in the snapshot blob.** The blob is where the world's tiles live: the plane's run
-  payload plus the small non-entity state that cannot be derived from documents — the spec, seed,
+  payload plus the small non-entity state that does not belong to any entity — the spec, seed,
   option bags, tick, chunk store and journal (baked chunks + edit deltas), and the metric histories.
   That remainder measures **~15–40 KB** today, against the 5.87 MB of entities beside it. It is
   written **once per world identity** (`specHash` + `generatorVersion` + `passManifest`) and
   re-written only when it changes — a terrain edit, a compaction that changes the baked set — so the
   ~10–20 MB plane is never duplicated once per capture;
-- **Entity state, as Marten documents**, upserted in place rather than appended as history. One row
-  per genos, household, unit, meter, membership, relationship, estate, trust, property, office,
-  posting, application, loan, pregnancy, social edge. Steady state is the size of the world once
-  (~6 MB), not the size of the world once per save (~5.9 MB × 1 046 = 6.1 GB observed);
+- **Entity state, as plain save rows** — not documents, not projections, not read models. One row
+  per entity (genos, household, unit, meter, membership, relationship, estate, trust, property, office,
+  posting, application, loan, pregnancy, social edge), carrying that entity's components verbatim.
+  Written for the entities that changed since the last save; read exactly once, at start, to populate
+  the ECS world. Steady state is the size of the world once (~6 MB), not the size of the world once
+  per save (~5.9 MB × 1 046 = 6.1 GB observed). **Nothing queries these rows at runtime** — a save is
+  read on start, restart or recovery and never on a request, so they need no indexes, no schema for
+  querying and no document semantics: they are a save, and the only thing that reads them is the loader;
 - **one database, Postgres**, for both halves. The plane sits in its own plain table beside the
-  snapshot rows and the Marten document tables — not a Marten document, because the payload is opaque
-  runs and nothing queries inside it. **There is no SQLite store at all**: `simulation.db` goes away,
-  taking with it the second file, the second retention story and the second failure mode.
+  snapshot rows — not a Marten document, because the payload is opaque runs and nothing queries inside
+  it. **There is no SQLite store at all**: `simulation.db` goes away, taking with it the second file,
+  the second retention story and the second failure mode.
 
 **3.2a Coverage is the work, and the marker is the guarantee.**
 
-- A save is only correct if **every component of every entity** is in a document. The existing read
-  models are views, not save records: `GenosDocument` has 40 fields and misses what a save needs —
-  wallet and savings cents, `aptitude`, `morphotype`, `handedness`, `sex`, `temperament`,
-  `heightPotential`, traits migration flags, birth linkage, the whole move state, sub-tile position,
-  job-seeker fields — while carrying derived display fields (`Stage`, `Tenure`, `HousingTier`,
-  `Seniority`, `SkillTotal`). So the plan needs **per-entity state documents** (the save) alongside
-  the read models (the view), or the read models promoted to save records — the first is the honest
-  shape, and enumerating the component list is the bulk of P1's work. A component nobody lists is a
-  component silently lost on restore.
-- A blob is all-or-nothing; ~10 000 documents are not. So the snapshot row carries the **save marker**:
-  the tick and an epoch every document written for that save records on itself. Restore treats the
-  pair as one unit — plane + documents at the same epoch — and **refuses** a set whose marker does not
-  match instead of booting half a world. This is the same discipline as the plane's digest.
+- A save is only correct if **every component of every entity** is in the row. The existing Marten
+  documents are read models and must not be reused for this: `GenosDocument` has 40 fields, carries
+  derived display fields (`Stage`, `Tenure`, `HousingTier`, `Seniority`, `SkillTotal`) and misses what
+  a save needs — wallet and savings cents, `aptitude`, `morphotype`, `handedness`, `sex`,
+  `temperament`, `heightPotential`, traits migration flags, birth linkage, the whole move state,
+  sub-tile position, job-seeker fields. The save row is **the entity's components as the ECS stores
+  them**, enumerated once and checked against the components by a test that walks the component types
+  rather than files — enumerating that list is the bulk of P1b's work, and a component nobody lists is
+  a component silently lost on restore.
+- A blob is all-or-nothing; ~10 000 rows are not. So the snapshot row carries the **save marker**: the
+  tick and an epoch every row written for that save records on itself. The loader treats the pair as
+  one unit — plane + rows at the same epoch — and **refuses** a set whose marker does not match instead
+  of booting half a world. Same discipline as the plane's digest.
 
 **3.2b The read path is the world, not the database.** The plan's premise is that persistence exists to
 store data and to load it on start, restart or recovery — **not** to answer queries while the world is
@@ -147,7 +151,7 @@ documents an increasingly load-bearing store:
 So this plan adds one rule and one cleanup: **while a world is loaded, every route reads the engine or
 the published snapshot, and Postgres is not consulted**; a route with no world answers "no world"
 rather than stale documents; and the unused document-restore path is deleted. That is what makes §3.2
-coherent — the documents become the save, and only the save.
+coherent: the save is a save, read by the loader and by nothing else.
 
 **3.2c The event store is the third consumer of that one disk budget.** Moving to one database also
 puts Marten's event store on the same disk as the snapshots and the plane, and it grows on its own
@@ -161,23 +165,24 @@ into a table with no archival configured at all (`Program.cs` registers eight in
 nothing under `opts.Events`).
 
 That matters here for one reason: **a retention policy that prunes snapshots and not events is half
-a policy.** Once §3.2 lands, the per-capture save is small (plane referenced, entities in documents),
-but the event table still grows ~4 MB/hour and the plane is rewritten whenever terrain changes. All of
-it shares one disk from P3 onward, so all of it needs a stated policy.
+a policy.** Once §3.2 lands, the per-capture save is small (plane referenced, only the changed entity
+rows written), but the event table still grows ~4 MB/hour and the plane is rewritten whenever terrain
+changes. All of it shares one disk from P3 onward, so all of it needs a stated policy.
 
-One consequence of documents-as-state that belongs here rather than in a surprise later: **upserting
+One consequence of row-per-entity saves that belongs here rather than in a surprise later: **rewriting
 ~10 000 rows every save cycle is where Postgres bloat comes from.** The rows are the right size, but
-repeated updates leave dead tuples until autovacuum reclaims them, so the document tables can sit at a
-multiple of their logical size on disk unless autovacuum is tuned for this write rate. That is a real
-operational item, and it is measured in P5 like the rest (table size against logical size after a
-sustained run).
+repeated updates leave dead tuples until autovacuum reclaims them, so the save tables can sit at a
+multiple of their logical size on disk unless autovacuum is tuned for this write rate. A real
+operational item, measured in P5 like the rest (table size against logical size after a sustained run).
 
-What is safe to compact: the eight projections are `ProjectionLifecycle.Inline`, so every document is
-already current at the moment the event is appended — the API reads documents, never the log. The
-event rows are the audit trail, not the source of a query. Marten 9.62 has archival for exactly this:
-`opts.Events.UseArchivedStreamPartitioning` plus `IEventStorage.ArchiveStream` / `ArchiveStreamFunction`
-(verify the exact surface against the version in use before implementing), which moves archived events
-into a partition that can be dropped to reclaim the space.
+What the events are for, once §3.2b holds: **nothing on the read path.** The eight inline projections
+feed Marten documents, and after P0b no route and no client reads those documents — the world in
+memory is the only answer. So the event log is an audit trail and nothing else, and P3b has to answer
+two questions before it archives anything: whether the projections should survive at all (with their
+consumers gone they are cost, not value), and whether `mt_events` should be kept as audit, kept short,
+or dropped. Marten 9.62 has archival for the kept case: `opts.Events.UseArchivedStreamPartitioning`
+plus `IEventStorage.ArchiveStream` / `ArchiveStreamFunction` (verify the exact surface against the
+version in use before implementing), moving archived events into a partition that can be dropped.
 
 **The honest trade:** once events are archived away, a projection can no longer be rebuilt from the
 full event history — a rebuild after that comes from the save, not from the log. That is a real loss
@@ -224,12 +229,12 @@ plane at creation and on compaction. Remove the schema-migration ladder rather t
 Exit: every save schema 20 writes carries a verified plane, its encoded size is measured and reported,
 and a save without one is refused.
 
-**P1b — entity state as documents.** Enumerate every component of every entity type, define the
-per-entity state document (the save) beside the existing read model (the view), and write them as
-upserts with the save marker on each. Exit: a save's entity payload is the world once (~6 MB steady
-state) instead of every collection in every capture; the component list is in the PR with the
-mismatches between it and the read models named; and the blob's entity collections are gone from the
-schema.
+**P1b — entity state as save rows.** Enumerate every component of every entity type, define the save
+row per entity type (components verbatim, no derived display fields, no read-model reuse), write only
+the entities that changed since the last save, and stamp the save marker on every row. Exit: a save's
+entity payload is the world once (~6 MB steady state) instead of every collection in every capture; the
+component list is checked against the ECS component types by a test; the blob's entity collections are
+gone from the schema; and no code path reads a save row except the loader.
 
 **P2 — boot reads it.** Resolve the plane, verify it and the marker, decode, read the documents, rebuild
 the world and indices — no generation, no blob entity parsing. A save that fails any check is refused
@@ -293,10 +298,11 @@ the small meta, and the entity state lives in documents that are upserted: per-c
 - **Boot memory.** Decoding allocates the 256 MB plane; today's banded generation peaks higher
   (~1.28 GB with six band working sets), so this should not raise the peak — P5 measures it rather
   than assuming.
-- **Compacting events costs replayability.** Archiving `mt_events` is what stops the third unbounded
-  table, and it also means a projection can never again be rebuilt from full history — a rebuild comes
-  from the save instead. That is a capability given up for a bounded disk, and it belongs in the
-  decision record rather than being noticed the first time someone wants a replay.
+- **Compacting events costs replayability — if replayability was ever used.** Archiving `mt_events`
+  stops the third unbounded table and means a projection can never again be rebuilt from full history;
+  a rebuild comes from the save instead. With the read models off every path (P0b), that capability is
+  already unused, which is precisely the argument for deleting the projections rather than archiving
+  their input.
 - **Removing the document fallback removes a fallback.** Those five routes lose the "answers even with
   no world" property they have today; that property is what makes a client show a stale world as if it
   were live, so losing it is the point. It must fail as "no world", not as an empty list.
