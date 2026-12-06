@@ -109,8 +109,12 @@ genos). But five list routes read Postgres **first** — `/api/genoses`, `/api/s
 `readModelStore.TryGet…`, falling through only when the store is missing or throws. The engine's own
 comment admits the staleness that creates (*"the read model's needs columns are refreshed by
 `WorldSaveService.Build` every 30 s, and the browser client reads needs from the world snapshot, not
-from an event"*) while the code does the opposite. P0b flips them: while a world is loaded the answer
-is the world, and a route with no world says "no world" rather than serving the last saved documents.
+from an event"*) while the code does the opposite. P0b flips them: **a request never consults Postgres** - the
+world answers every query, and a route with no world says "no world" rather than serving the last saved
+documents. Two things that are **not** part of this rule: the **write side keeps writing** Marten every
+tick (facts, inline projections, the volatile-column flush, the outbox) - nothing about persistence
+being off the read path changes what is persisted; and **the loader is exempt by design** - reading
+snapshots and documents at start, restart or recovery is exactly what persistence is for.
 
 ## 4. Stream compaction is required
 
