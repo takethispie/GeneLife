@@ -125,20 +125,31 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "company",
             "CompanyDocument",
-            "PersistedWorldState.Companies",
+            "PersistedWorldState.Companies (written, NOT read since P1g)",
             [
-                Document("NetworkId", "CompanyDocument"),
-                Document("CompanyName", "CompanyDocument"),
-                Document("CompanyAccount", "CompanyDocument"),
-                Snapshot("Office", "PersistedWorldState.Offices"),
-                Snapshot("Employee", "PersistedWorldState.Genoses"),
-                Snapshot("Loan", "PersistedWorldState.Loans"),
-                Snapshot("PendingRevenue", "PersistedWorldState.PendingRevenue"),
+                Document("NetworkId", "CompanyDocument (company_created)"),
+                Document("CompanyName", "CompanyDocument (company_created)"),
+                Document("CompanyAccount", "CompanyDocument (company_created opening balance; payroll_cycle_completed / payroll_shortfall / wage_arrears_settled; company_revenue_booked / company_revenue_settled; office_cost_charged; loan_payment_made; corporate_tax_assessed; company_solvency_assessed; company_liquidated)"),
+                Derived("CompanyAccount.Balance", "a fold of the ledger_entry_recorded legs the company is a party to, plus the opening balance company_created states (the seeded capital's leg is written before the company exists)"),
+                Document("Office", "OfficeDocument (office_created / office_updated / office_closed) — see the office entry"),
+                Document("Employee", "GenosDocument (employee_hired / promotion_granted / demotion_applied / salary_adjusted / employee_fired / employee_resigned) — the employee component is the genos's, not the company's; see the genos entry"),
+                Document("Loan", "LoanDocument (loan_issued / loan_payment_made / loan_payment_missed / loan_defaulted) — see the loan entry"),
+                Snapshot("PendingRevenue", "PersistedWorldState.PendingRevenue — COMPANY-scoped and kept in the snapshot on purpose; see the note"),
             ],
-            "The document carries identity, name, balance, reserved, arrears, revenue/wages last cycle " +
-            "and solvency; the cycle counters, loss carry-forward and arrears-cycle history do not exist " +
-            "in any fact, so they come from the snapshot. Offices, loans and pending revenue have no " +
-            "document yet."),
+            "P1g: every company component is produced by CompanyDocument and the facts its projection folds, and " +
+            "the loader reads no company field from the world snapshot — the blob's companies collection is still " +
+            "written (P2 removes it) but is no longer read at load. The account is the family's hard half and it is " +
+            "folded two ways: the BALANCE is a fold of ledger legs (CompanyAccountService is the single mutation " +
+            "point and writes a ledger entry for every debit and credit, and FinanceLedger.Sink emits it), and the " +
+            "cycle figures are deltas from the facts that carry the amount plus after-values from the two facts that " +
+            "recompute rather than add (payroll_cycle_completed sets the payroll reserve; corporate_tax_assessed rolls " +
+            "the cycle and states every counter it moved). The solvency state had NO fact at all before this phase — " +
+            "CompanySolvencySystem moved a company between Healthy, Tight, Arrears, Insolvent and Bankrupt every " +
+            "cycle and emitted only the restructure and liquidation it occasionally performed — which is why " +
+            "company_solvency_assessed exists. PendingRevenue is the one collection still read from the snapshot, and " +
+            "it is stated rather than hidden: it is COMPANY-scoped (EconomyContext keys it by company) but it is a " +
+            "transient per-company buffer of consumer demand that CompanyRevenueSystem empties every pay cycle, so " +
+            "event-sourcing it would add one fact per purchase to state something the next cycle deletes (a P2 debt)."),
 
         new EntityLoadCoverage(
             "household",
@@ -295,49 +306,80 @@ public static class WorldLoadCoverage
 
         new EntityLoadCoverage(
             "office",
-            null,
-            "PersistedWorldState.Offices",
+            "OfficeDocument",
+            "PersistedWorldState.Offices (written, NOT read since P1g)",
             [
-                Snapshot("NetworkId", "PersistedOffice"),
-                Snapshot("Office", "PersistedOffice"),
+                Document("NetworkId", "OfficeDocument (office_created)"),
+                Document("Office", "OfficeDocument (office_created / office_updated / office_closed)"),
+                Document("Office.Company", "OfficeDocument.CompanyNetworkId (office_created) resolved against CompanyDocument; an office whose company document is missing refuses"),
+                Derived("Office.SeatsUsed", "the loaded posting documents' open seats plus the loaded genos documents' employees, which is exactly OfficeSeatAccounting.UsedSeats / RefreshUsedSeats"),
             ],
-            "No document. OfficeCreated/OfficeUpdated/OfficeClosed facts exist and a document could be " +
-            "folded from them; the seat counts are tick-recomputed, so it would need a checkpoint too. " +
-            "Snapshot-sourced."),
+            "P1g: every office component is produced by OfficeDocument and the three facts that already existed — " +
+            "office_created, office_updated and office_closed — and the loader reads no office field from the world " +
+            "snapshot; the blob's offices collection is still written (P2 removes it) but is no longer read at load. " +
+            "What the facts were missing was emitters, not fields: the headquarters CompanyRepository.Add creates for " +
+            "a generated company emitted nothing, and neither did the solvency path's closed office nor a " +
+            "liquidation's. SeatsUsed is DERIVED on purpose: it is EmployeesInOffice + OpenSeatsForOffice, both " +
+            "halves load from documents, and RefreshUsedSeats rewrites the cached field from exactly that sum on " +
+            "every tick that moves a seat — so a column would be a second answer to a question the seat accounting " +
+            "owns."),
 
         new EntityLoadCoverage(
             "job posting",
-            null,
-            "PersistedWorldState.Postings",
+            "JobPostingDocument",
+            "PersistedWorldState.Postings (written, NOT read since P1g)",
             [
-                Snapshot("NetworkId", "PersistedPosting"),
-                Snapshot("JobPosting", "PersistedPosting"),
+                Document("NetworkId", "JobPostingDocument (job_posting_opened)"),
+                Document("JobPosting", "JobPostingDocument (job_posting_opened / job_seat_reserved / job_seat_released / job_posting_salary_adjusted)"),
+                Document("JobPosting.Company", "JobPostingDocument.CompanyNetworkId resolved against CompanyDocument"),
+                Document("JobPosting.Office", "JobPostingDocument.OfficeNetworkId resolved against OfficeDocument; a posting whose office document is missing refuses"),
+                Derived("JobPosting.IsClosed", "OpenSeats == 0, the test every use site makes and the condition every writer sets the flag in"),
+                Derived("JobPosting.OpenSeats", "the fold of job_seat_reserved minus job_seat_released — every writer of the count states its movement"),
+                Derived("OpenPosition", "one entity per open seat of the posting, which is what RestoreOrganisations already created from the count"),
             ],
-            "No document. JobPostingOpened/Closed carry the posting but not the live open-seat count. " +
-            "Snapshot-sourced."),
+            "P1g: every posting component is produced by JobPostingDocument and the posting's own facts. The open-seat " +
+            "count is the interesting one: it is a maintained counter with six writers (opening, resizing, a hire " +
+            "filling a seat, a resignation re-posting one, a player's reserved seat, the generator's pre-hire pass) and " +
+            "no fact stated any of their movements, so a reloaded world's postings could not say how many seats they " +
+            "had. They all emit job_seat_reserved / job_seat_released now, whose meaning is \"the open-seat count moved " +
+            "by N\", and the seat entities stay derived from the count. JobPostingClosed gained Removed: the same fact " +
+            "names two transitions — a posting that filled its last seat, and a posting that was destroyed — and only it " +
+            "can tell them apart."),
 
         new EntityLoadCoverage(
             "job application",
-            null,
-            "PersistedWorldState.Applications",
+            "JobApplicationDocument (keyed by the application's own Guid)",
+            "PersistedWorldState.Applications (written, NOT read since P1g)",
             [
-                Snapshot("NetworkId", "PersistedApplication"),
-                Snapshot("JobApplication", "PersistedApplication"),
+                Document("JobApplication.Id", "JobApplicationDocument.ApplicationId (job_application_submitted) — the application's own identity, minted at creation"),
+                Document("JobApplication", "JobApplicationDocument (job_application_submitted / job_application_resolved / job_application_removed)"),
+                Document("JobApplication.Applicant", "JobApplicationDocument.ApplicantNetworkId resolved against the loaded genoses; an application whose applicant is missing refuses"),
+                Document("JobApplication.JobPosting", "JobApplicationDocument.PostingNetworkId resolved against JobPostingDocument; an application whose posting is missing refuses"),
             ],
-            "No document, and no fact: an application is created by a tick-time decision and only its " +
-            "outcome is ever emitted. Snapshot-sourced until applications are event-sourced."),
+            "P1g: an application had no fact at all. It is created by a tick-time hiring decision and destroyed by the " +
+            "retention sweep, with nothing emitted for either, so a reloaded world lost every pending application and " +
+            "nothing bounded the documents of the ones it swept. Three facts now state it: submitted, resolved and " +
+            "removed. It gets its own document rather than riding on its posting's because it carries an identity (a " +
+            "Guid) and moves independently of the posting — a filled posting rejects its remaining applications one by " +
+            "one, and the sweep drops them oldest-first. Its identity is deliberately NOT the (applicant, posting) " +
+            "pair: a rejected applicant may apply to the same posting again, so the world can hold two applications " +
+            "for one pair."),
 
         new EntityLoadCoverage(
             "loan",
-            null,
-            "PersistedWorldState.Loans",
+            "LoanDocument (keyed by LoanId)",
+            "PersistedWorldState.Loans (written, NOT read since P1g)",
             [
-                Snapshot("NetworkId", "PersistedLoan"),
-                Snapshot("Loan", "PersistedLoan"),
+                Document("Loan.LoanId", "LoanDocument.LoanId (loan_issued)"),
+                Document("Loan", "LoanDocument (loan_issued / loan_payment_made / loan_payment_missed / loan_defaulted)"),
+                Document("Loan.Company", "LoanDocument.CompanyNetworkId (loan_issued) resolved against CompanyDocument; a loan whose company document is missing refuses"),
             ],
-            "No document. LoanIssued/PaymentMade/Missed/Defaulted facts exist and a document could be " +
-            "folded from them, but outstanding/cycles-remaining are recomputed per cycle. " +
-            "Snapshot-sourced."),
+            "P1g: every loan component is produced by LoanDocument and the four loan facts that already existed, with two " +
+            "extensions — loan_issued now states the term and loan_payment_made the cycles remaining, neither of which " +
+            "any fact carried, so a reloaded loan could not count its cycles down. Everything else was already exact: " +
+            "the issue states the amount, rate and instalment, and the payment states the outstanding balance after it. " +
+            "A loan has an identity worth a document of its own (LoanId, minted by LoanBook and carried by every loan " +
+            "fact) rather than a list on the company's, and it outlives its borrower."),
 
         new EntityLoadCoverage(
             "pregnancy",

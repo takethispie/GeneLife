@@ -432,6 +432,15 @@ public sealed class PersistedCompany
     public long TaxArrearsCents { get; set; }
     public long LossCarryForwardCents { get; set; }
     public long LossCarryForwardExpiresAtTick { get; set; }
+    /// <summary>
+    /// P1g: <c>CompanyAccount.LastProfit</c> and <c>LastTaxPaid</c>. The component has always carried them and the
+    /// snapshot never did, so a load came back with both at zero; the company document carries them from
+    /// <c>corporate_tax_assessed</c> and the loader passes them through.
+    /// </summary>
+    public long LastProfitCents { get; set; }
+
+    /// <inheritdoc cref="LastProfitCents"/>
+    public long LastTaxPaidCents { get; set; }
     public string Solvency { get; set; } = "Healthy";
     public long StateChangedTick { get; set; }
     public int ArrearsCycles { get; set; }
@@ -467,6 +476,11 @@ public sealed class PersistedPosting
 
 public sealed class PersistedApplication
 {
+    /// <summary>
+    /// P1g: the application's own identity, which is what its document and its facts are keyed by. The blob is
+    /// written and no longer read at load, so this rides along for the record rather than for the loader.
+    /// </summary>
+    public Guid Id { get; set; }
     public ulong ApplicantNetworkId { get; set; }
     public ulong PostingNetworkId { get; set; }
     public ulong CompanyNetworkId { get; set; }

@@ -658,6 +658,11 @@ public sealed class PlayerOnboarding
         reserved.IsClosed = false;
         world.Get<JobPosting>(postingEntity) = reserved;
         OfficeSeatAccounting.RefreshUsedSeats(world, posting.Office);
+
+        // P1g: the seat this reservation adds is a movement of the posting's open-seat and total-seat counts, and the
+        // posting's counts are a fold of those movements — a reservation the log never saw would come back as a
+        // vacancy nobody holds.
+        economy.Emit(new JobSeatReserved(NetworkIdOf(postingEntity), 1, reserved.TotalSeats));
         return seat;
     }
 
@@ -677,6 +682,9 @@ public sealed class PlayerOnboarding
         world.Get<JobPosting>(postingEntity) = posting;
         if (world.IsAlive(posting.Office))
             OfficeSeatAccounting.RefreshUsedSeats(world, posting.Office);
+
+        // P1g: the reservation is undone, so both counts move back down.
+        economy.Emit(new JobSeatReleased(NetworkIdOf(postingEntity), 1, posting.TotalSeats));
     }
 
     private ulong NetworkIdOf(Entity entity) =>

@@ -96,6 +96,12 @@ public sealed class EconomyContext
             entry.Amount.Cents,
             entry.Reference,
             entry.Memo));
+
+        // P1g: the same seam for the revenue half of a settlement. `ApplySettlement(revenue: true)` credits
+        // RevenueThisCycle from a ledger leg the PAYER wrote, so the leg says money moved but not that it was
+        // revenue — the account service states that here, and the company projection folds it.
+        Accounts.RevenueSettled = (companyId, amount, reference, tick) =>
+            Emit(new CompanyRevenueSettled(companyId, amount.Cents, reference, tick));
     }
 
     public World World { get; }

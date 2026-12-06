@@ -93,8 +93,10 @@ public sealed class JobPostingRepository
             officeId.Value,
             position,
             salary.Cents,
-            seats));
-        economy?.Emit(new JobSeatReserved(postingId.Value, seats));
+            seats,
+            (int)requirements,
+            tick));
+        economy?.Emit(new JobSeatReserved(postingId.Value, seats, seats));
 
         return postingId;
     }
@@ -110,6 +112,13 @@ public sealed class JobPostingRepository
         if (posting.IsClosed)
             throw new InvalidOperationException("The posting is closed.");
         posting.SalaryPerCycle = salary;
+
+        // P1g: nothing stated a posting's salary change — every other field of the component had a fact.
+        economy?.Emit(new JobPostingSalaryAdjusted(
+            postingId.Value,
+            world.Has<NetworkId>(posting.Company) ? world.Get<NetworkId>(posting.Company).Value : 0UL,
+            salary.Cents,
+            tick));
         return true;
     }
 
@@ -159,9 +168,9 @@ public sealed class JobPostingRepository
         OfficeSeatAccounting.RefreshUsedSeats(world, posting.Office);
 
         if (posting.OpenSeats > openSeats)
-            economy?.Emit(new JobSeatReserved(postingId.Value, posting.OpenSeats - openSeats));
+            economy?.Emit(new JobSeatReserved(postingId.Value, posting.OpenSeats - openSeats, posting.TotalSeats));
         else if (posting.OpenSeats < openSeats)
-            economy?.Emit(new JobSeatReleased(postingId.Value, openSeats - posting.OpenSeats));
+            economy?.Emit(new JobSeatReleased(postingId.Value, openSeats - posting.OpenSeats, posting.TotalSeats));
 
         return true;
     }
@@ -190,8 +199,21 @@ public sealed class JobPostingRepository
 
         foreach (var appEntity in applications)
         {
-            if (world.IsAlive(appEntity))
-                world.Get<JobApplication>(appEntity).Status = ApplicationStatus.Rejected;
+            if (!world.IsAlive(appEntity))
+                continue;
+
+            ref var application = ref world.Get<JobApplication>(appEntity);
+            application.Status = ApplicationStatus.Rejected;
+
+            // P1g: the posting's closure rejects its pending applications, and that is a status change the
+            // application's own document has to hear.
+            economy?.Emit(new JobApplicationResolved(
+                application.Id,
+                postingId.Value,
+                CompanyAccountService.NetworkIdOf(world, application.Company),
+                ApplicationStatus.Rejected.ToString(),
+                "posting-closed",
+                tick));
         }
 
         foreach (var seatEntity in seats)
@@ -209,9 +231,13 @@ public sealed class JobPostingRepository
             office.SeatsUsed = OfficeSeatAccounting.UsedSeats(world, posting.Office);
         }
 
+        // P1g: `Removed` is what tells the loader this posting is gone rather than merely full — the entity was
+        // destroyed, so its document must be deleted and its applications with it.
         economy?.Emit(new JobPostingClosed(
             postingId.Value,
-            world.Has<NetworkId>(posting.Company) ? world.Get<NetworkId>(posting.Company).Value : 0UL));
+            world.Has<NetworkId>(posting.Company) ? world.Get<NetworkId>(posting.Company).Value : 0UL,
+            tick,
+            Removed: true));
         return true;
     }
 

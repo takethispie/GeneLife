@@ -53,6 +53,14 @@ public static class AggregateStreams
     public static string Company(ulong networkId) => "company-" + networkId;
 
     /// <summary>
+    /// A company id of 0 names nobody — an entity the event never resolved — so such a fact stays on <c>world</c>
+    /// rather than opening a <c>company-0</c> stream (P1g's application and seat facts, whose ids come off entity
+    /// references and can be 0 when the entity is already gone).
+    /// </summary>
+    private static string CompanyOrWorld(ulong networkId) =>
+        networkId == 0 ? WorldKey : Company(networkId);
+
+    /// <summary>
     /// P1f: the player. The social family is player-keyed rather than entity-keyed — an edge, a friend request, a
     /// privacy setting and a restriction are all keyed by the id the client authenticates with, and none of them
     /// has a network id behind it — so the player is the aggregate its facts belong to. Until P1f no fact was
@@ -203,8 +211,22 @@ public static class AggregateStreams
         CompanyLiquidated e => Company(e.CompanyId),
         CapitalInjected e => Company(e.CompanyId),
         OfficeCreated e => Company(e.CompanyId),
+        // An office update and a closure name only the office, and an office has no aggregate of its own in the
+        // identity set, so they stay on `world` rather than opening an `office-<id>` stream this plan does not have.
+        OfficeUpdated e => WorldKey,
+        OfficeClosed e => WorldKey,
         JobPostingOpened e => Company(e.CompanyId),
         JobPostingClosed e => Company(e.CompanyId),
+        JobPostingSalaryAdjusted e => Company(e.CompanyId),
+        JobSeatReserved e => WorldKey,
+        JobSeatReleased e => WorldKey,
+        // P1g: an application has no company of its own until it names one, and its identity is its own Guid — the
+        // aggregate it belongs to is the company that receives it, exactly as a posting's is.
+        JobApplicationSubmitted e => CompanyOrWorld(e.CompanyNetworkId),
+        JobApplicationResolved e => CompanyOrWorld(e.CompanyNetworkId),
+        JobApplicationRemoved e => WorldKey,
+        CompanySolvencyAssessed e => Company(e.CompanyId),
+        CompanyRevenueSettled e => CompanyOrWorld(e.CompanyId),
         LoanIssued e => Company(e.CompanyId),
         LoanPaymentMade e => Company(e.CompanyId),
         LoanPaymentMissed e => Company(e.CompanyId),

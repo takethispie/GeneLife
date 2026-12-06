@@ -197,7 +197,7 @@ public class DeathProcessingSystem : ISimulationSystem
 
         EnrollmentHelpers.ReleaseSeat(world, entity, economy.Life.Index);
 
-        RejectApplications(entity, applicationsByApplicant);
+        RejectApplications(entity, applicationsByApplicant, tick);
 
         if (household != Entity.Null && economy.Housing.HouseholdByGenos.ContainsKey(entity))
             economy.Housing.RemoveMember(entity);
@@ -331,15 +331,31 @@ public class DeathProcessingSystem : ISimulationSystem
             tick));
     }
 
-    private void RejectApplications(Entity genos, Dictionary<Entity, List<Entity>> applicationsByApplicant)
+    private void RejectApplications(
+        Entity genos,
+        Dictionary<Entity, List<Entity>> applicationsByApplicant,
+        long tick)
     {
         if (!applicationsByApplicant.TryGetValue(genos, out var applications))
             return;
 
         foreach (var entity in applications)
         {
-            if (world.IsAlive(entity) && world.Has<JobApplication>(entity))
-                world.Get<JobApplication>(entity).Status = ApplicationStatus.Rejected;
+            if (!world.IsAlive(entity) || !world.Has<JobApplication>(entity))
+                continue;
+
+            ref var application = ref world.Get<JobApplication>(entity);
+            application.Status = ApplicationStatus.Rejected;
+
+            // P1g: a dead genos's applications are rejected, and that status change is what the application's own
+            // document carries — without it a reloaded world would show them pending against an applicant who is gone.
+            economy.Emit(new JobApplicationResolved(
+                application.Id,
+                CompanyAccountService.NetworkIdOf(world, application.JobPosting),
+                CompanyAccountService.NetworkIdOf(world, application.Company),
+                ApplicationStatus.Rejected.ToString(),
+                "applicant-died",
+                tick));
         }
     }
 

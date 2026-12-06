@@ -47,6 +47,25 @@ public class CorporateTaxSystem : ISimulationSystem
                 var bankrupt = economy.Accounts.GetOrCreate(company, Money.Zero, tick);
                 RollCycleToDisplay(ref bankrupt);
                 economy.Accounts.Set(company, bankrupt);
+
+                // P1g: a bankrupt company still rolls its cycle, and the roll is still the fact that states it
+                // (no profit and no tax — there is nothing left to tax — but the counters move all the same).
+                economy.Emit(new CorporateTaxAssessed(
+                    CompanyAccountService.NetworkIdOf(world, company),
+                    0,
+                    0,
+                    tick,
+                    bankrupt.RevenueLastCycle.Cents,
+                    bankrupt.WagesLastCycle.Cents,
+                    bankrupt.CostsLastCycle.Cents,
+                    bankrupt.InterestPaidLastCycle.Cents,
+                    bankrupt.RevenueThisCycle.Cents,
+                    bankrupt.WagesThisCycle.Cents,
+                    bankrupt.CostsThisCycle.Cents,
+                    bankrupt.InterestPaidThisCycle.Cents,
+                    bankrupt.TaxArrears.Cents,
+                    bankrupt.LossCarryForward.Cents,
+                    bankrupt.LossCarryForwardExpiresAtTick));
                 continue;
             }
 
@@ -138,7 +157,22 @@ public class CorporateTaxSystem : ISimulationSystem
                 CompanyAccountService.NetworkIdOf(world, company),
                 profit.Cents,
                 work.LastTaxPaid.Cents,
-                tick));
+                tick,
+                // P1g: the cycle's close, as after-values. A fold cannot reproduce `RollCycleToDisplay` and the
+                // loss-carry-forward rules by arithmetic without a second implementation of them, so the fact that
+                // performs the roll states its result — the same shape `maintenance_paid` has for a property's
+                // condition after the monthly pass.
+                live.RevenueLastCycle.Cents,
+                live.WagesLastCycle.Cents,
+                live.CostsLastCycle.Cents,
+                live.InterestPaidLastCycle.Cents,
+                live.RevenueThisCycle.Cents,
+                live.WagesThisCycle.Cents,
+                live.CostsThisCycle.Cents,
+                live.InterestPaidThisCycle.Cents,
+                live.TaxArrears.Cents,
+                live.LossCarryForward.Cents,
+                live.LossCarryForwardExpiresAtTick));
         }
     }
 

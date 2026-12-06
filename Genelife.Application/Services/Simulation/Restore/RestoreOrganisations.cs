@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Threading.Channels;
@@ -84,6 +84,9 @@ internal sealed class RestoreOrganisations : RestoreStep
             account.TaxArrears = new Money(company.TaxArrearsCents);
             account.LossCarryForward = new Money(company.LossCarryForwardCents);
             account.LossCarryForwardExpiresAtTick = company.LossCarryForwardExpiresAtTick;
+            // P1g: the two the snapshot record never carried, so every load came back with them at zero.
+            account.LastProfit = new Money(company.LastProfitCents);
+            account.LastTaxPaid = new Money(company.LastTaxPaidCents);
             account.ArrearsCycles = company.ArrearsCycles;
             account.InsolventCycles = company.InsolventCycles;
             account.HiringFrozen = company.HiringFrozen;

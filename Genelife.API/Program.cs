@@ -182,6 +182,22 @@ builder.Services.AddMarten(opts =>
     opts.Schema.For<Genelife.Api.Models.GenosDocument>().Index(x => x.NetworkId);
     opts.Schema.For<Genelife.Api.Models.CompanyDocument>().Identity(x => x.Id);
     opts.Schema.For<Genelife.Api.Models.CompanyDocument>().Index(x => x.NetworkId);
+    // P1g: the company family's other documents — an office, a posting, an application and a loan. The first two
+    // are keyed by their network id like every other entity document; an application is keyed by the Guid it mints
+    // at creation and a loan by its LoanBook id, because neither has a network id of its own. The indexes are the
+    // references the loader resolves: an office by its company, a posting by its office, an application by its
+    // posting (which is also how a destroyed posting takes its applications' documents with it).
+    opts.Schema.For<Genelife.Api.Models.OfficeDocument>().Identity(x => x.Id);
+    opts.Schema.For<Genelife.Api.Models.OfficeDocument>().Index(x => x.NetworkId);
+    opts.Schema.For<Genelife.Api.Models.OfficeDocument>().Index(x => x.CompanyNetworkId);
+    opts.Schema.For<Genelife.Api.Models.JobPostingDocument>().Identity(x => x.Id);
+    opts.Schema.For<Genelife.Api.Models.JobPostingDocument>().Index(x => x.NetworkId);
+    opts.Schema.For<Genelife.Api.Models.JobPostingDocument>().Index(x => x.OfficeNetworkId);
+    opts.Schema.For<Genelife.Api.Models.JobApplicationDocument>().Identity(x => x.Id);
+    opts.Schema.For<Genelife.Api.Models.JobApplicationDocument>().Index(x => x.PostingNetworkId);
+    opts.Schema.For<Genelife.Api.Models.JobApplicationDocument>().Index(x => x.ApplicantNetworkId);
+    opts.Schema.For<Genelife.Api.Models.LoanDocument>().Identity(x => x.Id);
+    opts.Schema.For<Genelife.Api.Models.LoanDocument>().Index(x => x.CompanyNetworkId);
     opts.Schema.For<Genelife.Api.Models.MapDocument>().Identity(x => x.Id);
     opts.Schema.For<Genelife.Api.Models.BuildingDocument>().Identity(x => x.Id);
     opts.Schema.For<Genelife.Api.Models.BuildingDocument>().Index(x => x.NetworkId);
@@ -227,6 +243,10 @@ builder.Services.AddMarten(opts =>
     opts.Schema.For<Genelife.Api.Models.ChatMessageDocument>().Index(x => x.ExpiresAt);
     opts.Projections.Add<Genelife.Api.Projections.GenosProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.CompanyProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
+    // P1g: the rest of the company family — the offices, postings and applications that hang off a company, and the
+    // loans it owes. The company projection above carries the account.
+    opts.Projections.Add<Genelife.Api.Projections.OrganisationProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
+    opts.Projections.Add<Genelife.Api.Projections.LoanProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.MapProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.FamilyProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.RelationshipProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);

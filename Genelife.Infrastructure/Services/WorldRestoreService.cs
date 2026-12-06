@@ -33,7 +33,7 @@ namespace Genelife.Api.Services;
 /// <item>build every household and membership from its document the same way (P1d);</item>
 /// <item>build every property, unit and household meter from its document the same way (P1e);</item>
 /// <item>build every relationship edge and the player-keyed social state from their documents (P1f);</item>
-/// <item>verify the company documents the same way they were verified in P1b;</item>
+/// <item>build every company, office, posting, application and loan from its document the same way (P1g);</item>
 /// <item>hand the state to the engine, which builds the world and rebuilds the derived indices.</item>
 /// </list>
 ///
@@ -91,6 +91,17 @@ namespace Genelife.Api.Services;
 /// </para>
 ///
 /// <para>
+/// <b>P1g: a company loads from its document, and so do its offices, postings, applications and loans.</b> The company
+/// family is built here from <see cref="CompanyDocument"/>, <see cref="OfficeDocument"/>, <see cref="JobPostingDocument"/>,
+/// <see cref="JobApplicationDocument"/> and <see cref="LoanDocument"/> — see
+/// <c>WorldRestoreService.Companies.cs</c> for the per-field account, the derived values and every refusal — and the
+/// blob's <c>Companies</c>, <c>Offices</c>, <c>Postings</c>, <c>Applications</c> and <c>Loans</c> collections are still
+/// <b>written</b> and are <b>no longer read</b> at load. One collection of the family does stay in the snapshot, and it
+/// says why there: <c>PendingRevenue</c> is a per-company buffer of consumer demand that the revenue pass empties
+/// every pay cycle, so a fact per purchase would state something the next cycle deletes.
+/// </para>
+///
+/// <para>
 /// <b>One stated non-refusal on the meter.</b> A meter document is created by the household's first reading
 /// (the generator emits one) and deleted when the household dissolves, so a meter with no household is a
 /// refusal — but a <i>household</i> with no meter document is not. A household formed after the last reading
@@ -98,7 +109,7 @@ namespace Genelife.Api.Services;
 /// it (<c>RestoreConsumption</c>'s bootstrap).
 /// </para>
 /// </summary>
-public sealed class WorldRestoreService : IWorldLoader
+public sealed partial class WorldRestoreService : IWorldLoader
 {
     private readonly IDocumentStore? documentStore;
     private readonly ILogger<WorldRestoreService>? logger;
@@ -142,6 +153,10 @@ public sealed class WorldRestoreService : IWorldLoader
         var playerDocuments = await session.Query<PlayerDocument>().ToListAsync();
         var socialRequestDocuments = await session.Query<SocialRequestDocument>().ToListAsync();
         var socialRestrictionDocuments = await session.Query<SocialRestrictionDocument>().ToListAsync();
+        var officeDocuments = await session.Query<OfficeDocument>().ToListAsync();
+        var postingDocuments = await session.Query<JobPostingDocument>().ToListAsync();
+        var applicationDocuments = await session.Query<JobApplicationDocument>().ToListAsync();
+        var loanDocuments = await session.Query<LoanDocument>().ToListAsync();
 
         var genosById = IndexByNetworkId(genosDocuments, document => document.NetworkId, notes, "GenosDocument");
         var companiesById = IndexByNetworkId(companyDocuments, document => document.NetworkId, notes, "CompanyDocument");
@@ -191,49 +206,24 @@ public sealed class WorldRestoreService : IWorldLoader
                 snapshotHouseholds);
         }
 
-        var companiesSnapshotOnly = 0;
+        // ---- P1g: the company family, from its documents alone -------------------------------------------
+        var snapshotCompanies = snapshot.Companies.Count;
+        var snapshotOffices = snapshot.Offices.Count;
+        var snapshotPostings = snapshot.Postings.Count;
+        var snapshotApplications = snapshot.Applications.Count;
+        var snapshotLoans = snapshot.Loans.Count;
 
-        // ---- companies (unchanged since P1b: the document carries identity and account, the snapshot the rest)
-        var companyIds = new HashSet<long>(snapshot.Companies.Select(company => (long)company.NetworkId));
-        foreach (var id in companiesById.Keys)
-            companyIds.Add(id);
+        var companies = BuildCompanies(snapshot, companiesById);
+        snapshot.Companies = companies;
 
-        var companiesByNetworkId = new Dictionary<long, PersistedCompany>(snapshot.Companies.Count);
-        foreach (var company in snapshot.Companies)
-            companiesByNetworkId.TryAdd((long)company.NetworkId, company);
+        var (offices, postings, applications, derivedSeats) = BuildOrganisations(
+            snapshot, officeDocuments, postingDocuments, applicationDocuments, genoses, companiesById, notes);
+        snapshot.Offices = offices;
+        snapshot.Postings = postings;
+        snapshot.Applications = applications;
 
-        foreach (var networkId in companyIds)
-        {
-            companiesByNetworkId.TryGetValue(networkId, out var record);
-            companiesById.TryGetValue(networkId, out var document);
-            var entity = DescribeCompany(networkId, document?.Name ?? record?.Name ?? string.Empty);
-
-            if (record is null)
-            {
-                throw new WorldLoadCoverageException(
-                    "company",
-                    entity,
-                    "CompanyAccount",
-                    "the snapshot has no record of it and CompanyDocument carries no cycle counters, " +
-                    "loss carry-forward or arrears-cycle history, so its account cannot be rebuilt");
-            }
-
-            if (document is null)
-            {
-                companiesSnapshotOnly++;
-                logger?.LogWarning(
-                    "World load: {Entity} is in the snapshot and has no projection document; loading it " +
-                    "from the snapshot. The projection and the world save disagree about who exists.",
-                    entity);
-                continue;
-            }
-
-            if (string.IsNullOrWhiteSpace(document.Name))
-            {
-                throw new WorldLoadCoverageException(
-                    "company", entity, "CompanyName", "its projection document carries no name");
-            }
-        }
+        var loans = BuildLoans(snapshot, loanDocuments, companiesById, notes);
+        snapshot.Loans = loans;
 
         // The genos half of the state is replaced, not merged: the document is the carrier. The snapshot's
         // Genoses collection is deliberately not consulted (P1c) and is not handed to the engine.
@@ -318,8 +308,24 @@ public sealed class WorldRestoreService : IWorldLoader
             snapshotSocialEdges,
             snapshotSocialRequests,
             snapshotSocialRestrictions);
-        notes.Add($"companies: {snapshot.Companies.Count} snapshot record(s), {companyDocuments.Count} document(s), " +
-                  $"{companiesSnapshotOnly} snapshot-only");
+        notes.Add($"companies: {companies.Count} company/ies, {offices.Count} office(s), {postings.Count} " +
+                  $"posting(s), {applications.Count} application(s) and {loans.Count} loan(s) built from their " +
+                  $"documents; the snapshot's {snapshotCompanies}/{snapshotOffices}/{snapshotPostings}/" +
+                  $"{snapshotApplications}/{snapshotLoans} record(s) were not read; {derivedSeats} office seat " +
+                  $"count(s) derived from the loaded postings and employees");
+        notes.Add("companies: the blob's companies, offices, postings, applications and loans collections are still " +
+                  "written and are no longer read at load (P1g; P2 removes them from the save schema). An office's " +
+                  "SeatsUsed is DERIVED at load from the loaded postings' open seats and the loaded employees, " +
+                  "exactly as OfficeSeatAccounting.RefreshUsedSeats derives it on every tick that moves a seat, so " +
+                  "it is not a column. A posting's IsClosed is DERIVED as OpenSeats == 0 — the three writers that " +
+                  "set it set it when the count reached zero, and every use site reads the two together — and its " +
+                  "OpenPosition entities are DERIVED from that count, one per open seat, which is what the restore " +
+                  "already created. A company's Balance is DERIVED as a fold of its ledger legs, and its " +
+                  "RevenueThisCycle / WagesThisCycle / CostsThisCycle / InterestPaidThisCycle are folds of the " +
+                  "facts that move them, reset by corporate_tax_assessed's after-values. PendingRevenue stays in " +
+                  "the snapshot on purpose: it is COMPANY-scoped (EconomyContext keys it by company) but it is a " +
+                  "transient buffer of consumer demand settled every pay cycle, and stating it per sale would add " +
+                  "one fact per purchase to a log that empties the buffer again a cycle later (P2 debt).");
 
         foreach (var line in WorldLoadCoverage.Describe())
             notes.Add("coverage " + line);
@@ -328,14 +334,19 @@ public sealed class WorldRestoreService : IWorldLoader
             "World load: {GenosCount} genoses built from their documents (the snapshot's {SnapshotGenos} " +
             "genos record(s) were not read), {HouseholdCount} households and {MemberCount} memberships built " +
             "from their documents (the snapshot's {SnapshotHouseholds}/{SnapshotMembers} record(s) were not " +
-            "read), {CompanyCount} companies; the coverage guard passed",
+            "read), {CompanyCount} companies, {OfficeCount} offices, {PostingCount} postings, {ApplicationCount} " +
+            "applications and {LoanCount} loans built from their documents; the coverage guard passed",
             genoses.Count,
             snapshotGenoses,
             households.Count,
             householdMembers.Count,
             snapshotHouseholds,
             snapshotHouseholdMembers,
-            snapshot.Companies.Count);
+            companies.Count,
+            offices.Count,
+            postings.Count,
+            applications.Count,
+            loans.Count);
 
         return new WorldLoadResult(snapshot, notes);
     }

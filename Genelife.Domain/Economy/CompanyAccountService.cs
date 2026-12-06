@@ -16,6 +16,13 @@ public sealed class CompanyAccountService
     private readonly World world;
     private readonly FinanceLedger ledger;
 
+    /// <summary>
+    /// P1g: where a settlement states that the money it credited was <b>revenue</b>. A delegate rather than an
+    /// <c>EconomyContext</c> reference because this service sits below the context that builds it; the context wires
+    /// it to the outbound event queue exactly as it wires <see cref="FinanceLedger.Sink"/>.
+    /// </summary>
+    public Action<ulong, Money, string, long>? RevenueSettled { get; set; }
+
     public CompanyAccountService(World world, FinanceLedger ledger)
     {
         this.world = world;
@@ -134,6 +141,14 @@ public sealed class CompanyAccountService
     /// Credits a company for a payment whose ledger leg was already written by
     /// the payer (household finance, grant or contract settlement). Use this
     /// instead of mutating CompanyAccount directly; the ledger is not duplicated.
+    ///
+    /// <para>
+    /// <b>P1g: when the money is revenue, the revenue half has no leg of its own.</b> The payer's ledger entry says
+    /// money moved; nothing on it says the credit was revenue rather than, say, a loan or a capital injection, so a
+    /// fold that counts ledger legs cannot find <c>RevenueThisCycle</c>. <see cref="RevenueSettled"/> is the seam
+    /// that states it, wired by <c>EconomyContext</c> to emit <c>company_revenue_settled</c> — the same shape the
+    /// ledger's own <c>Sink</c> has.
+    /// </para>
     /// </summary>
     public void ApplySettlement(Entity company, Money amount, long tick, bool revenue = false)
     {
@@ -143,7 +158,10 @@ public sealed class CompanyAccountService
         var account = GetOrCreate(company, Money.Zero, tick);
         account.Balance += amount;
         if (revenue)
+        {
             account.RevenueThisCycle += amount;
+            RevenueSettled?.Invoke(NetworkIdOf(world, company), amount, "account.settlement.revenue", tick);
+        }
         Set(company, account);
     }
 
