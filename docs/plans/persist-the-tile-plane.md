@@ -45,7 +45,7 @@ nothing in this plan depends on the estimate being right, only on it being small
 
 ## 3. Design
 
-**3.1 Format (schema 20).** `PersistedMap` gains an optional plane payload:
+**3.1 Format (schema 20).** `PersistedMap` gains a **required** plane payload:
 
 - `PlaneEncodingVersion` (own field, so it can move independently of the spec);
 - per chunk, the same run list the wire uses, in chunk-local coordinates;
@@ -53,9 +53,16 @@ nothing in this plan depends on the estimate being right, only on it being small
 - **one digest over the whole plane** (SHA-256 of the run bytes in chunk order), so a truncated or
   spliced blob is detected instead of being served as terrain.
 
-A schema-19 save has no plane. Restore accepts it, regenerates once through `BulkTileGenerator`, and
-**writes the plane into the next save** — a one-time migration that changes no data, only the cost of
-the second boot.
+**The plane payload is mandatory.** In schema 20 a save either carries a complete, digest-verified
+plane or it is not a save: there is no optional field, no "plane if present", and no code path that
+boots a plane-less world.
+
+**Schema 20 is not backward compatible, and no migration exists.** A schema-19 save is not read,
+upgraded or converted. Every existing world save is **deleted** at the upgrade — `simulation.db`, the
+Marten world documents, and any stale sibling files beside them. Nothing of value is lost: a world is
+regenerable from its spec and seed, and today's live save has already been deleted and recreated
+more than once. The migration ladder in `SnapshotMigrations` is **removed, not extended** — old
+schemas stop being readable, which is the point.
 
 **3.2 Where it is stored — one plane per world, never one per snapshot.** This is the constraint that
 makes or breaks the plan. Snapshots are written every ~600 ticks and the store is already unbounded
@@ -75,10 +82,11 @@ plane by world identity → verify its digest and dimensions → decode straight
 then replay baked chunks and journal deltas exactly as restore does today. **Generation is skipped
 entirely on a hit.**
 
-On a miss — no plane (schema 19), digest mismatch, wrong dimensions, wrong identity — **fall back to
-today's path**: regenerate with `BulkTileGenerator`, log loudly which check failed, and write a fresh
-plane. A slow boot is a bad day; a silently wrong world is a bug, so every failure mode resolves
-towards regenerating and says so in the log.
+On a miss — no plane, digest mismatch, wrong dimensions, wrong identity — the save is **refused**, with
+a message naming the check that failed and the action to take: delete the save and start a fresh
+world. There is no silent repair, no regenerate-and-rewrite, and no second path that produces a plane:
+the plane is the save, and a save whose plane does not verify is a corrupt save. A slow boot is a bad
+day; a boot that quietly invents a different world is a bug.
 
 **3.4 What does not change.** Generation itself, the band geometry, the chunk wire protocol, the RLE
 run encoding's meaning, the client, the population/simulation code, the edit command layer, and the
@@ -89,14 +97,19 @@ gets the base** — nothing about what a tile means.
 
 Each phase lands alone and leaves the game working.
 
-**P1 — format and codec, no behaviour change.** Define the plane payload, encode/decode beside the
-existing chunk RLE, digest it, bump the schema to 20, and **write** the plane at creation and on
-compaction while restore still regenerates and ignores it. Exit: a save contains the plane, its
-encoded size is measured and reported, and nothing in behaviour moves.
+**P0 — delete the saves.** Wipe `simulation.db`, the Marten world documents and the stale siblings
+before schema 20 runs at all. This is an operator action performed once, not a code path, and it is
+the whole of the upgrade story: there is no migration to write and no old save to keep readable.
 
-**P2 — boot reads it.** Resolve the plane, verify, decode, skip generation; fall back to regeneration
-on every failure mode with a named log line. Exit: measured boot time on the same save before/after,
-with `hasMap:true`, the same `specHash`, and the world ticking after.
+**P1 — format and codec, mandatory from the first save.** Define the plane payload, encode/decode
+beside the existing chunk RLE, digest it, bump the schema to 20 with the plane required, and write the
+plane at creation and on compaction. Remove the schema-migration ladder rather than adding a rung.
+Exit: every save schema 20 writes carries a verified plane, its encoded size is measured and reported,
+and a save without one is refused.
+
+**P2 — boot reads it.** Resolve the plane, verify it, decode, and skip generation entirely. A save that
+fails any check is refused with a named log line and no boot. Exit: measured boot time on the same
+save before/after, with `hasMap:true`, the same `specHash`, and the world ticking after.
 
 **P3 — the storage shape.** Move the plane to one record per world identity and keep snapshot rows
 free of it. Exit: the store's growth per snapshot is unchanged from today, and the plane is written
@@ -119,9 +132,9 @@ decision record.
 - **The world is the same world.** Same `specHash`, same dimensions, same chunk count, and **sampled
   chunk digests** equal to a world generated from the same spec (a sample, deliberately: whole-map
   digest gates are not wanted — see §7).
-- **A bad blob never becomes terrain.** A truncated plane, a digest mismatch, a wrong-dimension plane
-  or a plane from another world identity each regenerate and log which check failed; none of them
-  serves a tile.
+- **A bad blob never becomes terrain.** A missing plane, a digest mismatch, a wrong-dimension plane or
+  a plane from another world identity each **refuse the save** and log which check failed; none of
+  them serves a tile, and none of them quietly invents a different world.
 - **The snapshot store does not get worse.** Per-snapshot size is unchanged and the plane is written
   once per world identity — measured against the same store that ticket 0003 measures.
 - **Edits survive the round trip.** A world with journal deltas and baked chunks restores to a base
@@ -138,8 +151,10 @@ decision record.
 - **Boot memory.** Decoding allocates the 256 MB plane; today's banded generation peaks higher
   (~1.28 GB with six band working sets), so this should not raise the peak — P5 measures it rather
   than assuming.
-- **Two paths to the same tiles.** For as long as schema-19 saves exist, both the decode and the
-  regenerate path must keep working; the migration is what retires the slow one, and it is one boot.
+- **Deleting the saves is an act, not a fallback.** P0 wipes every world save once, and a corrupt save
+  later is refused rather than repaired — which is only acceptable because a world is regenerable
+  from its spec and seed. That is the same trade the owner already accepted twice today, and it must
+  be stated in the refusal message so nobody discovers it by surprise.
 
 ## 7. Deliberately out of scope
 
