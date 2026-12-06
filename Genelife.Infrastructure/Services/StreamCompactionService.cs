@@ -1,5 +1,7 @@
 using Genelife.Api.Models;
+using Genelife.Api.Projections;
 using Genelife.Messages.Events;
+using JasperFx.Events;
 using Marten;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -12,12 +14,19 @@ namespace Genelife.Api.Services;
 /// (<c>docs/plans/event-sourced-world-state.md</c> §4.0): "compaction not running" is the failure that puts
 /// the log back on its unbounded path, so a pass has to say what it did rather than succeed silently.
 /// </summary>
+/// <param name="RetiredEvents">
+/// The number of events the pass retired: the sum, over the streams whose compaction watermark advanced, of
+/// the versions it advanced through. Each of those versions is one event that is no longer in the stream —
+/// deleted, except the last of each stream, which Marten replaces with the <c>Compacted&lt;StreamRetirement&gt;</c>
+/// marker. It is read back from the streams after the pass rather than assumed, so a stream Marten refused to
+/// fold contributes nothing.
+/// </param>
 public sealed record StreamCompactionReport(
     DateTimeOffset At,
     long BoundaryTick,
     long WatermarkTick,
     int CompactedStreams,
-    long DeletedEvents,
+    long RetiredEvents,
     int SkippedStreams,
     string? SkipReason,
     bool Failed = false)
@@ -52,29 +61,64 @@ public sealed class StreamCompactionHealth
 /// month boundary, retire the events whose state is already durable in a projection document.
 ///
 /// <para>
-/// <b>The mechanism is watermark-and-delete, not Marten's <c>Compacted&lt;T&gt;</c>.</b> A document is
-/// already the snapshot this design loads from: the loader reads documents and no stream is reconstituted.
-/// Registering an aggregator and a <c>Compacted&lt;T&gt;</c> per aggregate would keep a second copy of every
-/// aggregate's state beside the document it duplicates, and Marten 9.62 offers no public way to stamp
-/// <c>mt_streams.compacted_version</c> without that snapshot
-/// (<c>RecordCompactionWatermarkOperation</c> is internal, and <c>CompactStreamAsync</c> resolves an
-/// aggregate type and a registered aggregator). So the document <i>is</i> the snapshot, the watermark is
-/// written to the column Marten already uses, and the covered events are deleted:
+/// <b>The mechanism is Marten's compaction API, not SQL against Marten's tables.</b> The application never
+/// touches <c>mt_events</c>, <c>mt_streams</c> or <c>mt_doc_*</c>: those are implementation detail, they move
+/// between Marten versions, and a statement against them bypasses the store's schema and tenant handling.
+/// What the pass uses instead is the public surface Marten 9.62 exposes:
 /// </para>
 ///
-/// <code>
-///   UPDATE mt_streams SET compacted_version = @v WHERE id = @stream
-///   DELETE FROM mt_events WHERE stream_id = @stream AND version &lt;= @v
-/// </code>
+/// <list type="bullet">
+///   <item><description>
+///     <c>QueryStreamStates()</c> — every stream as a <c>StreamState</c>: identity, <c>Version</c> and
+///     <c>CompactedVersion</c>. This is the pass's read of "what exists and how far has it been retired",
+///     the question the old <c>SELECT … FROM mt_streams</c> answered.
+///   </description></item>
+///   <item><description>
+///     <c>FetchStreamAsync(…, fromVersion: …)</c> — the <c>world</c> stream's events since its watermark, to
+///     find the checkpoints the currentness rule allows the pass to retire.
+///   </description></item>
+///   <item><description>
+///     <c>CompactStreamAsync&lt;StreamRetirement&gt;(stream, x =&gt; x.Version = cutoff)</c> — the retirement
+///     itself: Marten folds the events through the cutoff into one
+///     <c>Compacted&lt;StreamRetirement&gt;</c> marker, deletes the folded events, and stamps the stream's
+///     compaction watermark in the same unit of work. One call per stream, no statement of ours.
+///   </description></item>
+/// </list>
 ///
 /// <para>
-/// <b>What it refuses to delete.</b> The stream set is driven by the documents, so a stream with no document
+/// <b>Why the marker and not the aggregate's state.</b> A document is already the snapshot this design
+/// loads from: the loader reads documents and no stream is reconstituted. Folding a stream into its real
+/// aggregate would keep a second copy of every aggregate's state beside the document it duplicates, built
+/// by a second implementation of the same projection. <see cref="StreamRetirement"/> records only what the
+/// documents cannot: that the events through a version are retired, because their state is in the document.
+/// A stream therefore ends up as its marker plus the events appended since — and the last folded event's
+/// version is what the watermark reads.
+/// </para>
+///
+/// <para>
+/// <b>Why not archival.</b> <c>ArchiveStream</c> is public and marks a stream's events retired, but it is
+/// terminal: Marten refuses any later append to an archived stream (<c>MT001</c>). Every stream this pass
+/// retires is a live aggregate that keeps receiving facts, and the <c>world</c> stream receives a checkpoint
+/// every 600 ticks, so archiving would end the world at the next checkpoint. Archival is the right mechanism
+/// for a stream that is finished, not for a log that has to stay writable.
+/// </para>
+///
+/// <para>
+/// <b>What it refuses to retire.</b> The stream set is driven by the documents, so a stream with no document
 /// is never compacted — it is counted and logged, and the log grows while the world stays loadable. The world
 /// stream is stricter because a checkpoint is state about many aggregates at once: it is retired only up to
 /// the highest checkpoint tick <b>every living genos document has folded</b>
 /// (<c>min(CheckpointTick)</c> over living genoses), capped at the boundary being compacted. A living genos
 /// with <c>CheckpointTick == 0</c> is exempt because it was created after the last checkpoint and therefore
-/// was not in it.
+/// was not in it. The cutoff is the last world checkpoint at or before that tick, so the events after it —
+/// the newer checkpoints and the world facts of the month — stay in the stream.
+/// </para>
+///
+/// <para>
+/// <b>What it costs.</b> The marker is one event row per retired stream; the retired events are deleted, so
+/// the space is reclaimed the way any <c>DELETE</c> reclaims it — as dead tuples, which autovacuum (or a
+/// scheduled <c>VACUUM</c>) has to collect. The pass runs no DDL and asks for no partitioning: archived-event
+/// partitioning would only matter if the pass archived, and it does not.
 /// </para>
 ///
 /// <para>
@@ -89,11 +133,8 @@ public sealed class StreamCompactionService : BackgroundService
     /// <summary>How often the world's clock is checked. Cheap: a read lock and an integer compare.</summary>
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(15);
 
-    /// <summary>Streams per delete/watermark round trip. Keeps each transaction short so appends are not blocked.</summary>
+    /// <summary>Streams per compaction batch. Keeps each transaction short so appends are not blocked.</summary>
     private const int BatchSize = 200;
-
-    /// <summary>Marten's alias for <see cref="WorldCheckpoint"/> in <c>mt_events.type</c>.</summary>
-    private const string WorldCheckpointEventType = "world_checkpoint";
 
     /// <summary>
     /// Grace after the boundary before a pass starts: two checkpoint intervals (1 200 ticks = 60 real
@@ -104,7 +145,6 @@ public sealed class StreamCompactionService : BackgroundService
 
     private readonly SimulationEngine engine;
     private readonly IDocumentStore documentStore;
-    private readonly NpgsqlDataSource dataSource;
     private readonly StreamCompactionHealth health;
     private readonly ILogger<StreamCompactionService>? logger;
 
@@ -117,7 +157,6 @@ public sealed class StreamCompactionService : BackgroundService
     public StreamCompactionService(
         SimulationEngine engine,
         IDocumentStore documentStore,
-        string connectionString,
         StreamCompactionHealth health,
         ILogger<StreamCompactionService>? logger = null)
     {
@@ -125,10 +164,6 @@ public sealed class StreamCompactionService : BackgroundService
         this.documentStore = documentStore;
         this.health = health;
         this.logger = logger;
-
-        // Own the pool: this is a singleton disposed with the host, and it must not share the document
-        // store's connections. Creating the data source does not connect.
-        dataSource = NpgsqlDataSource.Create(connectionString);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -249,46 +284,45 @@ public sealed class StreamCompactionService : BackgroundService
         }
 
         logger?.LogInformation(
-            "Stream compaction (P3) at the in-game month boundary tick {Boundary}: compacted {Streams} stream(s), " +
-            "deleted {Events} event(s), watermark tick {Watermark}. Refused/skipped: {Skipped} aggregate(s){Reason}.",
-            report.BoundaryTick, report.CompactedStreams, report.DeletedEvents, report.WatermarkTick,
+            "Stream compaction (P3) at the in-game month boundary tick {Boundary}: retired {Streams} stream(s), " +
+            "{Events} event(s), world watermark tick {Watermark}. Refused/skipped: {Skipped} aggregate(s){Reason}.",
+            report.BoundaryTick, report.CompactedStreams, report.RetiredEvents, report.WatermarkTick,
             report.SkippedStreams, report.SkipReason is null ? string.Empty : " (" + report.SkipReason + ")");
     }
 
     /// <summary>
     /// The boundary of the last pass, recovered from the store so a restart does not lose it: the oldest
-    /// checkpoint still present in the <c>world</c> stream is the first one after a compaction retired the
-    /// rest, so one checkpoint interval before it is the boundary that was compacted, floored to a month.
-    /// No checkpoints means nothing has been compacted.
+    /// checkpoint still in the <c>world</c> stream is the first one after a compaction retired the rest, so
+    /// one checkpoint interval before it is the boundary that was compacted, floored to a month. No
+    /// watermark, or no checkpoint left in the stream, means nothing has been compacted.
+    ///
+    /// <para>
+    /// Both facts come from the public surface: the watermark is <c>StreamState.CompactedVersion</c>, and the
+    /// checkpoints are the stream's own events read from the version after it. Nothing here reads
+    /// <c>mt_events</c>.
+    /// </para>
     /// </summary>
     private async Task<long> ResolveLastCompactedBoundaryAsync(long month, CancellationToken ct)
     {
-        await using var connection = await dataSource.OpenConnectionAsync(ct);
-        await using var command = connection.CreateCommand();
-        command.CommandText =
-            """
-            SELECT min((data->>'Tick')::bigint)
-            FROM mt_events
-            WHERE stream_id = @stream AND type = @type
-            """;
-        command.Parameters.AddWithValue("stream", AggregateStreams.IdFor(AggregateStreams.WorldKey));
-        command.Parameters.AddWithValue("type", WorldCheckpointEventType);
+        await using var session = documentStore.LightweightSession();
 
-        var first = await command.ExecuteScalarAsync(ct);
-        if (first is null or DBNull)
+        var worldId = AggregateStreams.IdFor(AggregateStreams.WorldKey);
+        var world = await session.Events.FetchStreamStateAsync(worldId, ct);
+        if (world is null || world.CompactedVersion <= 0)
             return 0;
 
-        var firstTick = Convert.ToInt64(first);
-        if (firstTick <= SimulationCheckpoint.IntervalTicks)
+        var firstTick = FirstCheckpointTick(await WorldTailAsync(session, world, ct));
+        if (firstTick is null || firstTick.Value <= SimulationCheckpoint.IntervalTicks)
             return 0;
 
-        var lastRetired = firstTick - SimulationCheckpoint.IntervalTicks;
+        var lastRetired = firstTick.Value - SimulationCheckpoint.IntervalTicks;
         return (lastRetired / month) * month;
     }
 
     private async Task<StreamCompactionReport> CompactAsync(long boundary, CancellationToken ct)
     {
         var at = DateTimeOffset.UtcNow;
+        var worldId = AggregateStreams.IdFor(AggregateStreams.WorldKey);
 
         // 1. The documents are the authority. Every stream we are willing to compact is derived from a
         //    document that exists, so "the document must exist" is structural, not a check that can be
@@ -318,93 +352,119 @@ public sealed class StreamCompactionService : BackgroundService
             if (invitation.Id != Guid.Empty)
                 streams[AggregateStreams.IdFor(AggregateStreams.FamilyInvitation(invitation.Id))] = "family-invitation";
 
-        // 2. Read the watermarks that already exist, so a pass never re-deletes nor regresses one.
-        var lastVersions = new Dictionary<Guid, long>();
-        var compactedVersions = new Dictionary<Guid, long>();
-        long unattributedEvents = 0;
+        await using var session = documentStore.LightweightSession();
+
+        // 2. The streams and their watermarks, from the store's own stream-state query. This is the pass's
+        //    whole read of the streams table, and it is the public shape of it: identity, version and
+        //    CompactedVersion per stream.
+        var before = await StreamStatesAsync(session, ct);
+        var world = before.FirstOrDefault(state => state.Id == worldId);
+        var worldTail = await WorldTailAsync(session, world, ct);
+
+        // 3. Per-aggregate streams: the document is the snapshot, so its whole committed history is covered.
+        var pending = new List<(Guid StreamId, long Version)>();
         var unattributedStreams = 0;
+        long unattributedEvents = 0;
 
-        await using var connection = await dataSource.OpenConnectionAsync(ct);
-        await using (var command = connection.CreateCommand())
+        foreach (var state in before)
         {
-            command.CommandText = "SELECT id, version, coalesce(compacted_version, 0) FROM mt_streams";
-            await using var reader = await command.ExecuteReaderAsync(ct);
-            while (await reader.ReadAsync(ct))
-            {
-                var id = reader.GetGuid(0);
-                lastVersions[id] = reader.GetInt64(1);
-                compactedVersions[id] = reader.GetInt64(2);
-            }
-        }
-
-        var toCompact = new List<(Guid StreamId, long Version)>();
-        var unattributed = new List<Guid>();
-        foreach (var (streamId, version) in lastVersions)
-        {
-            if (streamId == AggregateStreams.IdFor(AggregateStreams.WorldKey))
+            if (state.Id == worldId)
                 continue;
 
-            if (streams.ContainsKey(streamId))
+            // An archived stream is already retired: Marten refuses appends to it and hides its events from
+            // every read, so there is nothing left for a pass to fold.
+            if (state.IsArchived)
+                continue;
+
+            if (streams.ContainsKey(state.Id))
             {
-                if (version > compactedVersions[streamId])
-                    toCompact.Add((streamId, version));
+                if (state.Version > state.CompactedVersion)
+                    pending.Add((state.Id, state.Version));
                 continue;
             }
 
-            unattributed.Add(streamId);
+            unattributedStreams++;
+
+            // The pass never retires a stream with no document, so its version is still the count of events
+            // it has ever had: the number is read, not estimated.
+            unattributedEvents += state.Version;
         }
 
-        if (unattributed.Count > 0)
+        // 4. The world stream: only up to the checkpoint every living genos document has folded.
+        var worldPass = DecideWorldPass(boundary, genoses, world, worldTail);
+
+        // 5. The retirement itself, through Marten: one call per stream folds the covered events into a
+        //    Compacted<StreamRetirement>, deletes them and stamps the compaction watermark. Batched so each
+        //    transaction stays short.
+        foreach (var chunk in pending.Chunk(BatchSize))
         {
-            unattributedStreams = unattributed.Count;
-            await using var countCommand = connection.CreateCommand();
-            countCommand.CommandText = "SELECT count(*) FROM mt_events WHERE stream_id = ANY(@ids)";
-            countCommand.Parameters.AddWithValue("ids", unattributed.ToArray());
-            unattributedEvents = Convert.ToInt64(await countCommand.ExecuteScalarAsync(ct) ?? 0L);
+            foreach (var (streamId, version) in chunk)
+                await session.Events.CompactStreamAsync<StreamRetirement>(streamId, request => request.Version = version);
+
+            await session.SaveChangesAsync(ct);
         }
 
-        // 3. The world stream: only up to the checkpoint every living genos document has folded.
-        var world = await CompactWorldAsync(connection, boundary, genoses, ct);
+        if (worldPass.Compact)
+        {
+            await session.Events.CompactStreamAsync<StreamRetirement>(
+                worldId, request => request.Version = worldPass.CutoffVersion);
+            await session.SaveChangesAsync(ct);
+        }
 
-        // 4. Per-aggregate streams: the document is the snapshot, so its whole committed history is covered.
-        long deleted = 0;
+        // 6. What the pass actually did, read back rather than assumed: the watermarks it advanced are the
+        //    measured fact, so a stream Marten refused to fold is not counted as retired.
+        var after = await StreamStatesAsync(session, ct);
+        var watermarkAfter = new Dictionary<Guid, long>();
+        foreach (var state in after)
+            watermarkAfter[state.Id] = state.CompactedVersion;
+
         var compacted = 0;
-        foreach (var chunk in toCompact.Chunk(BatchSize))
+        long retired = 0;
+
+        foreach (var state in before)
         {
-            deleted += await DeleteUpToAsync(connection, chunk, ct);
-            compacted += chunk.Length;
+            if (!watermarkAfter.TryGetValue(state.Id, out var watermark))
+                continue;
+
+            if (watermark <= state.CompactedVersion)
+                continue;
+
+            compacted++;
+            retired += watermark - state.CompactedVersion;
         }
 
-        var skipped = unattributedStreams + (world.Skipped ? 1 : 0);
+        var skipped = unattributedStreams + (worldPass.Skipped ? 1 : 0);
         var reasons = new List<string>();
         if (unattributedStreams > 0)
             reasons.Add($"{unattributedStreams} stream(s) with no document ({unattributedEvents} event(s))");
-        if (world.Skipped && world.Reason is not null)
-            reasons.Add(world.Reason);
+        if (worldPass.Skipped && worldPass.Reason is not null)
+            reasons.Add(worldPass.Reason);
 
         return new StreamCompactionReport(
             at,
             boundary,
-            world.WatermarkTick,
-            compacted + (world.Compacted ? 1 : 0),
-            deleted + world.DeletedEvents,
+            worldPass.WatermarkTick,
+            compacted,
+            retired,
             skipped,
             reasons.Count == 0 ? null : string.Join("; ", reasons));
     }
 
-    private async Task<(bool Compacted, bool Skipped, long WatermarkTick, long DeletedEvents, string? Reason)>
-        CompactWorldAsync(
-            NpgsqlConnection connection,
-            long boundary,
-            IReadOnlyList<GenosDocument> genoses,
-            CancellationToken ct)
-    {
-        var worldId = AggregateStreams.IdFor(AggregateStreams.WorldKey);
+    /// <summary>What the pass decided about the <c>world</c> stream, and why.</summary>
+    private sealed record WorldPass(bool Compact, bool Skipped, long WatermarkTick, long CutoffVersion, string? Reason);
 
-        // The currentness test, stated as arithmetic: a checkpoint at tick C carries the volatile state of
-        // every genos alive at C. It is safe to retire up to C only when every living genos document has
-        // folded a checkpoint at or after C. A living genos with CheckpointTick == 0 has folded none, so it
-        // was created after the last checkpoint and was not in C — that is the one exemption.
+    /// <summary>
+    /// The currentness test, stated as arithmetic: a checkpoint at tick C carries the volatile state of
+    /// every genos alive at C. It is safe to retire up to C only when every living genos document has
+    /// folded a checkpoint at or after C. A living genos with <c>CheckpointTick == 0</c> has folded none, so
+    /// it was created after the last checkpoint and was not in C — that is the one exemption.
+    /// </summary>
+    private static WorldPass DecideWorldPass(
+        long boundary,
+        IReadOnlyList<GenosDocument> genoses,
+        StreamState? world,
+        IReadOnlyList<IEvent> worldTail)
+    {
         long minFoldedCheckpoint = long.MaxValue;
         var living = 0;
         foreach (var genos in genoses)
@@ -418,95 +478,87 @@ public sealed class StreamCompactionService : BackgroundService
         }
 
         if (living == 0)
-            return (false, true, 0, 0, "the world has no living genos document to prove the checkpoint is durable");
+            return new WorldPass(false, true, 0, 0, "the world has no living genos document to prove the checkpoint is durable");
 
         if (minFoldedCheckpoint == long.MaxValue)
-            return (false, true, 0, 0, "no living genos document has folded a checkpoint");
+            return new WorldPass(false, true, 0, 0, "no living genos document has folded a checkpoint");
 
         var watermarkTick = Math.Min(boundary, minFoldedCheckpoint);
 
-        await using var command = connection.CreateCommand();
-        command.CommandText =
-            """
-            SELECT coalesce(max(version), 0)
-            FROM mt_events
-            WHERE stream_id = @stream AND type = @type
-              AND coalesce((data->>'Tick')::bigint, (data->>'tick')::bigint) <= @tick
-            """;
-        command.Parameters.AddWithValue("stream", worldId);
-        command.Parameters.AddWithValue("type", WorldCheckpointEventType);
-        command.Parameters.AddWithValue("tick", watermarkTick);
+        if (world is null)
+            return new WorldPass(false, true, watermarkTick, 0, "the world stream does not exist yet");
 
-        var version = Convert.ToInt64(await command.ExecuteScalarAsync(ct) ?? 0L);
-        if (version <= 0)
-            return (false, true, watermarkTick, 0, "no world checkpoint at or before the boundary was found");
+        // The cutoff is the version of the last checkpoint at or before the watermark: the events after it —
+        // newer checkpoints and the month's world facts — are not covered by the proof, so they stay.
+        var cutoff = LastCheckpointVersionAtOrBefore(worldTail, watermarkTick);
+        if (cutoff is null)
+            return new WorldPass(false, true, watermarkTick, 0, "no world checkpoint at or before the boundary is left to retire");
 
-        await using (var current = connection.CreateCommand())
-        {
-            current.CommandText = "SELECT coalesce(compacted_version, 0) FROM mt_streams WHERE id = @id";
-            current.Parameters.AddWithValue("id", worldId);
-            var already = Convert.ToInt64(await current.ExecuteScalarAsync(ct) ?? 0L);
-            if (already >= version)
-                return (true, false, watermarkTick, 0, null);
-        }
+        if (cutoff.Value <= world.CompactedVersion)
+            return new WorldPass(false, false, watermarkTick, 0, null);
 
-        long deleted;
-        await using (var delete = connection.CreateCommand())
-        {
-            delete.CommandText = "DELETE FROM mt_events WHERE stream_id = @id AND version <= @version";
-            delete.Parameters.AddWithValue("id", worldId);
-            delete.Parameters.AddWithValue("version", version);
-            deleted = await delete.ExecuteNonQueryAsync(ct);
-        }
-
-        await using (var watermark = connection.CreateCommand())
-        {
-            watermark.CommandText =
-                "UPDATE mt_streams SET compacted_version = @version WHERE id = @id AND coalesce(compacted_version, 0) < @version";
-            watermark.Parameters.AddWithValue("id", worldId);
-            watermark.Parameters.AddWithValue("version", version);
-            await watermark.ExecuteNonQueryAsync(ct);
-        }
-
-        return (true, false, watermarkTick, deleted, null);
+        return new WorldPass(true, false, watermarkTick, cutoff.Value, null);
     }
 
-    private static async Task<long> DeleteUpToAsync(
-        NpgsqlConnection connection,
-        IReadOnlyList<(Guid StreamId, long Version)> streams,
+    /// <summary>
+    /// The streams as the store reports them. <c>QueryStreamStates</c> is Marten's composable view of the
+    /// streams table, and the async terminator is the shared one from JasperFx rather than Marten's own
+    /// <c>QueryableExtensions</c> (the two names collide, so the call is written out).
+    /// </summary>
+    private static async Task<IReadOnlyList<StreamState>> StreamStatesAsync(
+        IDocumentSession session,
         CancellationToken ct)
     {
-        var ids = streams.Select(s => s.StreamId).ToArray();
-        var versions = streams.Select(s => s.Version).ToArray();
+        var states = ((IReadOnlyEventStore)session.Events).QueryStreamStates();
+        return await JasperFx.Events.Documents.DocumentQueryableExtensions.ToListAsync(states, ct);
+    }
 
-        long deleted;
-        await using (var delete = connection.CreateCommand())
+    /// <summary>
+    /// The <c>world</c> stream's events after its compaction watermark — the only part a pass can still
+    /// retire, and where the checkpoints it has to read live.
+    /// </summary>
+    private static async Task<IReadOnlyList<IEvent>> WorldTailAsync(
+        IDocumentSession session,
+        StreamState? world,
+        CancellationToken ct)
+    {
+        var worldId = AggregateStreams.IdFor(AggregateStreams.WorldKey);
+        return await session.Events.FetchStreamAsync(
+            worldId,
+            version: 0,
+            timestamp: null,
+            fromVersion: (world?.CompactedVersion ?? 0) + 1,
+            token: ct);
+    }
+
+    /// <summary>The tick of the oldest checkpoint left in the stream, or null when none is.</summary>
+    private static long? FirstCheckpointTick(IReadOnlyList<IEvent> events)
+    {
+        foreach (var @event in events)
+            if (@event.Data is WorldCheckpoint checkpoint)
+                return checkpoint.Tick;
+
+        return null;
+    }
+
+    /// <summary>
+    /// The version of the last checkpoint at or before <paramref name="tick"/>, or null when the stream
+    /// holds none. A checkpoint is written in batches, so several events share a tick; the last of them is
+    /// the one the cutoff has to be, because a partial batch would leave a checkpoint half retired.
+    /// </summary>
+    private static long? LastCheckpointVersionAtOrBefore(IReadOnlyList<IEvent> events, long tick)
+    {
+        long? version = null;
+        foreach (var @event in events)
         {
-            delete.CommandText =
-                """
-                DELETE FROM mt_events e
-                USING unnest(@ids::uuid[], @versions::bigint[]) AS t(id, version)
-                WHERE e.stream_id = t.id AND e.version <= t.version
-                """;
-            delete.Parameters.AddWithValue("ids", ids);
-            delete.Parameters.AddWithValue("versions", versions);
-            deleted = await delete.ExecuteNonQueryAsync(ct);
+            if (@event.Data is not WorldCheckpoint checkpoint || checkpoint.Tick > tick)
+                continue;
+
+            if (version is null || @event.Version > version)
+                version = @event.Version;
         }
 
-        await using (var watermark = connection.CreateCommand())
-        {
-            watermark.CommandText =
-                """
-                UPDATE mt_streams s SET compacted_version = t.version
-                FROM unnest(@ids::uuid[], @versions::bigint[]) AS t(id, version)
-                WHERE s.id = t.id AND coalesce(s.compacted_version, 0) < t.version
-                """;
-            watermark.Parameters.AddWithValue("ids", ids);
-            watermark.Parameters.AddWithValue("versions", versions);
-            await watermark.ExecuteNonQueryAsync(ct);
-        }
-
-        return deleted;
+        return version;
     }
 
     /// <summary>
@@ -528,11 +580,5 @@ public sealed class StreamCompactionService : BackgroundService
                 "Stream compaction found no {Document} documents (relation does not exist yet)", typeof(T).Name);
             return [];
         }
-    }
-
-    public override void Dispose()
-    {
-        dataSource.Dispose();
-        base.Dispose();
     }
 }
