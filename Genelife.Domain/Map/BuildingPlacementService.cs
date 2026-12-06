@@ -241,6 +241,30 @@ public sealed class MapContext
     }
 
     /// <summary>
+    /// Builds the world's map around a tile plane it did <b>not</b> generate — the plane decoded from the
+    /// world's stored payload at boot (P1, <c>docs/plans/event-sourced-world-state.md</c> §5). The plane is
+    /// the saved world's terrain, so there is nothing to generate and nothing to gate: the product-extent
+    /// refusal exists to stop a caller paying minutes of CPU for a real world by accident, and decoding
+    /// pays none. Everything the plane does not carry is rebuilt from the spec by
+    /// <see cref="MapGenerator.Adopt"/>.
+    /// </summary>
+    public static MapContext Adopt(
+        World world,
+        MapOptions options,
+        MapGenerationOptions generationOptions,
+        TileFlags[] plane)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(generationOptions);
+        ArgumentNullException.ThrowIfNull(plane);
+
+        var generated = new MapGenerator().Adopt(options, generationOptions, plane);
+        var map = new WorldMap();
+        map.Load(generated, options.Version);
+        return new MapContext(world, options, generationOptions, generated, map);
+    }
+
+    /// <summary>
     /// Whether these options ask for a world as large as (or larger than) the product's own extent in
     /// either dimension. The product extent is read from <see cref="MapOptions.Default"/> and never
     /// restated (the V3 rule), so a future resize moves this gate with it.

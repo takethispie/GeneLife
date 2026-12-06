@@ -167,6 +167,7 @@ public class SimulationEngine : IDisposable
     internal void EmitAllMapBuildingsUnlocked(long eventTick) => EmitAllMapBuildings(eventTick);
     internal void RebuildMovementRequestsUnlocked() => RebuildMovementRequests();
     internal MapContext? MapContextUnlocked => mapContext;
+    internal MapPlaneReference? MapPlaneReferenceUnlocked => currentMapPlane;
     internal MovementIndex? MovementIndexUnlocked => movementIndex;
     internal MapMetricsSystem? MapMetricsUnlocked => mapMetrics;
     internal EmploymentIndex? EmploymentIndexUnlocked => employmentIndex;
@@ -379,6 +380,61 @@ private readonly NetworkIdRegistry networkIds = new();
     public Genelife.Map.MovementOptions MovementOptions { get; set; } = Genelife.Map.MovementOptions.Default;
     public Genelife.Map.CommuteOptions CommuteOptions { get; set; } = Genelife.Map.CommuteOptions.Default;
     public MapContext? MapContext { get { using (ReadLock()) { return mapContext; } } }
+
+    /// <summary>
+    /// The tile plane handed to the next <see cref="Initialize"/> instead of generating one — the world's
+    /// stored plane, decoded and verified by <c>MapPlaneCodec.Resolve</c> (P1,
+    /// <c>docs/plans/event-sourced-world-state.md</c> §5). Set by <see cref="Restore"/> and consumed (and
+    /// cleared) by the restore's own <see cref="Initialize"/>, so a creation still generates.
+    /// </summary>
+    private TileFlags[]? bootPlane;
+
+    /// <summary>
+    /// The <b>pointer</b> to this world's stored tile plane — the identity, encoding version, extent and
+    /// payload digest a snapshot carries (schema 21). Null until the plane has been written (creation,
+    /// after the ground changed) or read (a boot on a stored plane); the writer sets it by encoding the
+    /// plane, so a capture never has to re-hash 256 million tiles to name the plane it points at.
+    /// </summary>
+    private MapPlaneReference? currentMapPlane;
+
+    /// <summary>The plane pointer a capture writes, or null when this world has no stored plane yet.</summary>
+    public MapPlaneReference? CurrentMapPlane { get { using (ReadLock()) { return currentMapPlane; } } }
+
+    /// <summary>
+    /// Encodes the live tile plane as the record to store (P1). Called when the ground is created or
+    /// changes — a world creation, an accepted terrain edit (which bakes a chunk store internally) — never
+    /// per capture. Returns null when no world is loaded.
+    ///
+    /// <para>
+    /// It does <b>not</b> make the record this world's pointer: the caller writes the row and then calls
+    /// <see cref="AttachMapPlane"/>, so a failed write leaves the previous pointer (and therefore every
+    /// snapshot's reference) untouched instead of naming a plane that is not stored.
+    /// </para>
+    /// </summary>
+    public MapPlaneRecord? CaptureMapPlane()
+    {
+        using (ReadLock())
+        {
+            if (mapContext is null)
+                return null;
+
+            return MapPlaneCodec.Encode(mapContext.Generated);
+        }
+    }
+
+    /// <summary>
+    /// Records the pointer of the plane that is now stored for this world, so every snapshot captured
+    /// afterwards references that row (P1). Called after a successful write, never before one: a capture
+    /// that names a plane nobody stored is a save that cannot boot.
+    /// </summary>
+    public void AttachMapPlane(MapPlaneReference reference)
+    {
+        using (WriteLock())
+        {
+            currentMapPlane = reference;
+        }
+    }
+
     public MovementIndex? MovementIndex { get { using (ReadLock()) { return movementIndex; } } }
     public IReadOnlyList<MapMetricsSnapshot> MapMetricsHistory => mapMetrics?.History ?? Array.Empty<MapMetricsSnapshot>();
     public int MapVersion { get { using (ReadLock()) { return mapContext?.Version ?? 0; } } }
@@ -544,7 +600,15 @@ private readonly NetworkIdRegistry networkIds = new();
         {
             if (isRunning) return;
             world = World.Create();
-            mapContext = MapContext.Generate(world, MapOptions, MapGenerationOptions, AllowProductExtent);
+            // P1: a restore who decoded the world's stored plane hands it here, so the world is built
+            // from it instead of generating the same terrain again (265.5 s of a 3 m 59 s boot). Any
+            // other Initialize — a creation — generates exactly as before. The plane is consumed, so a
+            // later Initialize cannot silently reuse a stale one.
+            var adoptedPlane = bootPlane;
+            bootPlane = null;
+            mapContext = adoptedPlane is null
+                ? MapContext.Generate(world, MapOptions, MapGenerationOptions, AllowProductExtent)
+                : MapContext.Adopt(world, MapOptions, MapGenerationOptions, adoptedPlane);
             movementIndex = new MovementIndex();
             mapMetrics = new MapMetricsSystem(world, mapContext.Map);
             emittedMapBuildings.Clear();
@@ -3897,7 +3961,18 @@ private readonly NetworkIdRegistry networkIds = new();
 
 
 
-    public void Restore(PersistedWorldState state, NetworkIdRegistry networkIds)
+    /// <summary>
+    /// Rebuilds the world from a save.
+    ///
+    /// <para>
+    /// <paramref name="plane"/> is the world's tile plane, already resolved from storage, digested and
+    /// dimension-checked by <c>MapPlaneCodec.Resolve</c> (P1). Handing it to the restore's own
+    /// <see cref="Initialize"/> is what makes boot a decode instead of a re-render: the same
+    /// <c>BulkTileGenerator</c> run that costs 265.5 s becomes one array fill. A null plane means the save
+    /// has no world (or a caller that has not resolved one), which restores exactly as it did before.
+    /// </para>
+    /// </summary>
+    public void Restore(PersistedWorldState state, NetworkIdRegistry networkIds, TileFlags[]? plane = null)
     {
         // The world is marked running half-way through the restore (Initialize sets it), so a
         // tick arriving after that point would queue for the write lock the restore is holding
@@ -3914,12 +3989,14 @@ private readonly NetworkIdRegistry networkIds = new();
         // listening on". It used to be 488 s, because the world was built twice: see
         // RestoreCore.
         restoring = true;
+        bootPlane = plane;
         try
         {
             RestoreCore(state, networkIds);
         }
         finally
         {
+            bootPlane = null;
             restoring = false;
         }
     }
@@ -3943,11 +4020,12 @@ private readonly NetworkIdRegistry networkIds = new();
         var plan = HasPersistedWorld(state) ? PersistedMapCodec.Read(state.Map) : null;
 
         // The world Initialize builds is the world being restored, not a placeholder it is
-        // about to throw away. Handing the engine the saved spec makes the single banded run
-        // inside Initialize BE the restore rebuild — the same BulkTileGenerator, band geometry
-        // and overlap creation uses (see MapGenerator.Generate). Generating a Default world here
-        // first and regenerating it from the spec afterwards is what made a restore cost two
-        // 63-band runs (~7 min 24 s measured) against creation's one (~217 s).
+        // about to throw away. Handing the engine the saved spec makes the restore rebuild use the
+        // saved world's own parameters — the same BulkTileGenerator, band geometry and overlap as
+        // creation, or, since P1, the stored plane the caller decoded and handed in as bootPlane,
+        // which skips that run entirely. Generating a Default world here first and regenerating it
+        // from the spec afterwards is what made a restore cost two 63-band runs (~7 min 24 s
+        // measured) against creation's one (~217 s).
         if (plan is not null)
         {
             MapOptions = plan.Options;
@@ -3963,6 +4041,10 @@ private readonly NetworkIdRegistry networkIds = new();
             // action wherever a stale save is met (the store refuses it before this point).
             if (state.SchemaVersion != PersistedWorldState.CurrentSchemaVersion)
                 throw new SnapshotSchemaVersionException(state.SchemaVersion);
+
+            // The save's plane pointer becomes this world's pointer, so every capture from now on
+            // references the stored plane this boot decoded instead of re-encoding one (P1).
+            currentMapPlane = plan is null ? null : state.Map.Plane;
 
             RandomSeed = state.RandomSeed == 0 ? 1 : state.RandomSeed;
             Initialize(

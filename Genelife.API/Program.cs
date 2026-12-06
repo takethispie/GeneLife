@@ -220,6 +220,14 @@ builder.Services.AddSingleton<ISnapshotStore>(provider => new PostgresSnapshotSt
     provider.GetRequiredService<IDocumentStore>(),
     connectionString));
 
+// The world's tile plane is the other table in that database (P1, docs/plans/event-sourced-world-state.md
+// §3.2 and §5): `map_planes`, one row per world identity, beside `snapshots`. It is written when the ground
+// is created or changes and read only at boot, where the loader decodes it instead of generating the plane
+// — generation was 265.5 s of a 3 m 59 s boot.
+builder.Services.AddSingleton<IMapPlaneStore>(provider => new PostgresMapPlaneStore(
+    provider.GetRequiredService<IDocumentStore>(),
+    connectionString));
+
 // Wolverine with in-memory transport. All HTTP endpoints go through Wolverine
 // and all commands are drained from the Wolverine-backed command queue.
 builder.Host.UseWolverine(opts =>

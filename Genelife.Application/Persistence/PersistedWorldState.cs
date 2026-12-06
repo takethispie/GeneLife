@@ -3,17 +3,28 @@ namespace Genelife.Api.Persistence;
 public sealed class PersistedWorldState
 {
     /// <summary>
+    /// 21 — <b>the tile plane is stored, not rebuilt</b> (P1,
+    /// <c>docs/plans/event-sourced-world-state.md</c> §3.2 and §5). <see cref="PersistedMap.Plane"/> is a
+    /// <b>required pointer</b> at this version: the world identity, the plane's encoding version, its
+    /// dimensions and the SHA-256 of its payload, resolved against the <c>map_planes</c> table at boot so
+    /// a start decodes its terrain instead of generating it. The pointer is a pointer — no tiles ride the
+    /// snapshot, so a capture stays the size it was at 20.
+    ///
     /// 20 — the world save lives in Postgres, in the same database as the events and the documents
-    /// (P0, <c>docs/plans/event-sourced-world-state.md</c> §3.5). The payload is the same shape 19
-    /// carried; what changed is where it lives (<c>snapshots</c> beside the document tables) and that
-    /// there is no migration ladder any more: 20 is not backward compatible with anything written
-    /// before it, and a save at any other version is refused rather than upgraded.
+    /// (P0). The payload is the same shape 19 carried; what changed is where it lives (<c>snapshots</c>
+    /// beside the document tables) and that there is no migration ladder any more.
     ///
     /// 19 - the mutable world is saved: the explicit generation spec plus the chunk store's baked
     /// records, journal deltas and revisions (<c>docs/plans/worldgen-rewrite/README.md</c> §4 P4).
     /// 18 and earlier carried the spec only ("the seed is the save"), so every edit was lost on restart.
+    ///
+    /// <para>
+    /// A schema-20 save carries no plane pointer, so it is refused by
+    /// <see cref="SnapshotSchemaVersionException"/> — both versions named — rather than upgraded: a 20
+    /// save would have to generate the plane it is missing, which is the boot this version exists to end.
+    /// </para>
     /// </summary>
-    public const int CurrentSchemaVersion = 20;
+    public const int CurrentSchemaVersion = 21;
 
     public int SchemaVersion { get; set; }
     public long Tick { get; set; }
@@ -735,6 +746,21 @@ public sealed class PersistedMap
 
     /// <summary>The world's single monotonic edit counter at save time; 0 = no edit ever applied.</summary>
     public int EditRevision { get; set; }
+
+    /// <summary>
+    /// The save's <b>pointer</b> to its stored tile plane (schema 21, P1): the world identity, the plane's
+    /// encoding version, the extent it must decode to and the SHA-256 of its payload — <b>never the
+    /// bytes</b>. The plane itself is one row per world identity in the <c>map_planes</c> table, written
+    /// when the ground is created or changes and read only at boot
+    /// (<see cref="MapPlaneCodec"/>, <see cref="IMapPlaneStore"/>).
+    ///
+    /// <para>
+    /// Required from schema 21 on: a save that cannot name a plane, or whose plane fails identity, digest
+    /// or dimensions, is <b>refused</b> (<see cref="MapPlaneRefusedException"/>) instead of regenerating
+    /// one — a boot that invents a different world is worse than a boot that refuses.
+    /// </para>
+    /// </summary>
+    public MapPlaneReference? Plane { get; set; }
 
     /// <summary>Only the chunks whose revision is non-zero — never a dense chunk grid.</summary>
     public List<PersistedChunkRevision> ChunkRevisions { get; set; } = [];
