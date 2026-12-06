@@ -11,12 +11,21 @@ namespace Genelife.UnitTests.Marten;
 /// <summary>
 /// Backs the persistence card's acceptance: the Marten genos write path must not
 /// deadlock (40P01) when the whole-map save and the event writer upsert the same
-/// <c>mt_doc_genosdocument</c> rows concurrently.
+/// genos document rows concurrently.
 ///
 /// The first test reproduces the fault deterministically against the real table
 /// (a lock cycle is resolved immediately by Postgres, so it is not timing-lucky).
 /// The second proves the coordinated service path survives the same contested,
 /// opposite-order write pattern.
+///
+/// <para>
+/// <b>Why the first test takes row locks with SQL.</b> It is not a query of Marten's tables — it reads
+/// nothing, writes nothing and asserts nothing about their shape. It has to hold two transactions open and
+/// interleave their row locks in opposite order, which is what produces the lock cycle; the document API has
+/// no way to hold two sessions' locks open against named rows, so the reproduction has to be explicit. The
+/// table name below is Marten's, written out because the point is the physical lock order; it is the only
+/// place outside a comment where this repository names one of Marten's tables, and it takes no data from it.
+/// </para>
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class GenosWriteConcurrencyTests : IClassFixture<TestApplicationFactory>
@@ -88,6 +97,12 @@ public sealed class GenosWriteConcurrencyTests : IClassFixture<TestApplicationFa
         Assert.True(count >= ids.Count, $"expected at least {ids.Count} genoses, found {count}");
     }
 
+    /// <summary>
+    /// The genos document table. Marten exposes no public way to ask a document mapping for its table name, so
+    /// the name is written out — the schema still comes from the store, so a schema override keeps working.
+    /// The test needs the physical table because it drives two explicit transactions into an opposite-order
+    /// lock cycle (see the class comment), not because it wants to read Marten's rows.
+    /// </summary>
     private static string QualifiedGenosTable(IDocumentStore store) =>
         $"\"{store.Options.DatabaseSchemaName}\".\"mt_doc_genosdocument\"";
 

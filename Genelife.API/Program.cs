@@ -279,6 +279,14 @@ builder.Services.AddMarten(opts =>
     opts.Projections.Add<Genelife.Api.Projections.StateCareProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.FamilyInvitationProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.PlayerProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
+    // P3's retirement marker (docs/plans/event-sourced-world-state.md §4): the aggregate the compaction pass
+    // folds a retired stream into. Registered Live — it is a fold, not a projection: it writes no document and
+    // subscribes to nothing, and Marten skips schema generation for its aggregate, so it costs no table. It
+    // exists because CompactStreamAsync<T> needs a registered aggregation and refuses to delete events it
+    // cannot fold.
+    opts.Projections.Register(
+        new Genelife.Api.Projections.StreamRetirementProjection(),
+        JasperFx.Events.Projections.ProjectionLifecycle.Live);
 })
     .UseLightweightSessions();
 
@@ -298,14 +306,16 @@ builder.Services.AddSingleton<IMapPlaneStore>(provider => new PostgresMapPlaneSt
 
 // Stream compaction (P3, docs/plans/event-sourced-world-state.md §4): once per in-game month, at the
 // month boundary and off the tick thread, retire the events a projection document already holds. The
-// document is the snapshot — no Compacted<T>, no second copy of entity state — so the pass writes Marten's
-// own mt_streams.compacted_version and deletes only the events at or below it. It refuses any stream whose
-// document is missing or not current, and its pass line is the alarm that replaces P0c's growth guard.
+// document is the snapshot, so the pass retires a stream through Marten's own compaction API —
+// CompactStreamAsync<StreamRetirement> folds the covered events into one marker, deletes them and stamps the
+// stream's compaction watermark in the same unit of work — and reads what it needs from the stream-state
+// query. No statement of ours touches mt_events, mt_streams or mt_doc_*: that is Marten's schema, and it
+// moves between versions. It refuses any stream whose document is missing or not current, and its pass line
+// is the alarm that replaces P0c's growth guard.
 builder.Services.AddSingleton<Genelife.Api.Services.StreamCompactionHealth>();
 builder.Services.AddHostedService(provider => new Genelife.Api.Services.StreamCompactionService(
     provider.GetRequiredService<SimulationEngine>(),
     provider.GetRequiredService<IDocumentStore>(),
-    connectionString,
     provider.GetRequiredService<Genelife.Api.Services.StreamCompactionHealth>(),
     provider.GetRequiredService<ILogger<Genelife.Api.Services.StreamCompactionService>>()));
 

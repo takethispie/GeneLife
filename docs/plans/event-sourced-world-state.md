@@ -540,24 +540,39 @@ connects, nothing crashes — and no sweep deletes an event compaction has not r
 
 **P3 — landed, and the mechanism it chose.** `StreamCompactionService` is a `BackgroundService`, not tick
 work: it polls the engine's clock, and once a month boundary has passed and the month's save has had its
-grace (two checkpoint intervals), it runs one pass against the store. The mechanism is **watermark-and-
-delete, not `Compacted<T>`** — a document is already the snapshot the loader reads, and Marten 9.62 offers no
-public way to stamp `mt_streams.compacted_version` without a registered aggregator plus a second copy of each
-aggregate's state (`RecordCompactionWatermarkOperation` is internal; `CompactStreamAsync` resolves an
-aggregate type). So the pass writes the column Marten already has and deletes the events it covers
-(`delete from mt_events where stream_id = … and version <= compacted_version`), per aggregate stream.
+grace (two checkpoint intervals), it runs one pass against the store. The mechanism is **Marten's own
+compaction API, and no SQL against Marten's tables** — `mt_events`, `mt_streams` and `mt_doc_*` are
+implementation detail that moves between versions, and a statement against them bypasses the store's schema
+and tenant handling, so the pass never issues one. It reads what it needs through the public surface:
+`QueryStreamStates()` for every stream's identity, `Version` and `CompactedVersion`, and
+`FetchStreamAsync(…, fromVersion: …)` for the `world` stream's tail. It retires a stream through
+`CompactStreamAsync<StreamRetirement>(stream, x => x.Version = cutoff)`, which folds the covered events into
+one `Compacted<StreamRetirement>` marker, deletes them and stamps the stream's compaction watermark in the
+same unit of work. `StreamRetirement` is a **marker, not the aggregate's state**: the document is already
+the snapshot the loader reads, so a fold that rebuilt the aggregate would be a second copy of a document
+that exists, produced by a second implementation of the same projection. The marker records only what the
+documents cannot — that the events through a version are retired because their state is durable in that
+document — and costs one row of a few dozen bytes per stream. Its projection is registered `Live`, so it is
+a fold and nothing else: no document, no subscription, no table. **Archival was the other public candidate
+and is rejected on a fact**: `ArchiveStream` is terminal — Marten refuses any later append to an archived
+stream (`MT001`) — and every stream this pass retires keeps receiving facts, the `world` stream a checkpoint
+every 600 ticks. Reclaiming the space is the `DELETE`'s own business (dead tuples, then autovacuum or a
+scheduled `VACUUM`); the pass runs no DDL and needs no partitioning, which only matters to a pass that
+archives. What a pass leaves is the tail.
 The currentness test is stated per stream: an entity stream is compacted only because its document exists
 (streams are enumerated from the documents, so a stream with no document is never touched — it is counted
 and logged and the world stays loadable), and the `world` stream — checkpoints are state about many
 aggregates at once — is retired only up to `min(CheckpointTick)` over living genos documents, capped at the
 boundary; a living genos with `CheckpointTick == 0` is exempt because it was created after the last
-checkpoint and was not in it. What a pass leaves is the tail: events appended after the pass, i.e. at most
-one in-game month (~480 checkpoints × ~330 KB plus ~16 MB of facts ≈ ~175 MB, against the same four hours
-of the unbounded path's ~2.8 GB). **After a fold a rebuild from history is no longer possible** — the
-snapshot is the stream, and the documents are the snapshot. The health signal P0c's growth guard was
-replaced by is the pass line itself — compacted streams, deleted events, watermark tick — plus a warning
-for every refused aggregate (with the reason and the event count) and an overdue warning when a whole month
-passes without a completed boundary.
+checkpoint and was not in it, and the `world` cutoff is the last checkpoint at or before that tick, so the
+newer checkpoints and the month's world facts stay. What a pass leaves is the tail: events appended after
+the pass, i.e. at most one in-game month (~480 checkpoints × ~330 KB plus ~16 MB of facts ≈ ~175 MB, against
+the same four hours of the unbounded path's ~2.8 GB). **After a fold a rebuild from history is no longer
+possible** — the snapshot is the stream, and the documents are the snapshot. The health signal P0c's growth
+guard was replaced by is the pass line itself — retired streams, retired events, watermark tick — where the
+retired count is read back from the watermarks the pass actually advanced rather than assumed; plus a
+warning for every refused aggregate (with the reason and the event count) and an overdue warning when a
+whole month passes without a completed boundary.
 
 **P4 — the plane's own compaction and Postgres maintenance.** (a) Chunk-store baking: state when the
 stored plane is rewritten and how plane and journal are proved consistent after it, evidenced by
