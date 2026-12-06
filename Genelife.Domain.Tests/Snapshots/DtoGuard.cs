@@ -9,9 +9,9 @@ namespace Genelife.UnitTests.Snapshots;
 /// property by property instead of being trusted to a hand-maintained list. An unrecognised
 /// property type throws rather than passing, so adding a field of a new type fails loudly.
 ///
-/// The same mechanic — enumerate a shape generically and fail loudly on a value type the probe
-/// does not know — is extended to the Marten read models by <see cref="ProjectionGuard"/>; this
-/// type owns the shared property/type knowledge.
+/// This type owns the shared property/type knowledge; the Marten read-model twin that read the
+/// projections' source ("ProjectionGuard") was deleted with the source-scanning tests — a test may
+/// not read source files to assert on code.
 /// </summary>
 internal static class DtoGuard
 {

@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
 using Genelife.Api.Commands;
 using Genelife.Api.Services;
 using Xunit;
@@ -18,28 +16,23 @@ namespace Genelife.UnitTests.Players;
 /// The wire stays a string: <c>PlayerCommandResult.Code</c> is what the shipped browser client keys
 /// its message map and its notification cue off. So a rename that keeps the byte value passes a
 /// byte-only test and still breaks the player's experience — this guard therefore pins the
-/// <b>canonical string</b> and the member together, and the action path's call sites on top of that.
+/// <b>canonical string</b> and the member together.
 ///
 /// Scope is deliberate: the closed set is the player-action path only. Codes produced by
-/// <c>SimulationEngine</c> or the social surfaces are mapped consumer-side by wire string in
-/// <c>docs/GDD/mockups/assets/refusal-reasons.json</c> and are NOT required to be members here.
+/// <c>SimulationEngine</c> or the social surfaces are mapped consumer-side by wire string and are NOT
+/// required to be members here.
+///
+/// <para><b>What used to live here, and why it is gone.</b> Two tests opened the action path's source
+/// files (<c>PlayerActionService.cs</c>, <c>PlayerActionService.Actions.cs</c>,
+/// <c>PlayerCommandService.cs</c>) and asserted on their text: "every member is reachable from the
+/// action path" and "no <c>Reject("…")</c> string literal survives". Both scanned source files to
+/// assert on code, which the owner's ruling forbids: deleted, not repointed. A behavioural version of
+/// the first would drive every action path and observe each refusal come back, which is what the
+/// action-path acceptance tests already do; the second is a compiler/analyzer concern, not a test's.</para>
 /// </summary>
 [Trait("Category", "Documentation")]
 public class PlayerRefusalTests
 {
-    /// <summary>
-    /// The player-action path, split across the service's two partial files: the dispatcher and its
-    /// helpers, and the evaluation/apply pair the catalogue shares. Both are the same rule source, so
-    /// both are in scope for the reference ratchet.
-    /// </summary>
-    private static readonly string[] ActionServicePaths =
-    {
-        "Genelife.Application/Services/PlayerActionService.cs",
-        "Genelife.Application/Services/PlayerActionService.Actions.cs"
-    };
-
-    private const string CommandServicePath = "Genelife.Application/Services/PlayerCommandService.cs";
-
     /// <summary>
     /// The closed set, hand-written on purpose: this is the freeze. Adding, removing, renaming or
     /// re-pointing a member must be a deliberate edit here as well as in the enum, so a wire string
@@ -77,18 +70,6 @@ public class PlayerRefusalTests
         (PlayerRefusal.QueueFull, 27, "queue_full"),
         (PlayerRefusal.PayloadTooLarge, 28, "payload_too_large")
     };
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "GeneLife.sln")))
-            directory = directory.Parent;
-
-        return directory?.FullName ?? throw new InvalidOperationException("Repository root not found.");
-    }
-
-    private static string Read(string relativePath) =>
-        File.ReadAllText(Path.Combine(RepositoryRoot(), relativePath));
 
     /// <summary>An independent copy of the version hash, so the guard does not pass by tautology.</summary>
     private static string Hash(IEnumerable<string> codes)
@@ -159,45 +140,6 @@ public class PlayerRefusalTests
         Assert.NotEqual(version, Hash(removed));
     }
 
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void Every_member_is_reachable_from_the_action_path()
-    {
-        var referenced = ActionServicePaths
-            .SelectMany(path => ReferencedMembers(Read(path)))
-            .Concat(ReferencedMembers(Read(CommandServicePath)))
-            .ToHashSet();
-
-        var missing = Enum.GetNames<PlayerRefusal>()
-            .Except(referenced, StringComparer.Ordinal)
-            .OrderBy(name => name, StringComparer.Ordinal)
-            .ToArray();
-        Assert.True(missing.Length == 0,
-            "These members of the closed set are not emitted by the player-action path — the enum carries a " +
-            "code nothing can refuse with (or the call site was left behind):\n  " + string.Join("\n  ", missing));
-
-        var unknown = referenced
-            .Except(Enum.GetNames<PlayerRefusal>(), StringComparer.Ordinal)
-            .OrderBy(name => name, StringComparer.Ordinal)
-            .ToArray();
-        Assert.True(unknown.Length == 0,
-            "The action path names PlayerRefusal members the enum does not declare:\n  " + string.Join("\n  ", unknown));
-    }
-
-    /// <summary>
-    /// The ratchet. The action path's vocabulary lives in the enum and nowhere else, so the next
-    /// hand-written <c>Reject("…")</c> is a compile-time-looking edit that this fails on.
-    /// </summary>
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void No_Reject_string_literal_survives_in_the_action_path()
-    {
-        foreach (var path in ActionServicePaths)
-            Assert.Empty(StringLiterals(Read(path)));
-        Assert.Empty(StringLiterals(Read(CommandServicePath)));
-
-        // Negative control: the check can fail.
-        Assert.NotEmpty(StringLiterals("    return PlayerActionResult.Reject(\"not_available\", \"nope\");"));
-    }
-
     /// <summary>Both result types carry the canonical string on the wire; the enum is only the source.</summary>
     [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_result_types_put_the_canonical_string_on_the_wire()
@@ -213,15 +155,4 @@ public class PlayerRefusalTests
         Assert.Equal("rate_limited", admission.Code);
         Assert.Equal("slow down", admission.Message);
     }
-
-    private static string[] StringLiterals(string source) =>
-        Regex.Matches(source, @"Reject\(\s*""")
-            .Select(match => source[..match.Index].Count(c => c == '\n') + 1)
-            .Select(line => $"line {line}")
-            .ToArray();
-
-    private static IEnumerable<string> ReferencedMembers(string source) =>
-        Regex.Matches(source, @"PlayerRefusal\.(?<member>[A-Za-z][A-Za-z0-9]*)")
-            .Select(match => match.Groups["member"].Value)
-            .Distinct(StringComparer.Ordinal);
 }

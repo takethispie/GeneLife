@@ -18,9 +18,9 @@
 
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.3" />
-    <!-- ReadModelStalenessTests parses the projection/save producers to prove every read-model
-         field is written by a producer; see ProjectionGuard. Test-only, no runtime impact. -->
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+    <!-- Microsoft.CodeAnalysis.CSharp was here for ProjectionGuard and WorldScaleGuardTests, which
+         parsed production sources to assert on them. Both are deleted (no test scans source files),
+         so the package went with them. -->
   </ItemGroup>
 
   <ItemGroup>

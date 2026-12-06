@@ -19,8 +19,9 @@ namespace Genelife.UnitTests.Map.Generation;
 /// <para>
 /// This is the actual guarantee behind "same seed ⇒ same world": no
 /// <c>System.Random</c>, no <c>string.GetHashCode</c>, no floating point inside a
-/// decision. See also <c>GeneratorDeterminismGuardTests</c>, which fails if an
-/// unstable source becomes reachable from the generator again.
+/// decision. The generator's own use of an unstable source is not guarded by a source
+/// scan any more — that guard was deleted under the no-test-scans-source ruling; what
+/// remains is this behaviour: the same seed reproduces the same sequence, twice.
 /// </para>
 /// </summary>
 public class WorldRandomTests
