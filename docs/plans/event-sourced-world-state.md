@@ -212,6 +212,19 @@ whole" ruling, and it is the right reversal: without it the log is the save and 
 a day at the current cadence); with it the log is the save and stays bounded, because folded events
 become a snapshot the loader reads in their place.
 
+**4.0a What the compaction pass does NOT cover, measured (2026-12-06).** The pass compacts only the streams
+it can tie to a document; everything else is counted as `unattributed` and **kept**, warned about every
+pass. Measured on the dev store at `c657f31`: **54 streams, 146 470 events** — and those 54 are the
+**pre-P1b per-event-type streams** (the top one alone, `rent_paid`, holds 110 251 events). They have no
+document, so the pass deletes **none** of them.
+
+So the honest statement of what P3 buys: **the log is bounded for events appended to aggregate streams from
+P1b onward**, which is true from the first tick of a *fresh* world. On a world that already carries history,
+the legacy per-type streams sit outside the pass permanently — visible in the per-pass
+`N stream(s) with no document (M event(s))` warning, and untouched by it. Retiring them is a one-time
+decision, not a maintenance loop: their derived state is in documents now, so deleting them is plausibly
+safe, and "plausibly" is exactly why it is a decision rather than an obvious cleanup.
+
 **4.0 The existing event-store maintenance service is DELETED.**
 
 Found while implementing P0, then ruled on: `Genelife.Infrastructure/Persistence/EventStoreMaintenanceService.cs`
