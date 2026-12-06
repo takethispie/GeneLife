@@ -37,9 +37,8 @@ public sealed partial class PostgresSnapshotStore : ISnapshotStore, IDisposable
     /// <summary>
     /// The store owns its data source rather than borrowing the container's: it is a singleton
     /// disposed with the host, and owning the pool keeps its connections out of every other
-    /// component's disposal path (the same reason <see cref="EventStoreMaintenanceService"/> owns
-    /// one). Creating it does not connect, so a database that is down is reported by
-    /// <see cref="InitializeAsync"/>, not by construction.
+    /// component's disposal path. Creating it does not connect, so a database that is down is
+    /// reported by <see cref="InitializeAsync"/>, not by construction.
     /// </summary>
     private readonly NpgsqlDataSource dataSource;
 
