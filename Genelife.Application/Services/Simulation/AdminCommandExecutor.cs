@@ -59,8 +59,8 @@ internal sealed class AdminCommandExecutor
 
     public AdminCommandExecutor(SimulationEngine engine) => this.engine = engine;
 
-    private World? world => engine.WorldUnlocked;
-    private EconomyContext? economy => engine.EconomyUnlocked;
+    private World world => engine.WorldUnlocked!;
+    private EconomyContext economy => engine.EconomyUnlocked!;
     private long tick => engine.TickUnlocked;
     private SimulationClock clock => engine.ClockState;
     private NetworkIdRegistry networkIds => engine.NetworkIdsUnlocked;
