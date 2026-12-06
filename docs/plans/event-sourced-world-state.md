@@ -685,7 +685,7 @@ are this `command:` block in the `postgres:` service of `docker-compose.yml`, no
 
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18
         command:
           - postgres
           - -c

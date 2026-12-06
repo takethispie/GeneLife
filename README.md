@@ -25,6 +25,32 @@ dotnet run --project GeneLife.AppHost
 The AppHost launches the API and the `Genelife.Web` observatory on
 `http://localhost:5068`.
 
+## Data stores: two Postgres instances
+
+GeneLife has **two** PostgreSQL 18 stores. They are not interchangeable, and only the first one
+holds the dev world. Read this table before pointing anything at a database.
+
+| Store | Who runs it | Database | How the API finds it | Holds |
+| --- | --- | --- | --- | --- |
+| **AppHost store** | `dotnet run --project GeneLife.AppHost` — Aspire starts the container (`GeneLife.AppHost/Program.cs`: `AddPostgres("postgres").WithDataVolume()`) with the volume `genelife.apphost-<hash>-postgres-data` | `genelife` | Aspire injects the `genelife` connection string at launch | **the dev world** — every world, event and plane row an AppHost run creates |
+| **Compose store** | `docker compose up -d postgres` — `docker-compose.yml`, container `genelife-postgres`, named volume `genelife_genelife-postgres-data`, port `5432` | `genelife_dev` | `ConnectionStrings:Postgres` in `Genelife.API/appsettings.json` and `appsettings.Development.json` | the standalone store: the API run **without** the AppHost, and the base database the integration suite connects to |
+
+The compose service exists only so the API can run standalone and so the test suite has a server;
+it is not a shortcut into the dev world. In detail:
+
+- `dotnet run --project Genelife.API` (the `http` profile sets `ASPNETCORE_ENVIRONMENT=Development`)
+  connects to `genelife_dev` on `localhost:5432`, i.e. the compose store. That is a **different
+  store**: it will not show the world the AppHost run created, and while it is empty it answers
+  "no world". Marten provisions its schema there on first use.
+- The AppHost run never touches `genelife_dev`, and `docker compose` never touches the AppHost
+  volume. An AppHost run's data lives and dies with its Aspire volume, not with the compose file.
+- Both appsettings files name the same database (`genelife_dev`) on purpose, so the standalone path
+  works out of the box against the compose container. The AppHost path cannot be misdirected by an
+  appsettings value: Aspire overrides the connection string with the `genelife` one at launch.
+- The compose service now has a named volume. Before that, recreating the container started a fresh
+  empty cluster — which is exactly how the development connection string came to point at a store
+  with no tables in it.
+
 ## Status
 - V1–V6 are implemented and V5 is released; V7's balance spine is in band while its
   operator-plane and persistence tracks are open. The V8 desktop-client milestone is reached and
@@ -49,11 +75,15 @@ The suite is split by execution tier:
 - `Genelife.Api.IntegrationTests` — API host, Marten and PostgreSQL.
 - `Genelife.Performance.Tests` — load harness, performance guardrails and long-horizon scenarios.
 
-Start PostgreSQL for the integration suite:
+Start PostgreSQL for the integration suite — this is the **compose store** (`genelife_dev`), not the
+AppHost store; see [Data stores](#data-stores-two-postgres-instances):
 
 ```bash
 docker compose up -d postgres
 ```
+
+The suite never writes to `genelife_dev` itself: it creates a temporary `genelife_test_<guid>`
+database per run and drops it on exit.
 
 Run the fast suite:
 

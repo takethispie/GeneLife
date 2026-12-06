@@ -81,5 +81,9 @@ people is served — **loudly** (see above), never silently and never refused.
 - `Genelife.Api.IntegrationTests/Endpoints/Wolverine/EmptyPopulationSignalTests.cs` — an
   explicitly empty world is served loudly, never refused; stop → start recreates the content.
 
-The integration suite runs against the dedicated test database (`genelife_dev_test` by
-default, or `GENELIFE_TEST_POSTGRES` verbatim) and never `genelife_dev` (t_e2564c46).
+The integration suite connects through the **compose store** (`genelife_dev` on localhost:5432, the
+same base `ConnectionStrings:Postgres` the standalone API uses — see README "Data stores: two
+Postgres instances") but never writes to `genelife_dev` itself (t_e2564c46): its default is a
+temporary `genelife_test_<guid>` database, created per run and dropped on exit, with
+`GENELIFE_TEST_POSTGRES` used verbatim when set and `GENELIFE_TEST_PERSIST_DB=1` opting into the
+persistent `genelife_dev_test` database (`Genelife.TestSupport/TestDatabase.cs`).

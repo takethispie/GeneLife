@@ -1,6 +1,25 @@
+# This file provides ONE of the two Postgres stores this repo uses, and it is not the
+# one that holds the dev world:
+#
+#   * AppHost store — `dotnet run --project GeneLife.AppHost` lets Aspire start its own
+#     PostgreSQL 18 container on a random port with the volume
+#     `genelife.apphost-<hash>-postgres-data`, database `genelife`. That is the real dev
+#     world, and this file never touches it.
+#   * Compose store — THIS service: container `genelife-postgres`, database
+#     `genelife_dev`, on localhost:5432. It exists so the API can run standalone
+#     (`dotnet run --project Genelife.API`, Development) without the AppHost, and it is
+#     the base store the integration suite connects to.
+#
+# Both names must match Genelife.API/appsettings*.json and .github/workflows/performance.yml;
+# README "Data stores: two Postgres instances" is the runbook that keeps them honest.
+
+# Pinned so the stack is the same in every worktree: otherwise the project name (and with it the
+# concrete volume name) is derived from the directory you happen to run compose in.
+name: genelife
+
 services:
   postgres:
-    image: postgres:16
+    image: postgres:18
     container_name: genelife-postgres
     environment:
       POSTGRES_USER: genelife
@@ -8,8 +27,19 @@ services:
       POSTGRES_DB: genelife_dev
     ports:
       - "5432:5432"
+    volumes:
+      # postgres:18 moved PGDATA to /var/lib/postgresql/18/docker and declares
+      # /var/lib/postgresql as the image volume. Mounting the pre-18 path
+      # (/var/lib/postgresql/data) here would put the cluster OUTSIDE the volume and
+      # throw the database away on every recreation — which is how the dev connection
+      # string ended up pointing at an empty database in the first place.
+      # Concrete volume name is genelife_genelife-postgres-data (project prefix + key).
+      - genelife-postgres-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U genelife -d genelife_dev"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+volumes:
+  genelife-postgres-data:
