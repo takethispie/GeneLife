@@ -141,7 +141,6 @@ builder.Services.AddSingleton<IWorldPersistence>(provider => provider.GetRequire
 // Serialises the whole-map save and the simulation event writer so their
 // concurrent upserts of mt_doc_genosdocument cannot deadlock (40P01).
 builder.Services.AddSingleton<Genelife.Api.Persistence.IDocumentWriteCoordinator, Genelife.Api.Persistence.DocumentWriteCoordinator>();
-builder.Services.AddSingleton<IReadModelStore, MartenReadModelStore>();
 builder.Services.AddSingleton<IEventConsumerProbe, MartenEventConsumerProbe>();
 builder.Services.AddSingleton<Genelife.Api.Handlers.Push.GenosStatePushHandler>();
 builder.Services.AddSingleton<Genelife.Api.Handlers.Push.CompanyStatePushHandler>();

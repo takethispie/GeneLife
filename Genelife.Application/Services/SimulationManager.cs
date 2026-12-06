@@ -15,7 +15,6 @@ public class SimulationManager : IHostedService, IDisposable
 {
     private readonly SimulationEngine engine;
     private readonly ISnapshotStore store;
-    private readonly IReadModelStore? readModelStore;
     private readonly IWorldPersistence? worldPersistence;
     private readonly IWorldResetNotifier? worldResetNotifier;
     private readonly ILogger<SimulationManager>? logger;
@@ -23,11 +22,10 @@ public class SimulationManager : IHostedService, IDisposable
     private PeriodicTimer? saveTimer;
     private CancellationTokenSource? saveCts;
 
-    public SimulationManager(SimulationEngine engine, ISnapshotStore store, IReadModelStore? readModelStore = null, IWorldPersistence? worldPersistence = null, ILogger<SimulationManager>? logger = null, IWorldResetNotifier? worldResetNotifier = null)
+    public SimulationManager(SimulationEngine engine, ISnapshotStore store, IWorldPersistence? worldPersistence = null, ILogger<SimulationManager>? logger = null, IWorldResetNotifier? worldResetNotifier = null)
     {
         this.engine = engine;
         this.store = store;
-        this.readModelStore = readModelStore;
         this.worldPersistence = worldPersistence;
         this.logger = logger;
         this.worldResetNotifier = worldResetNotifier;
@@ -481,24 +479,30 @@ public class SimulationManager : IHostedService, IDisposable
         return networkId;
     }
 
-    public async Task<List<GenosStatus>> GetAllGenosesAsync()
+    /// <summary>
+    /// Every living genos, answered from the world: the engine's published snapshot when there is
+    /// one, otherwise a query of the ECS world. Persistence is not in the chain — a request never
+    /// reads Postgres (P0b) — and with no world loaded the answer is empty rather than the last
+    /// saved documents.
+    ///
+    /// <para>
+    /// The <see cref="Task{TResult}"/> shape is kept because the routes await it; nothing here is
+    /// I/O, so it completes synchronously.
+    /// </para>
+    /// </summary>
+    public Task<List<GenosStatus>> GetAllGenosesAsync()
     {
-        if (readModelStore != null)
-        {
-            var genoses = await readModelStore.TryGetAllGenosesAsync();
-            if (genoses != null)
-                return genoses.ToList();
-        }
-
         var snapshot = engine.GetLatestSnapshot();
         if (snapshot != null)
-            return snapshot.Genoses;
+            return Task.FromResult(snapshot.Genoses);
 
-        return engine.ExecuteWithWorld(world =>
+        var genoses = engine.TryExecuteWithWorld(world =>
         {
             var repository = new GenosRepository(world, networkIds, engine.Economy, engine.MapContext);
             return repository.GetAll();
         });
+
+        return Task.FromResult(genoses ?? new List<GenosStatus>());
     }
 
     /// <summary>
@@ -521,28 +525,28 @@ public class SimulationManager : IHostedService, IDisposable
         return networkId;
     }
 
-    public async Task<CompanyStatus?> GetCompanyAsync(ulong networkId)
+    /// <summary>
+    /// One company, answered from the world (published snapshot, then the ECS world) — never from
+    /// Postgres. <c>null</c> when the world does not hold it <b>or</b> when no world is loaded, which
+    /// the route already answers as 404: no world is not the last saved world.
+    /// </summary>
+    public Task<CompanyStatus?> GetCompanyAsync(ulong networkId)
     {
-        if (readModelStore != null)
-        {
-            var company = await readModelStore.TryGetCompanyAsync(networkId);
-            if (company != null)
-                return company;
-        }
-
         var snapshot = engine.GetLatestSnapshot();
         if (snapshot != null)
         {
             var company = snapshot.Companies.Find(c => c.NetworkId == networkId);
             if (company != null)
-                return company;
+                return Task.FromResult<CompanyStatus?>(company);
         }
 
-        return engine.ExecuteWithWorld(world =>
+        var companyStatus = engine.TryExecuteWithWorld(world =>
         {
             var repository = new CompanyRepository(world, GetIndex(), networkIds, engine.Economy, map: engine.MapContext);
             return repository.Get(new NetworkId(networkId));
         });
+
+        return Task.FromResult(companyStatus);
     }
 
     public WorldDataStatus GetWorldData()
@@ -619,24 +623,23 @@ public class SimulationManager : IHostedService, IDisposable
 
     public List<MapBuildingStatus> GetMapBuildings(IReadOnlyList<ulong> ids) => engine.BuildMapBuildings(ids);
 
-    public async Task<List<CompanyStatus>> GetAllCompaniesAsync()
+    /// <summary>
+    /// Every company, answered from the world (published snapshot, then the ECS world) — never from
+    /// Postgres. With no world loaded the answer is empty, not the last saved documents.
+    /// </summary>
+    public Task<List<CompanyStatus>> GetAllCompaniesAsync()
     {
-        if (readModelStore != null)
-        {
-            var companies = await readModelStore.TryGetAllCompaniesAsync();
-            if (companies != null)
-                return companies.ToList();
-        }
-
         var snapshot = engine.GetLatestSnapshot();
         if (snapshot != null)
-            return snapshot.Companies;
+            return Task.FromResult(snapshot.Companies);
 
-        return engine.ExecuteWithWorld(world =>
+        var companies = engine.TryExecuteWithWorld(world =>
         {
             var repository = new CompanyRepository(world, GetIndex(), networkIds, engine.Economy, map: engine.MapContext);
             return repository.GetAll();
         });
+
+        return Task.FromResult(companies ?? new List<CompanyStatus>());
     }
 
     public bool DeleteCompany(ulong networkId)

@@ -3566,6 +3566,27 @@ private readonly NetworkIdRegistry networkIds = new();
         }
     }
 
+    /// <summary>
+    /// <see cref="ExecuteWithWorld{T}"/> for a <b>read</b>: runs <paramref name="operation"/> against
+    /// the world under the world lock, or returns <c>null</c> when no world is loaded.
+    ///
+    /// <para>
+    /// A read has nothing to fail on when there is no world — the honest answer is "no world", which
+    /// is what the caller turns into an empty result. This is the read path's answer under P0b (a
+    /// request never consults Postgres): the world in memory is the only source, and its absence is a
+    /// state rather than a reason to throw or to read the last saved documents.
+    /// </para>
+    /// </summary>
+    public T? TryExecuteWithWorld<T>(Func<World, T?> operation) where T : class
+    {
+        using (WriteLock())
+        {
+            if (world == null)
+                return null;
+            return operation(world);
+        }
+    }
+
     public bool TryGetEntity(NetworkId networkId, out Entity entity)
     {
         using (ReadLock())
