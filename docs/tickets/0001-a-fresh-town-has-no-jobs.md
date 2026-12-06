@@ -49,11 +49,10 @@ only and does not implement it. A fresh town has no jobs until it is fixed.
   world is a matter of minutes to create, and re-pin that new digest. Either way both digests are
   named in the same PR. Re-pinning it in a different PR, or loosening the assertion to a count, does
   not satisfy this ticket.
-- The small-world tile digests in `Genelife.Domain.Tests/Map/MapGenerationGoldenTests.cs` (256²,
-  64²×2, water-free) stay unchanged unless the fix genuinely touches map generation, in which case
-  that re-pin is deliberate and lands in the same PR. The product-extent test in that file pins the
-  dense plane's shape and the pipeline execution count, not a tile digest, so no product-extent
-  digest is owed.
+- **Void as of the map-generating-test deletion.** `Genelife.Domain.Tests/Map/MapGenerationGoldenTests.cs`
+  (the 256², 64²×2 and water-free tile digests, and the canonical-signature pin) was deleted by the
+  owner's decision to keep map generation out of the unit project, so there is no tile digest to
+  re-pin and this criterion no longer constrains the fix.
 
 ## References
 

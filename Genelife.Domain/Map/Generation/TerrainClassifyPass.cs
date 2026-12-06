@@ -4,9 +4,11 @@ namespace Genelife.Map.Generation;
 /// P8 "finish" — the pinned final pass. It is the historical
 /// <see cref="MapGenerator"/> classifier, moved behind
 /// <see cref="IChunkPass"/> <b>without a single behavioural change</b>: the
-/// walking skeleton lands the framework while the world stays byte-identical,
-/// and the golden digests in <c>MapGenerationGoldenTests</c> plus the pipeline
-/// pin in <c>PassFrameworkTests</c> prove it.
+/// walking skeleton landed the framework while the world stayed byte-identical,
+/// and the golden digests that proved it (in the deleted
+/// <c>MapGenerationGoldenTests</c> and <c>PassFrameworkTests</c>) went with the
+/// map-generating unit tests, by owner decision — nothing pins this pass's output
+/// bit-for-bit any more.
 ///
 /// <para>
 /// The single tile classifier. Terrain is land unless the tile is drawn by the

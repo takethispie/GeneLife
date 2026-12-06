@@ -142,9 +142,12 @@ reproducible and auditable.
   indices are rebuilt on restore rather than serialised.
 - **Map generation is a pure function of the coordinate** (landed as #111): terrain, roads, water and
   zoning are `Classify(tx, ty)` from `(seed, options)`, and the canonical signature is a hash of the
-  **spec**, not of the tile array. `MapGenerationGoldenTests` pins today's 256×256 output bit-for-bit.
-  This is the correctness gate that makes a world of the product extent (`MapOptions.Default`) possible
-  at all (a dense whole-map tile array and a multi-gigabyte signature string are the alternative).
+  **spec**, not of the tile array. No test in `Genelife.Domain.Tests` pins a tile digest any more:
+  `MapGenerationGoldenTests` and the other map-generating tests were deleted by the owner's decision
+  to keep world generation out of the unit project, so the gate is the spec hash and the generator
+  version, not an asserted digest. That purity is what makes a world of the product extent
+  (`MapOptions.Default`) possible at all (a dense whole-map tile array and a multi-gigabyte signature
+  string are the alternative).
 
 **What a new system must do to stay deterministic** — the checklist a reviewer applies:
 
