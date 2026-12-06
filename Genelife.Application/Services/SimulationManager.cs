@@ -15,7 +15,6 @@ public class SimulationManager : IHostedService, IDisposable
 {
     private readonly SimulationEngine engine;
     private readonly ISnapshotStore store;
-    private readonly IReadModelStore? readModelStore;
     private readonly IWorldPersistence? worldPersistence;
     private readonly IWorldResetNotifier? worldResetNotifier;
     private readonly ILogger<SimulationManager>? logger;
@@ -23,11 +22,10 @@ public class SimulationManager : IHostedService, IDisposable
     private PeriodicTimer? saveTimer;
     private CancellationTokenSource? saveCts;
 
-    public SimulationManager(SimulationEngine engine, ISnapshotStore store, IReadModelStore? readModelStore = null, IWorldPersistence? worldPersistence = null, ILogger<SimulationManager>? logger = null, IWorldResetNotifier? worldResetNotifier = null)
+    public SimulationManager(SimulationEngine engine, ISnapshotStore store, IWorldPersistence? worldPersistence = null, ILogger<SimulationManager>? logger = null, IWorldResetNotifier? worldResetNotifier = null)
     {
         this.engine = engine;
         this.store = store;
-        this.readModelStore = readModelStore;
         this.worldPersistence = worldPersistence;
         this.logger = logger;
         this.worldResetNotifier = worldResetNotifier;
@@ -481,24 +479,25 @@ public class SimulationManager : IHostedService, IDisposable
         return networkId;
     }
 
-    public async Task<List<GenosStatus>> GetAllGenosesAsync()
+    /// <summary>
+    /// The world's genoses: the snapshot the tick publishes, then a live read of the world.
+    /// While a world is loaded the world is the only source — persistence is the save, not a
+    /// read path (P0b, docs/plans/event-sourced-world-state.md §3.6). With no world loaded
+    /// this answers an empty list, which is "no world", never the documents from last time.
+    /// </summary>
+    public Task<List<GenosStatus>> GetAllGenosesAsync()
     {
-        if (readModelStore != null)
-        {
-            var genoses = await readModelStore.TryGetAllGenosesAsync();
-            if (genoses != null)
-                return genoses.ToList();
-        }
-
         var snapshot = engine.GetLatestSnapshot();
-        if (snapshot != null)
-            return snapshot.Genoses;
+        if (snapshot is not null)
+            return Task.FromResult(snapshot.Genoses);
 
-        return engine.ExecuteWithWorld(world =>
+        var genoses = engine.ExecuteWithWorldOrNull(world =>
         {
             var repository = new GenosRepository(world, networkIds, engine.Economy, engine.MapContext);
             return repository.GetAll();
         });
+
+        return Task.FromResult(genoses ?? new List<GenosStatus>());
     }
 
     /// <summary>
@@ -521,28 +520,23 @@ public class SimulationManager : IHostedService, IDisposable
         return networkId;
     }
 
-    public async Task<CompanyStatus?> GetCompanyAsync(ulong networkId)
+    /// <summary>
+    /// One company, read from the world: the published snapshot first, then a live read of the
+    /// world. Null means "not in the world", which with no world loaded is every company — the
+    /// route's existing 404, never a document from the last save (P0b).
+    /// </summary>
+    public Task<CompanyStatus?> GetCompanyAsync(ulong networkId)
     {
-        if (readModelStore != null)
-        {
-            var company = await readModelStore.TryGetCompanyAsync(networkId);
-            if (company != null)
-                return company;
-        }
-
         var snapshot = engine.GetLatestSnapshot();
-        if (snapshot != null)
-        {
-            var company = snapshot.Companies.Find(c => c.NetworkId == networkId);
-            if (company != null)
-                return company;
-        }
+        var published = snapshot?.Companies.Find(company => company.NetworkId == networkId);
+        if (published is not null)
+            return Task.FromResult<CompanyStatus?>(published);
 
-        return engine.ExecuteWithWorld(world =>
+        return Task.FromResult(engine.ExecuteWithWorldOrNull(world =>
         {
             var repository = new CompanyRepository(world, GetIndex(), networkIds, engine.Economy, map: engine.MapContext);
             return repository.Get(new NetworkId(networkId));
-        });
+        }));
     }
 
     public WorldDataStatus GetWorldData()
@@ -619,24 +613,24 @@ public class SimulationManager : IHostedService, IDisposable
 
     public List<MapBuildingStatus> GetMapBuildings(IReadOnlyList<ulong> ids) => engine.BuildMapBuildings(ids);
 
-    public async Task<List<CompanyStatus>> GetAllCompaniesAsync()
+    /// <summary>
+    /// Every company in the world: the published snapshot, then a live read of the world. With
+    /// no world loaded this is an empty list — "no world" — and never the last save's documents
+    /// (P0b, docs/plans/event-sourced-world-state.md §3.6).
+    /// </summary>
+    public Task<List<CompanyStatus>> GetAllCompaniesAsync()
     {
-        if (readModelStore != null)
-        {
-            var companies = await readModelStore.TryGetAllCompaniesAsync();
-            if (companies != null)
-                return companies.ToList();
-        }
-
         var snapshot = engine.GetLatestSnapshot();
-        if (snapshot != null)
-            return snapshot.Companies;
+        if (snapshot is not null)
+            return Task.FromResult(snapshot.Companies);
 
-        return engine.ExecuteWithWorld(world =>
+        var companies = engine.ExecuteWithWorldOrNull(world =>
         {
             var repository = new CompanyRepository(world, GetIndex(), networkIds, engine.Economy, map: engine.MapContext);
             return repository.GetAll();
         });
+
+        return Task.FromResult(companies ?? new List<CompanyStatus>());
     }
 
     public bool DeleteCompany(ulong networkId)

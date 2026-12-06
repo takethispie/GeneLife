@@ -3566,6 +3566,24 @@ private readonly NetworkIdRegistry networkIds = new();
         }
     }
 
+    /// <summary>
+    /// A world read for callers that must answer when there is no world: the read-side
+    /// counterpart of <see cref="ExecuteWithWorld{T}"/>, which throws because a caller that
+    /// mutates the world has nothing to do without one. A route answering from the world
+    /// does have something to say — "no world" — and it must say that rather than serve the
+    /// last save (P0b, docs/plans/event-sourced-world-state.md §3.6). Returns <c>null</c>
+    /// for "no world loaded", and the operation's result otherwise.
+    /// </summary>
+    public T? ExecuteWithWorldOrNull<T>(Func<World, T?> operation) where T : class
+    {
+        using (WriteLock())
+        {
+            if (world == null)
+                return null;
+            return operation(world);
+        }
+    }
+
     public bool TryGetEntity(NetworkId networkId, out Entity entity)
     {
         using (ReadLock())
