@@ -153,11 +153,12 @@ public partial class GenosProjection
     /// the sum of the transfers it is a party to, not a checkpointed balance.
     ///
     /// <para>
-    /// <b>Known gap, stated rather than implied.</b> Three legacy paths credit a household head's wallet
-    /// without a ledger leg (<c>RentSystem</c>'s landlord credit, <c>HousingMoveSystem</c>'s deposit return
-    /// and <c>HousingRepository</c>'s sale proceeds). A landlord genos's income from those paths is
-    /// therefore not in the fold until they record a ledger entry; every other genos money movement goes
-    /// through <c>CompanyAccountService</c> or <c>HouseholdFinanceService</c>, which do.
+    /// <b>No known gap.</b> Three paths used to credit a household head's wallet with a ledger leg that
+    /// named the <i>household</i> rather than the head — <c>RentSystem</c>'s landlord credit,
+    /// <c>HousingMoveSystem</c>'s deposit credit and <c>HousingRepository</c>'s sale proceeds — so a landlord
+    /// genos's income was invisible to this fold. They now name the head
+    /// (<c>HouseholdFinanceService.PayeeNetworkId</c>), which is the wallet the credit lands in: one leg,
+    /// both sides real, no balance moved.
     ///
     /// <b>Savings are excluded here</b>: a deposit moves money between the same genos's two pots, and
     /// <c>LedgerEntryRecorded</c> records both sides with the genos's id, so it cannot say which pot. The
@@ -226,6 +227,25 @@ public partial class GenosProjection
         await UpdateByNetworkId(ops, e.GenosId, doc =>
         {
             doc.SavingsCents += e.AmountCents;
+            doc.UpdatedAt = DateTimeOffset.UtcNow;
+        });
+    }
+
+    /// <summary>
+    /// Estate settlement empties the deceased's two pots: <c>EstateSettlementSystem</c> sets both balances to
+    /// zero when it starts and then pays the funeral, the debts, the heirs and the escheat out of them. Those
+    /// payouts are ledger legs naming the deceased, so the fold would otherwise leave a dead genos with a
+    /// negative wallet and an untouched savings account. The emptied pot is a <b>state</b> the settlement
+    /// fact states, and folding it here is what keeps a restored dead genos at the same zero the live world
+    /// leaves it at. (The estate family itself — queue, heirs, distribution — is P1n's.)
+    /// </summary>
+    public async Task Project(EstateSettled e, IDocumentOperations ops)
+    {
+        await UpdateByNetworkId(ops, e.GenosNetworkId, doc =>
+        {
+            doc.WalletCents = 0;
+            doc.SavingsCents = 0;
+            doc.HasWallet = true;
             doc.UpdatedAt = DateTimeOffset.UtcNow;
         });
     }

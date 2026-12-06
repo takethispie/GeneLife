@@ -200,6 +200,36 @@ public sealed class HouseholdFinanceService
             Credit(head, amount, kind, tick, fromNetworkId, reference);
     }
 
+    /// <summary>
+    /// The network id money reaches when <paramref name="payee"/> is paid: a company's own id, or the
+    /// <b>household head's</b> id for a household payee, because the head's wallet is the account a household
+    /// credit lands in.
+    ///
+    /// <para>
+    /// <b>Why this exists (P1c).</b> The payer's ledger leg is the only record a transfer gets in several
+    /// paths (rent, moving deposit, property sale): the receiving side is a wallet credit, not a second
+    /// ledger write. Naming the <i>household</i> there would describe a recipient that has no wallet, so a
+    /// genos whose income is rent would fold to a different wallet after a restore than the one the
+    /// simulation credits — the "a boot that quietly invents a different world" the plan refuses. Naming
+    /// the head keeps one leg, records both sides of the real transfer, and moves no balance: the credit
+    /// itself is unchanged, only the id the leg names.
+    /// </para>
+    /// </summary>
+    public ulong PayeeNetworkId(Entity payee)
+    {
+        if (payee == Entity.Null || !world.IsAlive(payee))
+            return EconomyAccountIds.Government;
+
+        if (world.Has<Household>(payee))
+        {
+            var head = Head(payee);
+            if (head != Entity.Null && world.IsAlive(head))
+                return CompanyAccountService.NetworkIdOf(world, head);
+        }
+
+        return CompanyAccountService.NetworkIdOf(world, payee);
+    }
+
     public Entity Head(Entity household)
     {
         if (world.IsAlive(household) && world.Has<Household>(household))

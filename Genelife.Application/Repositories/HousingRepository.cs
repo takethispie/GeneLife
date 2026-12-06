@@ -532,6 +532,12 @@ public sealed class HousingRepository
             ? world.Get<NetworkId>(entity).Value
             : 0UL;
 
-    private ulong OwnerLedgerId(Entity owner) =>
-        owner == Entity.Null ? EconomyAccountIds.Government : NetworkIdOf(owner);
+    /// <summary>
+    /// The id a payment to <paramref name="owner"/> names on its ledger leg: a company's own id, or the
+    /// household HEAD's id for a household owner — because <see cref="CreditOwner"/> credits that head's
+    /// wallet and the buyer's debit is the only ledger leg the transfer gets (P1c). Naming the household
+    /// here would leave the head's proceeds out of the event ledger, and a landlord who restored would come
+    /// back with money they were paid missing.
+    /// </summary>
+    private ulong OwnerLedgerId(Entity owner) => finance.PayeeNetworkId(owner);
 }

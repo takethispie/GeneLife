@@ -145,9 +145,10 @@ public class HousingMoveSystem : ISimulationSystem
             }
 
             var landlord = registry.EffectiveOwner(target.Unit);
-            var landlordNetworkId = landlord == Entity.Null
-                ? EconomyAccountIds.Government
-                : NetworkIdOf(landlord);
+            // P1c: the deposit leg names the wallet CreditOwner below credits (the owner household's
+            // HEAD), so the transfer is one leg with both sides real. CreditOwner runs only after both
+            // debits succeed, so the leg never outlives the credit on the path that matters.
+            var landlordNetworkId = finance.PayeeNetworkId(landlord);
             finance.TryDebit(
                 entity,
                 deposit,
