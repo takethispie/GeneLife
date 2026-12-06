@@ -199,6 +199,16 @@ public partial class SimulationEngine : IDisposable
     internal PregnancyService? PregnancyServiceUnlocked => pregnancyService;
     internal GuardianshipService? GuardianshipServiceUnlocked => guardianshipService;
     internal NewbornFactory? NewbornFactoryUnlocked => newbornFactory;
+    internal ICommandQueue? CommandQueueUnlocked => commandQueue;
+    internal ConcurrentQueue<PlayerLifecycleNotice> PlayerLifecycleNoticesUnlocked => playerLifecycleNotices;
+    internal ConcurrentDictionary<Guid, PlayerCommandResult> PlayerCommandResultsUnlocked => playerCommandResults;
+    internal ConcurrentDictionary<string, ConcurrentQueue<PlayerCommandResult>> PlayerCommandAuditUnlocked => playerCommandAudit;
+    internal ConcurrentDictionary<string, byte> DisconnectedPlayersUnlocked => disconnectedPlayers;
+    internal Dictionary<string, long> LastIntentSequenceUnlocked => lastIntentSequence;
+    internal Entity ResolvePlayerGenosForIntent(string playerId, ulong networkId) => ResolvePlayerGenos(playerId, networkId);
+    internal PlayerRespawnStatus AttachRespawnChildForIntent(string playerId, PlayerProfile profile, Entity child) => AttachRespawnChild(playerId, profile, child);
+    internal void EnqueueActionCatalogueNoticeForIntent(string playerId) => EnqueueActionCatalogueNotice(playerId);
+    internal void RejectIntentForIntent(string playerId, long sequence, string code, string message) => RejectIntent(playerId, sequence, code, message);
 
     internal ILogger<SimulationEngine>? LoggerUnlocked => logger;
 
@@ -228,6 +238,9 @@ public partial class SimulationEngine : IDisposable
 
     /// <summary>Applies one AdminCommand to the world: the one place the operator vocabulary is interpreted. The engine's drain loop takes the write lock around each call; this class never takes it.</summary>
     private readonly AdminCommandExecutor adminPipeline;
+
+    /// <summary>The player-intent drain: pulls queued intents, applies them to the world (move, use building, action), answers the waiting command and observes lifecycle events for the notices the client drains.</summary>
+    private readonly PlayerIntentPipeline playerIntents;
 
     /// <summary>The periodic world-save state machine; the tick advances one slice per tick.</summary>
     private readonly WorldSnapshotCapture snapshotCapture;
@@ -277,7 +290,7 @@ private readonly NetworkIdRegistry networkIds = new();
     // having to remember to set a flag.
     private readonly ConcurrentDictionary<string, byte> connectedPlayers = new(StringComparer.Ordinal);
     private const int MaxPendingPlayerCommands = 8;
-    private const int MaxAuditRowsPerPlayer = 50;
+    internal const int MaxAuditRowsPerPlayer = 50;
     private readonly IEventConsumerProbe? eventConsumerProbe;
     private readonly IWorldPersistence? worldPersistence;
     private readonly ILogger<SimulationEngine>? logger;
@@ -309,6 +322,7 @@ private readonly NetworkIdRegistry networkIds = new();
         recordSystemRun = result =>
             metrics.RecordSystem(result.Name, result.Milliseconds, result.AllocatedBytes);
         snapshotCapture = new WorldSnapshotCapture(this);
+        playerIntents = new PlayerIntentPipeline(this);
         adminPipeline = new AdminCommandExecutor(this);
         lifecycleQueries = new LifecycleQueries(this);
         familyQueries = new FamilyQueries(this);
@@ -1655,52 +1669,7 @@ private readonly NetworkIdRegistry networkIds = new();
 
     private void ApplyPlayerAction(PlayerActionIntent intent)
     {
-        if (string.IsNullOrWhiteSpace(intent.PlayerId) || intent.CommandId == Guid.Empty)
-            return;
-
-        try
-        {
-            if (playerCommandResults.ContainsKey(intent.CommandId))
-                return;
-            if (disconnectedPlayers.ContainsKey(intent.PlayerId))
-            {
-                CompletePlayerCommand(intent, PlayerCommandStatus.Rejected, "disconnected",
-                    "The player disconnected before the action was applied.", applied: false);
-                return;
-            }
-
-            if (lastIntentSequence.TryGetValue(intent.PlayerId, out var last) &&
-                intent.Sequence > 0 && intent.Sequence <= last)
-            {
-                CompletePlayerCommand(intent, PlayerCommandStatus.Superseded, "stale_sequence",
-                    "Intent sequence is stale.", applied: false);
-                return;
-            }
-            if (intent.Sequence > 0)
-                lastIntentSequence[intent.PlayerId] = intent.Sequence;
-
-            if (playerActions is null)
-            {
-                CompletePlayerCommand(intent, PlayerCommandStatus.Rejected, "world_not_ready",
-                    "The world is not ready yet.", applied: false);
-                return;
-            }
-
-            var genos = ResolvePlayerGenos(intent.PlayerId, intent.GenosNetworkId);
-            if (genos != Entity.Null && world.Has<NetworkId>(genos))
-                intent = intent with { GenosNetworkId = world.Get<NetworkId>(genos).Value };
-            var result = playerActions.Apply(intent.PlayerId, genos, intent.Kind, intent.Payload, tick);
-            CompletePlayerCommand(
-                intent,
-                result.Applied ? PlayerCommandStatus.Applied : PlayerCommandStatus.Rejected,
-                result.Code,
-                result.Message,
-                applied: result.Applied);
-        }
-        finally
-        {
-            ReleasePlayerCommand(intent.PlayerId);
-        }
+            playerIntents.ApplyPlayerAction(intent);
     }
 
     private void CompletePlayerCommand(
@@ -1710,235 +1679,22 @@ private readonly NetworkIdRegistry networkIds = new();
         string? message,
         bool applied)
     {
-        var result = new PlayerCommandResult(
-            intent.CommandId,
-            intent.PlayerId,
-            intent.Kind,
-            status,
-            code,
-            message,
-            tick);
-
-        playerCommandResults[intent.CommandId] = result;
-        var queue = playerCommandAudit.GetOrAdd(
-            intent.PlayerId,
-            _ => new ConcurrentQueue<PlayerCommandResult>());
-        queue.Enqueue(result);
-        while (queue.Count > MaxAuditRowsPerPlayer && queue.TryDequeue(out _))
-        {
-        }
-
-        if (applied)
-        {
-            playerRegistry.RecordCommand();
-            EnqueueActionCatalogueNotice(intent.PlayerId);
-        }
-
-        economy?.Emit(new PlayerCommandApplied(
-            intent.CommandId,
-            intent.PlayerId,
-            intent.GenosNetworkId,
-            intent.Kind.ToString(),
-            status.ToString(),
-            code,
-            tick));
-
-        if (status != PlayerCommandStatus.Applied)
-            RejectIntent(intent.PlayerId, intent.Sequence, code ?? "rejected", message ?? "Command rejected.");
+            playerIntents.CompletePlayerCommand(intent, status, code, message, applied);
     }
 
-    /// <summary>
-    /// A route the pathfinder could not find for a PLAYER's walk (GLF-69). Admission had already answered
-    /// that command "Walking.", so this RE-ANSWERS the same command id: <c>GET /api/player/actions/{id}</c>
-    /// now reports a rejection with the closed set's <c>out_of_range</c> code (the client renders that as
-    /// its <c>not_here</c> reason), and the audit row moves with it. Nobody asked an NPC to walk, so an
-    /// NPC's failure stays the silent clear it always was — the silence was only ever a defect when
-    /// someone had been told the walk started.
-    ///
-    /// <para>The command is found from the player's audit: the most recent walk verb that was APPLIED and
-    /// has not been superseded by a newer answer. A hub <c>MoveIntent</c> carries no command id of its own
-    /// (it is answered by <c>IntentRejected</c> at admission), so a late failure of one has nothing to
-    /// re-answer here.</para>
-    /// </summary>
     private void OnPlayerRouteFailed(Entity genos)
     {
-        var playerId = GetOwnerPlayerId(genos);
-        if (string.IsNullOrWhiteSpace(playerId))
-            return;
-        if (!playerCommandAudit.TryGetValue(playerId, out var rows))
-            return;
-
-        var walk = rows.LastOrDefault(row =>
-            row.Kind is PlayerActionKind.GoHome or PlayerActionKind.GoToWork);
-        if (walk is null || walk.Status != PlayerCommandStatus.Applied)
-            return;
-
-        var answer = new PlayerCommandResult(
-            walk.CommandId,
-            playerId,
-            walk.Kind,
-            PlayerCommandStatus.Rejected,
-            PlayerRefusal.OutOfRange.WireCode(),
-            "There is no way to walk there.",
-            tick);
-
-        playerCommandResults[walk.CommandId] = answer;
-        rows.Enqueue(answer);
-        while (rows.Count > MaxAuditRowsPerPlayer && rows.TryDequeue(out _))
-        {
-        }
-
-        economy?.Emit(new PlayerCommandApplied(
-            walk.CommandId,
-            playerId,
-            world is not null && world.Has<NetworkId>(genos) ? world.Get<NetworkId>(genos).Value : 0UL,
-            walk.Kind.ToString(),
-            answer.Status.ToString(),
-            answer.Code,
-            tick));
-
-        // The target itself is cleared by the caller (PathfindingSystem); this only answers the player.
+            playerIntents.OnPlayerRouteFailed(genos);
     }
 
     private void ApplyMoveIntent(MoveIntent intent)
     {
-        if (world is null || mapContext is null || movementIndex is null)
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "world_not_ready", "The world is not ready yet");
-            return;
-        }
-        if (string.IsNullOrWhiteSpace(intent.PlayerId))
-            return;
-
-        if (lastIntentSequence.TryGetValue(intent.PlayerId, out var last) && intent.Sequence > 0 && intent.Sequence <= last)
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "stale_sequence", "Intent sequence is stale");
-            return;
-        }
-        if (intent.Sequence > 0)
-            lastIntentSequence[intent.PlayerId] = intent.Sequence;
-
-        var genos = ResolvePlayerGenos(intent.PlayerId, intent.GenosNetworkId);
-        if (genos == Entity.Null || !world.IsAlive(genos) || world.Has<Dead>(genos))
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "genos_not_found", "Your genos is not available");
-            return;
-        }
-
-        var owner = world.Has<PlayerControlled>(genos) ? world.Get<PlayerControlled>(genos).PlayerId : null;
-        if (!string.Equals(owner, intent.PlayerId, StringComparison.Ordinal))
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "not_owner", "You do not control that genos");
-            return;
-        }
-
-        var target = intent.TargetTileX.HasValue && intent.TargetTileY.HasValue
-            ? new TileCoord(intent.TargetTileX.Value, intent.TargetTileY.Value)
-            : mapContext.Options.ToTile(intent.X, intent.Y);
-
-        if (!mapContext.Options.Bounds.Contains(target))
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "out_of_bounds", "That tile is outside the map");
-            return;
-        }
-
-        if (!mapContext.Map.IsWalkable(target))
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "blocked", "That tile is blocked");
-            return;
-        }
-
-        var current = world.Has<TilePosition>(genos)
-            ? world.Get<TilePosition>(genos).Tile
-            : mapContext.Options.ToTile(
-                world.Has<Location>(genos) ? world.Get<Location>(genos).Position.X : 0f,
-                world.Has<Location>(genos) ? world.Get<Location>(genos).Position.Y : 0f);
-
-        if (!mapContext.Options.Bounds.Contains(current) || !mapContext.Map.IsWalkable(current))
-        {
-            current = MapSpawner.FindSpawn(mapContext, world.Has<NetworkId>(genos) ? world.Get<NetworkId>(genos).Value : 0);
-            MapSpawner.PlaceGenosAt(world, genos, mapContext, current);
-        }
-
-        // The walk itself starts in WalkCommand: the action path's movement verbs reach the same call, so
-        // the dial has one commit path for a walk (GLF-26). With the live map the route is resolved HERE,
-        // so a target the pathfinder cannot reach is refused at admission instead of being announced and
-        // then dropped (GLF-69); `blocked` is the engine's existing code for "the way is not there".
-        var start = WalkCommand.TryStart(world, movementIndex, genos, target, mapContext.Version, tick, mapContext.Map);
-        if (start == WalkStart.NoRoute)
-            RejectIntent(intent.PlayerId, intent.Sequence, "blocked", "There is no way to walk there");
-        else if (start == WalkStart.Unavailable)
-            RejectIntent(intent.PlayerId, intent.Sequence, "genos_not_found", "Your genos is not available");
+            playerIntents.ApplyMoveIntent(intent);
     }
 
     private void ApplyUseBuildingIntent(UseBuildingIntent intent)
     {
-        if (world is null || mapContext is null)
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "world_not_ready", "The world is not ready yet");
-            return;
-        }
-        if (string.IsNullOrWhiteSpace(intent.PlayerId))
-            return;
-
-        if (lastIntentSequence.TryGetValue(intent.PlayerId, out var last) && intent.Sequence > 0 && intent.Sequence <= last)
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "stale_sequence", "Intent sequence is stale");
-            return;
-        }
-        if (intent.Sequence > 0)
-            lastIntentSequence[intent.PlayerId] = intent.Sequence;
-
-        if (!networkIds.TryGetEntity(new NetworkId(intent.BuildingNetworkId), out var building) ||
-            !world.IsAlive(building))
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "building_not_found", "That building no longer exists");
-            return;
-        }
-        if (!world.Has<Placement>(building))
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "building_not_found", "That building has no placement");
-            return;
-        }
-
-        var genos = ResolvePlayerGenos(intent.PlayerId, intent.GenosNetworkId);
-        if (genos == Entity.Null || !world.IsAlive(genos) || world.Has<Dead>(genos))
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "genos_not_found", "Your genos is not available");
-            return;
-        }
-        var owner = world.Has<PlayerControlled>(genos) ? world.Get<PlayerControlled>(genos).PlayerId : null;
-        if (!string.Equals(owner, intent.PlayerId, StringComparison.Ordinal))
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "not_owner", "You do not control that genos");
-            return;
-        }
-
-        var placement = world.Get<Placement>(building);
-        if (world.Get<TilePosition>(genos).Tile.ChebyshevDistanceTo(placement.Entry) > 1)
-        {
-            RejectIntent(intent.PlayerId, intent.Sequence, "out_of_range", "Walk to the entrance first");
-            return;
-        }
-
-        if (!UseBuildingCommand.TryEnter(
-                world,
-                intent.PlayerId,
-                genos,
-                building,
-                venueService,
-                movementIndex,
-                playerActions is null ? null : playerActions.RecordWorkPresence,
-                tick,
-                out var refusalCode,
-                out var refusalMessage))
-        {
-            RejectIntent(
-                intent.PlayerId,
-                intent.Sequence,
-                refusalCode ?? "role_not_allowed",
-                refusalMessage ?? "You cannot use this building");
-        }
+            playerIntents.ApplyUseBuildingIntent(intent);
     }
 
     private Entity ResolvePlayerGenos(string playerId, ulong networkId)    {
