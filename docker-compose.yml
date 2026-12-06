@@ -27,6 +27,20 @@ services:
       POSTGRES_DB: genelife_dev
     ports:
       - "5432:5432"
+    # The database-wide autovacuum policy phase P4 derived for Marten's projection documents
+    # (docs/plans/event-sourced-world-state.md, P4 (3)). It cannot live anywhere else: the GUCs are
+    # SIGHUP context, so `ALTER DATABASE ... SET autovacuum_*` is refused with "cannot be changed
+    # now", and `ALTER TABLE` on Marten's mt_doc_* tables is forbidden by the ruling. The document
+    # tables hold thousands of rows upserted every checkpoint cycle, so a scale factor does the
+    # work there (0.05 ≈ a few hundred dead tuples, about one cycle); the thresholds are there for
+    # our own small tables. A store outside this repo needs the same four keys in postgresql.conf or
+    # the same -c flags.
+    command: >
+      postgres
+      -c autovacuum_vacuum_threshold=100
+      -c autovacuum_vacuum_scale_factor=0.05
+      -c autovacuum_analyze_threshold=100
+      -c autovacuum_analyze_scale_factor=0.1
     volumes:
       # postgres:18 moved PGDATA to /var/lib/postgresql/18/docker and declares
       # /var/lib/postgresql as the image volume. Mounting the pre-18 path
