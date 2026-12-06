@@ -70,6 +70,25 @@ and a checkpoint row per unit per 30 s is the write the plan already ruled out (
 `OccupantCount` and `Property.UnitCount` are **not** persisted at all — they are membership functions of the
 household facts, and `HousingRegistry.Rebuild` already recomputes all three on every restore.
 
+**Correction, after P1f (relationships and the social graph, measured):** the relationship family is **0.269 MB of
+the 5.87 MB** (`relationships`, 2 032 records) and it now loads from `RelationshipDocument` alone; the
+player-keyed social state (edges, requests, settings, restrictions) sits inside the 0.011 MB the small keys
+share and loads from the player, request and restriction documents. **No fact had to be emitted for the
+relationships**: `relationship_formed` already covers creation *and* the Partner → ExPartner change (the engine
+fires it from `EdgeChanged` too), and `relationship_ended` is already emitted by every removal path
+(`RemoveEdge`, `RemoveEdgesForGenos` at a death, the estate cleanup). **What the document was missing was
+nothing**, and that is the finding worth recording: the ambiguity that looks like a missing column — a live
+`ExPartner` edge and a removed edge both carrying an ended tick — belongs to the *snapshot*, whose capture gave the
+live edge its since-tick there. The document's `EndedTick` is written only by `relationship_ended`, so it already
+says whether the edge is still there. The social graph needed
+**seven facts** because nothing stated any of its transitions: an edge formed, an edge removed, a request
+created, a request answered, a setting changed, a restriction applied and a restriction lifted. Two transitions
+are **derived on purpose** rather than emitted — a request's expiry and a restriction's lapse are comparisons
+against a deadline the document carries (`ExpiresTick`, `UntilTick`), not decisions, and the same comparison
+runs at load. The social family is **player-keyed, not entity-keyed** (no ECS component, no network id), which is
+why nothing was persisted for it as an entity and why the aggregates are `player-<playerId>` streams. The
+attraction model version is **settings, not entity state**, and stays a world-scoped snapshot field.
+
 **What the event-shaped save costs instead**, same 600-tick cadence:
 
 | | per hour | note |
@@ -312,6 +331,22 @@ fact named no owner. `HouseholdMeter` is **per household**, where the component 
 half P1d deliberately left refusing — the unit's rent tier and the meter — and after P1e neither refuses.
 `UtilityNetwork` and the city-level utility state stay in the snapshot: they are world-scoped, not per entity.
 The blob's `properties`, `housingUnits` and `householdMeters` are still written and no longer read at load.
+
+**P1f — relationships and the social graph.** Every live `Relationship` edge loads from `RelationshipDocument`
+(identity, both endpoints, kind, source, since-tick) and the `RelationshipIndex` is rebuilt from the loaded
+components exactly as before. The player-keyed social state loads from documents too: each player's edges and the
+three privacy settings ride on that player's `PlayerDocument` (its identity *is* the player id, and an edge has no
+id of its own), while a friend request and a moderation restriction get their own documents because each carries a
+Guid identity and a lifetime it is resolved by. The facts are `social_edge_formed` / `social_edge_removed` (one per
+directed edge, so a mirrored friendship states both directions), `social_request_created` /
+`social_request_answered`, `social_settings_changed` (after-values), and `social_restriction_applied` /
+`social_restriction_lifted`; expiry of both a request and a restriction is **derived** from the deadline the
+document carries. Nothing new was needed for relationships. The social decisions are made on HTTP request threads
+while the outbound event channel is single-writer, so they reach the store through a small sink the tick drains —
+the same shape the queued and admin commands already have. The blob's `relationships`, `socialEdges`,
+`socialRequests`, `socialSettings` and `socialRestrictions` are still written and no longer read at load. Chat,
+report and moderation-action documents are **not** in this family: they are their own retention question and stay
+where they are.
 
 **P2 — the blob stops being a world copy.** Blocked until P1c–P1n land: dropping an entity collection
 before its facts and documents exist is deleting the only copy. Then entity collections leave the save

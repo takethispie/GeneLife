@@ -26,6 +26,20 @@ public sealed class FamilyDocument
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
+/// <summary>
+/// One directed relationship edge (P1f, <c>docs/plans/event-sourced-world-state.md</c> §5). The document
+/// already carried everything the <c>Relationship</c> component needs — identity, both endpoints, kind, source
+/// and since-tick — and since P1f the loader builds the component from it rather than from the world snapshot.
+///
+/// <para>
+/// <b>What it was missing: nothing.</b> The document already stated every field of the component, and
+/// <see cref="EndedTick"/> — written only by <c>relationship_ended</c> — is also the answer to "is this edge still
+/// there": it is null exactly when the edge is live. The ambiguity lives in the <i>snapshot</i>, not here: the
+/// capture gave a live <c>ExPartner</c> edge a non-null ended tick (its since-tick, which the restore reads back),
+/// so a non-null ended tick in the blob means either "live, pairing over" or "removed". The document does not
+/// have that problem and does not need a second column to solve it.
+/// </para>
+/// </summary>
 public sealed class RelationshipDocument
 {
     public Guid Id { get; set; }
@@ -35,7 +49,14 @@ public sealed class RelationshipDocument
     public string Kind { get; set; } = string.Empty;
     public string Source { get; set; } = string.Empty;
     public long SinceTick { get; set; }
+    /// <summary>
+    /// When the fold saw <c>relationship_ended</c>, and <b>null on every live edge of any kind</b>, including a live
+    /// <c>ExPartner</c> one (a pairing's ending is a <c>relationship_formed</c> with the new kind and since-tick, not
+    /// an ending of the edge). The loader therefore builds a component exactly for the documents where this is
+    /// null — no separate live/ended column is needed, and none is stored.
+    /// </summary>
     public long? EndedTick { get; set; }
+
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 

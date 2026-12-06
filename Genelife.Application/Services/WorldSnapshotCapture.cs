@@ -524,6 +524,11 @@ internal sealed class WorldSnapshotCapture
 
             if (world.Has<Relationship>(entity))
             {
+                // P1f: still written (P2 removes the collection), and no longer read at load — a live edge loads
+                // from its RelationshipDocument, folded from relationship_formed / relationship_ended. The
+                // ended-tick below is the shape the restore used to read — and the reason the document does not need
+                // one: here a live ExPartner edge is given a non-null ended tick, while the fold writes that tick only
+                // in relationship_ended, so in the document it is null exactly when the edge is live.
                 var relationship = world.Get<Relationship>(entity);
                 var networkId = GetNetworkId(world, entity);
                 var fromId = GetNetworkId(world, relationship.From);
@@ -1345,6 +1350,10 @@ internal sealed class WorldSnapshotCapture
                 playerLives.Add(life);
             }
 
+            // P1f: the social collections below are still written (P2 removes them) and no longer read at load.
+            // Every entry here is now also stated by a fact: an edge by social_edge_formed/removed folded onto each
+            // player's document, a request by social_request_created/answered onto its own document, a restriction
+            // by social_restriction_applied/lifted, and a privacy setting by social_settings_changed.
             var socialSnapshot = owner.SocialGraphUnlocked.Export();
             var socialEdges = socialSnapshot.Edges
                 .Select(edge => new PersistedSocialEdge

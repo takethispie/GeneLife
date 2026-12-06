@@ -292,6 +292,20 @@ public sealed partial class FamilyProjection : EventProjection
             });
 }
 
+/// <summary>
+/// The relationship edge's fold (P1f, <c>docs/plans/event-sourced-world-state.md</c> §5). Two existing facts
+/// state every transition the <c>Relationship</c> component has: <c>relationship_formed</c> — which the engine
+/// also emits for a change, so the Partner → ExPartner transition arrives through it with its new since-tick —
+/// and <c>relationship_ended</c>, which every removal path emits (<c>RemoveEdge</c>,
+/// <c>RemoveEdgesForGenos</c> at a death, the estate cleanup). Nothing new had to be emitted for this family.
+///
+/// <para>
+/// <b>Nothing was added to the projection.</b> The document already carried every field the component needs, and
+/// <c>EndedTick</c> — written by <c>relationship_ended</c> alone — is also the live/ended answer: it is null exactly
+/// when the edge is live. The loader builds a component for those documents and reads every one of its fields from
+/// them. (The snapshot's own ended tick is ambiguous for a live <c>ExPartner</c> edge; the document's is not.)
+/// </para>
+/// </summary>
 public sealed partial class RelationshipProjection : EventProjection
 {
     public async Task Project(RelationshipFormed e, IDocumentOperations ops)

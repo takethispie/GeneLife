@@ -206,6 +206,14 @@ builder.Services.AddMarten(opts =>
     // A meter has no network id of its own: HouseholdMeter is a component of the household entity, so the
     // household's network id is the document's identity.
     opts.Schema.For<Genelife.Api.Models.HouseholdMeterDocument>().Identity(x => x.HouseholdNetworkId);
+    // P1f: the player-keyed social family. A friend request is keyed by its own id (the client answers with it)
+    // and a restriction by the moderation action id a reversal names; the per-player edges and privacy settings
+    // ride on the PlayerDocument, whose identity is already the player id.
+    opts.Schema.For<Genelife.Api.Models.SocialRequestDocument>().Identity(x => x.Id);
+    opts.Schema.For<Genelife.Api.Models.SocialRequestDocument>().Index(x => x.FromPlayerId);
+    opts.Schema.For<Genelife.Api.Models.SocialRequestDocument>().Index(x => x.ToPlayerId);
+    opts.Schema.For<Genelife.Api.Models.SocialRestrictionDocument>().Identity(x => x.Id);
+    opts.Schema.For<Genelife.Api.Models.SocialRestrictionDocument>().Index(x => x.PlayerId);
     opts.Schema.For<Genelife.Api.Models.EstateDocument>().Identity(x => x.Id);
     opts.Schema.For<Genelife.Api.Models.EstateDocument>().Index(x => x.DeceasedNetworkId);
     opts.Schema.For<Genelife.Api.Models.FamilyAdminActionDocument>().Identity(x => x.Id);
@@ -230,6 +238,10 @@ builder.Services.AddMarten(opts =>
     // P1e: the housing family's own state — properties, their units, and the meter each household carries.
     opts.Projections.Add<Genelife.Api.Projections.HousingProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.HouseholdMeterProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
+    // P1f: the player-keyed social family — edges and privacy settings onto the player's document, a request and
+    // a restriction onto their own. The relationship family reuses the RelationshipProjection above.
+    opts.Projections.Add<Genelife.Api.Projections.SocialRequestProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
+    opts.Projections.Add<Genelife.Api.Projections.SocialRestrictionProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.EstateProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.PlayerProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
 })

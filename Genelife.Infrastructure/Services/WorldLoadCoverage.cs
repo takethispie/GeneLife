@@ -253,15 +253,45 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "relationship",
             "RelationshipDocument",
-            "PersistedWorldState.Relationships",
+            "PersistedWorldState.Relationships (written, NOT read since P1f)",
             [
-                Snapshot("NetworkId", "PersistedRelationship"),
-                Snapshot("Relationship", "PersistedRelationship"),
+                Document("NetworkId", "RelationshipDocument.RelationshipNetworkId (relationship_formed)"),
+                Document("Relationship", "RelationshipDocument (relationship_formed / relationship_ended; a null EndedTick is a live edge)"),
+                Document("Relationship.From", "RelationshipDocument.FromGenosNetworkId (relationship_formed) resolved against GenosDocument; an edge naming a genos with no document refuses"),
+                Document("Relationship.To", "RelationshipDocument.ToGenosNetworkId (relationship_formed) resolved against GenosDocument; an edge naming a genos with no document refuses"),
+                Derived("RelationshipIndex", "RelationshipIndex.Rebuild, from the loaded Relationship components — the same call the restore made before P1f"),
             ],
-            "The document holds the formed/ended edge exactly (it is folded from RelationshipFormed/" +
-            "Ended), but the ECS relationship lives in the relationship index the restore rebuilds from " +
-            "the snapshot's edge list, and the index also carries scores and decay state no document " +
-            "has. Snapshot-sourced until the index is document-fed."),
+            "P1f: every relationship component is produced by RelationshipDocument and the two facts its projection " +
+            "folds, and the loader reads no relationship field from the world snapshot — the blob's relationships " +
+            "collection is still written (P2 removes it) but is no longer read at load. Nothing new had to be " +
+            "emitted for this family: relationship_formed covers creation and the Partner → ExPartner change, and " +
+            "relationship_ended is emitted by every removal path (RemoveEdge, RemoveEdgesForGenos at a death, the " +
+            "estate cleanup). Nothing had to be added to the document either: the ended tick looks ambiguous only in " +
+            "the snapshot, where the capture gave a live ExPartner edge its since-tick, while the fold writes that " +
+            "tick only in relationship_ended — so in the document it is null exactly when the edge is live. The " +
+            "index is derived on purpose: it is rebuilt from the components on every restore and stores nothing of " +
+            "its own."),
+
+        new EntityLoadCoverage(
+            "player social state",
+            "PlayerDocument (social columns) + SocialRequestDocument + SocialRestrictionDocument",
+            "PersistedWorldState.SocialEdges / SocialRequests / SocialSettings / SocialRestrictions (written, NOT read since P1f)",
+            [
+                Document("SocialEdge", "PlayerDocument.SocialEdges (social_edge_formed / social_edge_removed)"),
+                Document("SocialPrivacy", "PlayerDocument.ShowDisplayName / AllowNearbyForNonFriends / FriendsOnlyMessages (social_settings_changed; SocialSettingsRecorded says a decision was made, so absent means the registry's own defaults)"),
+                Document("SocialRequest", "SocialRequestDocument (social_request_created / social_request_answered) keyed by the request id; a request whose parties are not both known refuses"),
+                Document("SocialRestriction", "SocialRestrictionDocument (social_restriction_applied / social_restriction_lifted) keyed by the moderation action id"),
+                Derived("SocialRequest.Status (Expired)", "ExpiresTick <= tick, the same comparison SocialGraphService.ExpireRequestsLocked makes at read"),
+                Derived("SocialRestriction (lapsed)", "UntilTick <= tick, the same comparison SocialGraphService.ActiveRestriction / AnyRestriction make at read"),
+            ],
+            "P1f: the social graph is PLAYER-keyed, not entity-keyed — it has no ECS component and no network id — so it " +
+            "is loaded as the four collections the restore hands it. One document per player (the PlayerDocument whose " +
+            "Id IS the player id) carries what a player owns and what has no identity of its own: the three privacy " +
+            "settings and the player's outgoing edges. A request and a restriction get their own documents because " +
+            "each carries an identity (a Guid) and a lifetime it is resolved by, the same shape RelationshipDocument " +
+            "has. Their expiry is derived on purpose: it is a clock comparison against a deadline the document " +
+            "carries, not a decision, and the same comparison runs at load. The attraction model version is not in " +
+            "this family at all — it is settings, not entity state, and it stays a world-scoped snapshot field."),
 
         new EntityLoadCoverage(
             "office",
@@ -344,17 +374,6 @@ public static class WorldLoadCoverage
             ],
             "No document, although TrustOpened/TrustReleased are facts: the release age and the balance " +
             "accrue per tick. Snapshot-sourced."),
-
-        new EntityLoadCoverage(
-            "social edge",
-            null,
-            "PersistedWorldState.SocialEdges",
-            [
-                Snapshot("NetworkId", "PersistedSocialEdge"),
-                Snapshot("SocialEdge", "PersistedSocialEdge"),
-            ],
-            "No document. Player social edges are player-scoped, not genos-scoped, and the audit " +
-            "documents carry moderation rather than the graph. Snapshot-sourced."),
     ];
 
     /// <summary>
