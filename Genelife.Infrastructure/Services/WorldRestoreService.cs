@@ -32,6 +32,7 @@ namespace Genelife.Api.Services;
 /// document cannot produce one (no document, no name, no folded checkpoint);</item>
 /// <item>build every household and membership from its document the same way (P1d);</item>
 /// <item>build every property, unit and household meter from its document the same way (P1e);</item>
+/// <item>build every relationship edge and the player-keyed social state from their documents (P1f);</item>
 /// <item>verify the company documents the same way they were verified in P1b;</item>
 /// <item>hand the state to the engine, which builds the world and rebuilds the derived indices.</item>
 /// </list>
@@ -73,6 +74,20 @@ namespace Genelife.Api.Services;
 /// removes them from the save schema) and are <b>no longer read</b> at load: the only thing this load takes
 /// from them is the set of ids they think exist, and a property or unit the blob lists without a document is a
 /// refusal, not a silent drop.
+/// </para>
+///
+/// <para>
+/// <b>P1f: a relationship loads from its document, and so does the social graph.</b> Every live
+/// <c>Relationship</c> edge is built here from <see cref="RelationshipDocument"/> — identity, both endpoints,
+/// kind, source and since-tick — and the <c>RelationshipIndex</c> is rebuilt from those components as it always
+/// was. Two facts already stated the whole component (<c>relationship_formed</c>, which the engine also emits for
+/// a change, and <c>relationship_ended</c>), so this family needed no new fact; what it needed was the
+/// document, which needed nothing added: <see cref="RelationshipDocument.EndedTick"/> is written only by
+/// <c>relationship_ended</c>, so it is null exactly when the edge is live. The player-keyed social state —
+/// edges, privacy settings, friend requests and moderation restrictions — is built from the players'
+/// <see cref="PlayerDocument"/>s, <see cref="SocialRequestDocument"/> and <see cref="SocialRestrictionDocument"/>;
+/// the blob's <c>Relationships</c>, <c>SocialEdges</c>, <c>SocialRequests</c>, <c>SocialSettings</c> and
+/// <c>SocialRestrictions</c> collections are still <b>written</b> and are <b>no longer read</b> at load.
 /// </para>
 ///
 /// <para>
@@ -123,6 +138,10 @@ public sealed class WorldRestoreService : IWorldLoader
         var propertyDocuments = await session.Query<PropertyDocument>().ToListAsync();
         var unitDocuments = await session.Query<HousingUnitDocument>().ToListAsync();
         var meterDocuments = await session.Query<HouseholdMeterDocument>().ToListAsync();
+        var relationshipDocuments = await session.Query<RelationshipDocument>().ToListAsync();
+        var playerDocuments = await session.Query<PlayerDocument>().ToListAsync();
+        var socialRequestDocuments = await session.Query<SocialRequestDocument>().ToListAsync();
+        var socialRestrictionDocuments = await session.Query<SocialRestrictionDocument>().ToListAsync();
 
         var genosById = IndexByNetworkId(genosDocuments, document => document.NetworkId, notes, "GenosDocument");
         var companiesById = IndexByNetworkId(companyDocuments, document => document.NetworkId, notes, "CompanyDocument");
@@ -146,6 +165,22 @@ public sealed class WorldRestoreService : IWorldLoader
         snapshot.Properties = properties;
         snapshot.HousingUnits = units;
         snapshot.HouseholdMeters = meters;
+
+        // P1f: the relationship family and the player-keyed social state, both from their documents alone.
+        var snapshotRelationships = snapshot.Relationships.Count;
+        var (relationships, endedRelationships) =
+            BuildRelationships(snapshot, relationshipDocuments, genosById, notes);
+        snapshot.Relationships = relationships;
+
+        var snapshotSocialEdges = snapshot.SocialEdges.Count;
+        var snapshotSocialRequests = snapshot.SocialRequests.Count;
+        var snapshotSocialRestrictions = snapshot.SocialRestrictions.Count;
+        var snapshotSocialSettings = snapshot.SocialSettings.Count;
+        var social = BuildSocial(snapshot, playerDocuments, socialRequestDocuments, socialRestrictionDocuments, notes);
+        snapshot.SocialEdges = social.Edges;
+        snapshot.SocialRequests = social.Requests;
+        snapshot.SocialSettings = social.Settings;
+        snapshot.SocialRestrictions = social.Restrictions;
 
         if (householdDocuments.Count == 0 && snapshotHouseholds > 0)
         {
@@ -248,6 +283,41 @@ public sealed class WorldRestoreService : IWorldLoader
             snapshotProperties,
             snapshotUnits,
             snapshotMeters);
+
+        notes.Add($"relationships: {relationships.Count} edge(s) built from RelationshipDocument, " +
+                  $"{endedRelationships} ended edge(s) folded but not restored (the graph destroyed them when " +
+                  $"they ended), {snapshotRelationships} snapshot record(s) not read");
+        notes.Add("relationships: the blob's relationships collection is still written and is no longer read at " +
+                  "load (P1f; P2 removes it from the save schema). A live edge is a document whose ended tick " +
+                  "is null, and the RelationshipIndex is not a document: it is rebuilt from the loaded " +
+                  "components, exactly as it always was.");
+        notes.Add($"social: {social.Edges.Count} edge(s), {social.Requests.Count} request(s), " +
+                  $"{social.Restrictions.Count} restriction(s) and {social.Settings.Count} settings row(s) built " +
+                  "from the player, request and restriction documents; the snapshot's " +
+                  $"{snapshotSocialEdges}/{snapshotSocialRequests}/{snapshotSocialRestrictions}/" +
+                  $"{snapshotSocialSettings} record(s) were not read");
+        notes.Add("social: the blob's socialEdges, socialRequests, socialSettings and socialRestrictions " +
+                  "collections are still written and are no longer read at load (P1f; P2 removes them from the " +
+                  "save schema). A request's expiry and a restriction's lapse are DERIVED from the deadline the " +
+                  "document carries — the same tick comparison the graph makes at read — and the friend-decline " +
+                  "cooldown was never persisted at all, before P1f either. The chat, report and moderation-action " +
+                  "documents are not this family's: they are retention questions of their own and stay where " +
+                  "they are. The attraction model version is settings, not entity state, and stays in the " +
+                  "snapshot.");
+        logger?.LogInformation(
+            "World load: {RelationshipCount} relationships ({EndedRelationships} ended, not restored) and " +
+            "{EdgeCount} social edges / {RequestCount} requests / {RestrictionCount} restrictions built from " +
+            "their documents (the snapshot's {SnapshotRelationships}/{SnapshotSocialEdges}/" +
+            "{SnapshotSocialRequests}/{SnapshotSocialRestrictions} record(s) were not read)",
+            relationships.Count,
+            endedRelationships,
+            social.Edges.Count,
+            social.Requests.Count,
+            social.Restrictions.Count,
+            snapshotRelationships,
+            snapshotSocialEdges,
+            snapshotSocialRequests,
+            snapshotSocialRestrictions);
         notes.Add($"companies: {snapshot.Companies.Count} snapshot record(s), {companyDocuments.Count} document(s), " +
                   $"{companiesSnapshotOnly} snapshot-only");
 
@@ -862,6 +932,332 @@ public sealed class WorldRestoreService : IWorldLoader
             IsLookingForWork = document.IsLookingForWork,
             DesiredSalaryCents = document.DesiredSalaryCents
         };
+    }
+
+    /// <summary>
+    /// Builds the relationship edges the engine restores, from <see cref="RelationshipDocument"/> alone (P1f).
+    /// Two existing facts state the whole component — <c>relationship_formed</c> (which the engine also emits for
+    /// a change, so a Partner → ExPartner transition arrives through it) and <c>relationship_ended</c> — so
+    /// nothing in this family had to be emitted for it.
+    ///
+    /// <para>
+    /// <b><c>EndedTick</c> is the live/ended answer, and the document is what makes that true.</b> The projection
+    /// writes it only in <c>relationship_ended</c>, so it is null exactly when the edge is live — a live
+    /// <c>ExPartner</c> edge included, because a pairing's ending is a <c>relationship_formed</c> with the new kind
+    /// and since-tick, not an ending of the edge. The <i>blob</i> is where that tick is ambiguous (the capture gave
+    /// a live <c>ExPartner</c> edge its since-tick there), and this load no longer reads the blob. An ended edge is
+    /// history: the graph destroyed the entity when it ended, and the snapshot never carried it either.
+    /// </para>
+    /// </summary>
+    /// <returns>The live edges, and how many ended edges were folded but not restored.</returns>
+    private static (List<PersistedRelationship> Relationships, int Ended) BuildRelationships(
+        PersistedWorldState snapshot,
+        IReadOnlyList<RelationshipDocument> documents,
+        IReadOnlyDictionary<long, GenosDocument> genoses,
+        List<string> notes)
+    {
+        var relationships = new List<PersistedRelationship>(documents.Count);
+        var seen = new HashSet<long>(documents.Count);
+        var ended = 0;
+
+        foreach (var document in documents.OrderBy(document => document.RelationshipNetworkId))
+        {
+            var entity = $"#{document.RelationshipNetworkId}";
+
+            if (document.RelationshipNetworkId == 0)
+            {
+                throw new WorldLoadCoverageException(
+                    "relationship", entity, "NetworkId", "its projection document carries no network id");
+            }
+
+            seen.Add(document.RelationshipNetworkId);
+
+            if (document.EndedTick is not null)
+            {
+                // Not restored, and not a refusal: the edge is over, the graph destroyed its entity when it
+                // ended, and the snapshot never carried an ended edge either.
+                ended++;
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(document.Kind))
+            {
+                throw new WorldLoadCoverageException(
+                    "relationship", entity, "Relationship.Kind",
+                    "its projection document carries no kind, and relationship_formed always states one");
+            }
+
+            if (string.IsNullOrWhiteSpace(document.Source))
+            {
+                throw new WorldLoadCoverageException(
+                    "relationship", entity, "Relationship.Source",
+                    "its projection document carries no source, and relationship_formed always states one");
+            }
+
+            if (!genoses.ContainsKey(document.FromGenosNetworkId))
+            {
+                throw new WorldLoadCoverageException(
+                    "relationship", entity, "Relationship.From",
+                    $"it names genos #{document.FromGenosNetworkId} and the projection has no GenosDocument for it, " +
+                    "so the entity the edge starts at cannot be built");
+            }
+
+            if (!genoses.ContainsKey(document.ToGenosNetworkId))
+            {
+                throw new WorldLoadCoverageException(
+                    "relationship", entity, "Relationship.To",
+                    $"it names genos #{document.ToGenosNetworkId} and the projection has no GenosDocument for it, " +
+                    "so the entity the edge ends at cannot be built");
+            }
+
+            relationships.Add(new PersistedRelationship
+            {
+                NetworkId = (ulong)document.RelationshipNetworkId,
+                FromGenosNetworkId = (ulong)document.FromGenosNetworkId,
+                ToGenosNetworkId = (ulong)document.ToGenosNetworkId,
+                Kind = document.Kind,
+                Source = document.Source,
+
+                // The formed fact always states the edge's current since-tick — a change re-states it — so this
+                // is the same value the restore derives from the snapshot's SinceTick/EndedTick pair.
+                SinceTick = document.SinceTick,
+                EndedTick = document.EndedTick
+            });
+        }
+
+        foreach (var record in snapshot.Relationships)
+        {
+            if (seen.Contains((long)record.NetworkId))
+                continue;
+
+            throw new WorldLoadCoverageException(
+                "relationship",
+                $"#{record.NetworkId} ({record.Kind} #{record.FromGenosNetworkId}→#{record.ToGenosNetworkId})",
+                "every component",
+                "the world snapshot lists this edge and the projection has no RelationshipDocument for it. Since " +
+                "P1f a relationship is loaded from its document alone — the snapshot is written but not read — so " +
+                "an edge with no document cannot be built at all");
+        }
+
+        if (ended > 0)
+        {
+            notes.Add($"relationships: {ended} edge(s) were ended by a fact and are not restored (history, not " +
+                      "world state)");
+        }
+
+        return (relationships, ended);
+    }
+
+    /// <summary>What <see cref="BuildSocial"/> produces: the four collections the restore hands the graph and the
+    /// privacy registry.</summary>
+    private readonly record struct SocialState(
+        List<PersistedSocialEdge> Edges,
+        List<PersistedSocialRequest> Requests,
+        List<PersistedSocialSettings> Settings,
+        List<PersistedSocialRestriction> Restrictions);
+
+    /// <summary>
+    /// Builds the player-keyed social state from its documents alone (P1f): the edges and privacy settings off
+    /// each player's <see cref="PlayerDocument"/>, the requests off <see cref="SocialRequestDocument"/> and the
+    /// restrictions off <see cref="SocialRestrictionDocument"/>. The snapshot supplies nothing here except the set
+    /// of players it knows — a social fact naming a player nothing in the world names is a <b>refusal</b>, the
+    /// same contract P1d and P1e apply to their entities, because the blob's social collections are no longer a
+    /// carrier and silently dropping the row would be the failure §3.4 exists to prevent.
+    ///
+    /// <para>
+    /// <b>"Known player" means</b> a player the world's registry names (<c>PersistedWorldState.PlayerProfiles</c>,
+    /// which <c>RestorePlayers</c> still restores) or a player the projection wrote a document for. The second
+    /// half is not a loophole: an edge fact creates its sender's document, so a player who exists only in the
+    /// social graph is still a player the store states.
+    /// </para>
+    /// </summary>
+    private static SocialState BuildSocial(
+        PersistedWorldState snapshot,
+        IReadOnlyList<PlayerDocument> playerDocuments,
+        IReadOnlyList<SocialRequestDocument> requestDocuments,
+        IReadOnlyList<SocialRestrictionDocument> restrictionDocuments,
+        List<string> notes)
+    {
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var profile in snapshot.PlayerProfiles)
+        {
+            if (!string.IsNullOrWhiteSpace(profile.PlayerId))
+                known.Add(profile.PlayerId);
+        }
+
+        foreach (var document in playerDocuments)
+        {
+            if (!string.IsNullOrWhiteSpace(document.Id))
+                known.Add(document.Id);
+        }
+
+        var edges = new List<PersistedSocialEdge>();
+        var settings = new List<PersistedSocialSettings>();
+
+        foreach (var document in playerDocuments.OrderBy(document => document.Id, StringComparer.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(document.Id))
+            {
+                throw new WorldLoadCoverageException(
+                    "player social state", "(a document with no id)", "NetworkId",
+                    "a PlayerDocument carries no player id, so neither its settings nor its edges can be named");
+            }
+
+            if (document.SocialSettingsRecorded)
+            {
+                settings.Add(new PersistedSocialSettings
+                {
+                    PlayerId = document.Id,
+                    ShowDisplayName = document.ShowDisplayName,
+                    AllowNearbyForNonFriends = document.AllowNearbyForNonFriends,
+                    FriendsOnlyMessages = document.FriendsOnlyMessages
+                });
+            }
+
+            foreach (var edge in document.SocialEdges)
+            {
+                var described = $"{document.Id}→{edge.ToPlayerId} ({edge.Kind})";
+
+                if (string.IsNullOrWhiteSpace(edge.ToPlayerId) || string.IsNullOrWhiteSpace(edge.Kind))
+                {
+                    throw new WorldLoadCoverageException(
+                        "social edge", described, "SocialEdge",
+                        "the entry names no other player or no kind, and social_edge_formed always states both");
+                }
+
+                if (!known.Contains(edge.ToPlayerId))
+                {
+                    throw new WorldLoadCoverageException(
+                        "social edge", described, "SocialEdge",
+                        $"it names player '{edge.ToPlayerId}' and nothing in the world names that player — no " +
+                        "player profile and no document — so the edge points at nobody");
+                }
+
+                if (!Enum.TryParse<Genelife.Social.SocialEdgeKind>(edge.Kind, out var kind))
+                {
+                    throw new WorldLoadCoverageException(
+                        "social edge", described, "SocialEdge.Kind",
+                        $"its kind '{edge.Kind}' is not a SocialEdgeKind, so the edge cannot be restored");
+                }
+
+                if (!Enum.TryParse<Genelife.Social.SocialEdgeSource>(edge.Source, out var source))
+                {
+                    throw new WorldLoadCoverageException(
+                        "social edge", described, "SocialEdge.Source",
+                        $"its source '{edge.Source}' is not a SocialEdgeSource, so the edge cannot be restored");
+                }
+
+                edges.Add(new PersistedSocialEdge
+                {
+                    FromPlayerId = document.Id,
+                    ToPlayerId = edge.ToPlayerId,
+                    Kind = kind,
+                    SinceTick = edge.SinceTick,
+                    Source = source
+                });
+            }
+        }
+
+        var requests = new List<PersistedSocialRequest>(requestDocuments.Count);
+        foreach (var document in requestDocuments.OrderBy(document => document.CreatedTick))
+        {
+            if (document.Id == Guid.Empty)
+            {
+                throw new WorldLoadCoverageException(
+                    "social request", "(a document with no id)", "SocialRequest.Id",
+                    "a request document carries no request id, so no client answer could name it");
+            }
+
+            var described = $"{document.Id} ({document.FromPlayerId}→{document.ToPlayerId})";
+
+            if (string.IsNullOrWhiteSpace(document.FromPlayerId) || string.IsNullOrWhiteSpace(document.ToPlayerId))
+            {
+                throw new WorldLoadCoverageException(
+                    "social request", described, "SocialRequest",
+                    "it names no sender or no addressee, and social_request_created always states both");
+            }
+
+            if (!known.Contains(document.FromPlayerId) || !known.Contains(document.ToPlayerId))
+            {
+                throw new WorldLoadCoverageException(
+                    "social request", described, "SocialRequest",
+                    "its parties are not both known to the world — no player profile and no document — so the " +
+                    "request is between players who are not here");
+            }
+
+            if (!Enum.TryParse<Genelife.Social.SocialRequestKind>(document.Kind, out var kind))
+            {
+                throw new WorldLoadCoverageException(
+                    "social request", described, "SocialRequest.Kind",
+                    $"its kind '{document.Kind}' is not a SocialRequestKind");
+            }
+
+            if (!Enum.TryParse<Genelife.Social.SocialRequestStatus>(document.Status, out var status))
+            {
+                throw new WorldLoadCoverageException(
+                    "social request", described, "SocialRequest.Status",
+                    $"its status '{document.Status}' is not a SocialRequestStatus");
+            }
+
+            requests.Add(new PersistedSocialRequest
+            {
+                Id = document.Id,
+                FromPlayerId = document.FromPlayerId,
+                ToPlayerId = document.ToPlayerId,
+                Kind = kind,
+                Status = status,
+                CreatedTick = document.CreatedTick,
+                ExpiresTick = document.ExpiresTick
+            });
+        }
+
+        var restrictions = new List<PersistedSocialRestriction>(restrictionDocuments.Count);
+        foreach (var document in restrictionDocuments.OrderBy(document => document.CreatedTick))
+        {
+            if (document.Id == Guid.Empty)
+            {
+                throw new WorldLoadCoverageException(
+                    "social restriction", "(a document with no id)", "SocialRestriction.ActionId",
+                    "a restriction document carries no action id, so no lift could name it");
+            }
+
+            var described = $"{document.Id} on '{document.PlayerId}'";
+
+            if (string.IsNullOrWhiteSpace(document.PlayerId))
+            {
+                throw new WorldLoadCoverageException(
+                    "social restriction", described, "SocialRestriction.PlayerId",
+                    "it names no player, so there is nobody to restrict");
+            }
+
+            if (!known.Contains(document.PlayerId))
+            {
+                throw new WorldLoadCoverageException(
+                    "social restriction", described, "SocialRestriction",
+                    $"it names player '{document.PlayerId}' and nothing in the world names that player");
+            }
+
+            restrictions.Add(new PersistedSocialRestriction
+            {
+                ActionId = document.Id,
+                PlayerId = document.PlayerId,
+                UntilTick = document.UntilTick,
+                ChatBlocked = document.ChatBlocked,
+                ActivityBlocked = document.ActivityBlocked,
+                InvitationsBlocked = document.InvitationsBlocked,
+                Reason = document.Reason,
+                CreatedTick = document.CreatedTick
+            });
+        }
+
+        if (edges.Count > 0 || requests.Count > 0 || restrictions.Count > 0 || settings.Count > 0)
+        {
+            notes.Add($"social: {edges.Count} edge(s) from {playerDocuments.Count} player document(s), " +
+                      $"{settings.Count} with settings stated, {requests.Count} request(s) and " +
+                      $"{restrictions.Count} restriction(s); expiry is derived from each document's deadline");
+        }
+
+        return new SocialState(edges, requests, settings, restrictions);
     }
 
     private static Dictionary<long, T> IndexByNetworkId<T>(

@@ -201,7 +201,12 @@ public sealed class SimulationEventWriter : BackgroundService
             // documents can follow in the same tick's batch — a unit built and its condition assessed by the
             // same maintenance pass, a property created and its units marked, a meter read and its bill
             // posted. They go first for the same reason the entity-creation facts always have.
-            if (e is GenosCreated or CompanyCreated or PropertyCreated or HousingUnitBuilt or UtilityMeterRead)
+            //
+            // P1f: a restriction applied and lifted by one moderator decision, and a request created and
+            // answered in one drained batch, are the same shape — the document-creating fact goes first so the
+            // second transaction can see the document the first committed.
+            if (e is GenosCreated or CompanyCreated or PropertyCreated or HousingUnitBuilt or UtilityMeterRead
+                or SocialRequestCreated or SocialRestrictionApplied)
                 creates.Add(e);
             else
                 updates.Add(e);

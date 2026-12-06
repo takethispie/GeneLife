@@ -273,6 +273,16 @@ private readonly NetworkIdRegistry networkIds = new();
     private readonly ConcurrentQueue<AdminCommand> adminCommands = new();
     private readonly ConcurrentQueue<IntentRejection> intentRejections = new();
     private readonly ConcurrentQueue<PlayerLifecycleNotice> playerLifecycleNotices = new();
+
+    /// <summary>
+    /// P1f: the social graph's facts. Its decision points run on HTTP request threads — an accepted friend
+    /// request, a privacy change, a moderator's mute — while the outbound event channel is single-writer and that
+    /// writer is this tick loop. The sink is the queue between the two, the same shape the queued commands and
+    /// admin commands already have: the request thread enqueues, <see cref="DrainSocialFacts"/> takes them in the
+    /// tick, and the channel keeps one writer.
+    /// </summary>
+    private readonly Genelife.Social.SocialFactSink socialFacts = new();
+    private int loggedDroppedSocialFacts;
     private readonly ConcurrentDictionary<Guid, CommandResult> commandResults = new();
     private readonly ConcurrentDictionary<Guid, byte> seenAdminCommands = new();
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource<CommandResult>> adminWaiters = new();
@@ -346,6 +356,14 @@ private readonly NetworkIdRegistry networkIds = new();
         dayTimelineQueries = new DayTimelineQueries(this);
         mapBuildingReaders = new MapBuildingReaders(this);
         mapTerrainReaders = new MapTerrainReaders(this);
+
+        // P1f: the social singletons are also the ones the HTTP endpoints resolve, so wiring the sink here is
+        // what makes a friend request accepted over the API a fact in the store. A decision point given no tick
+        // of its own (an unfriend, an unblock, a lift) stamps itself with the engine's current tick — read
+        // unlocked, because `Now` is never called from a place that may take the world lock recursively.
+        socialFacts.Tick = () => TickUnlocked;
+        this.socialGraph.Facts = socialFacts;
+        socialPrivacy?.Facts = socialFacts;
     }
 
     public bool IsRunning { get { using (ReadLock()) { return isRunning; } } }
@@ -1005,6 +1023,11 @@ private readonly NetworkIdRegistry networkIds = new();
                     ObservePlayerLifecycleEvent(currentWorld, e, events);
                 }
             }
+
+            // P1f: the social graph's facts, taken here rather than appended where they were decided. A social
+            // decision is made on a request thread between ticks, and this is the one thread that writes the
+            // outbound channel.
+            DrainSocialFacts(events);
         }
 
         // Phase 2: read the world under the read lock. Snapshot construction and
@@ -1682,6 +1705,27 @@ private readonly NetworkIdRegistry networkIds = new();
         && a.Height == b.Height
         && a.EntryX == b.EntryX
         && a.EntryY == b.EntryY;
+
+    /// <summary>
+    /// Moves the social graph's queued facts onto this tick's event list (P1f). Called under the write lock by the
+    /// tick loop, which is the only writer of the outbound channel; a queue overflow is counted by the sink and
+    /// reported here rather than being allowed to grow.
+    /// </summary>
+    private void DrainSocialFacts(List<object> events)
+    {
+        socialFacts.Drain(events);
+
+        var dropped = socialFacts.DroppedCount;
+        if (dropped <= loggedDroppedSocialFacts)
+            return;
+
+        logger?.LogWarning(
+            "Dropped {DroppedFacts} social fact(s) so far: the sink held more than its {Capacity} entries " +
+            "before the tick drained it",
+            dropped - loggedDroppedSocialFacts,
+            Genelife.Social.SocialFactSink.Capacity);
+        loggedDroppedSocialFacts = dropped;
+    }
 
     private void DrainCommands()
     {

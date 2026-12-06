@@ -1,9 +1,29 @@
+using Genelife.Messages.Events;
+
 namespace Genelife.Social;
 
 /// <summary>
 /// In-memory social graph for friendships, blocks, mutes, friend requests and
-/// reports. It is keyed by player id so it survives heir continuation. Schema
-/// 15 persistence wires this snapshot into the world save in feature 04 step 07.
+/// reports. It is keyed by player id so it survives heir continuation.
+///
+/// <para>
+/// <b>P1f: every state change here is a fact.</b> The graph no longer exists only in this object — an edge
+/// formed or removed, a request created or answered, a restriction applied or lifted and a privacy setting
+/// changed each emit the fact that states it through <see cref="Facts"/>
+/// (<c>docs/plans/event-sourced-world-state.md</c> §5). The facts are folded onto the per-player document and
+/// the request and restriction documents by <c>PlayerProjection</c> / <c>SocialRequestProjection</c> /
+/// <c>SocialRestrictionProjection</c>, and the loader rebuilds this graph from them; the world snapshot's
+/// <c>socialEdges</c>, <c>socialRequests</c>, <c>socialSettings</c> and <c>socialRestrictions</c> collections are
+/// still written and no longer read at load.
+/// </para>
+///
+/// <para>
+/// <b>Two things are deliberately not facts.</b> A friend request's <i>expiry</i> and a restriction's
+/// <i>lapse</i> are comparisons against the clock (<c>ExpiresTick</c> / <c>UntilTick</c>), not decisions: the
+/// deadline is a column on the document and the same comparison runs at load, so a fact would be a second
+/// answer to a question the clock already answers. The friend-decline cooldown is not persisted at all — it
+/// was not before P1f either (see <see cref="declineCooldowns"/>).
+/// </para>
 /// </summary>
 public sealed class SocialGraphService : IChatSocialPolicy
 {
@@ -16,6 +36,13 @@ public sealed class SocialGraphService : IChatSocialPolicy
     private readonly List<SocialReport> reports = new();
     private readonly List<SocialRestriction> restrictions = new();
     private bool auditLoaded;
+
+    /// <summary>
+    /// Where a state change's fact goes (P1f). Set by <c>SimulationEngine</c> to its drain queue; when it is
+    /// null — a graph built by a test or by <c>PlayerActionService</c>'s fallback — the graph behaves exactly as
+    /// it did before P1f and emits nothing.
+    /// </summary>
+    public SocialFactSink? Facts { get; set; }
 
     public SocialGraphService(
         SocialGraphOptions? options = null,
@@ -52,10 +79,11 @@ public sealed class SocialGraphService : IChatSocialPolicy
 
     public SocialEdgeResult RemoveFriend(string firstPlayerId, string secondPlayerId)
     {
+        var tick = Now();
         lock (gate)
         {
-            var removed = RemoveEdgeLocked(firstPlayerId, secondPlayerId, SocialEdgeKind.Friend);
-            removed |= RemoveEdgeLocked(secondPlayerId, firstPlayerId, SocialEdgeKind.Friend);
+            var removed = RemoveEdgeLocked(firstPlayerId, secondPlayerId, SocialEdgeKind.Friend, tick);
+            removed |= RemoveEdgeLocked(secondPlayerId, firstPlayerId, SocialEdgeKind.Friend, tick);
             return removed ? SocialEdgeResult.Ok() : SocialEdgeResult.Reject("not_found");
         }
     }
@@ -78,9 +106,11 @@ public sealed class SocialGraphService : IChatSocialPolicy
             if (IsBlockedLocked(playerId, blockedPlayerId))
                 return SocialEdgeResult.Reject("duplicate");
 
-            RemoveEdgeLocked(playerId, blockedPlayerId, SocialEdgeKind.Friend);
-            RemoveEdgeLocked(blockedPlayerId, playerId, SocialEdgeKind.Friend);
-            CancelPendingRequestsLocked(playerId, blockedPlayerId);
+            // A block takes the friendship down with it, so the friendship's ending is a fact too — the fold
+            // would otherwise keep an edge this graph no longer has.
+            RemoveEdgeLocked(playerId, blockedPlayerId, SocialEdgeKind.Friend, tick);
+            RemoveEdgeLocked(blockedPlayerId, playerId, SocialEdgeKind.Friend, tick);
+            CancelPendingRequestsLocked(playerId, blockedPlayerId, tick);
 
             AddEdgeLocked(playerId, blockedPlayerId, SocialEdgeKind.Block, source, tick);
             AddEdgeLocked(blockedPlayerId, playerId, SocialEdgeKind.Block, source, tick);
@@ -90,10 +120,11 @@ public sealed class SocialGraphService : IChatSocialPolicy
 
     public SocialEdgeResult Unblock(string playerId, string blockedPlayerId)
     {
+        var tick = Now();
         lock (gate)
         {
-            var removed = RemoveEdgeLocked(playerId, blockedPlayerId, SocialEdgeKind.Block);
-            removed |= RemoveEdgeLocked(blockedPlayerId, playerId, SocialEdgeKind.Block);
+            var removed = RemoveEdgeLocked(playerId, blockedPlayerId, SocialEdgeKind.Block, tick);
+            removed |= RemoveEdgeLocked(blockedPlayerId, playerId, SocialEdgeKind.Block, tick);
             return removed ? SocialEdgeResult.Ok() : SocialEdgeResult.Reject("not_found");
         }
     }
@@ -121,7 +152,7 @@ public sealed class SocialGraphService : IChatSocialPolicy
     {
         lock (gate)
         {
-            return RemoveEdgeLocked(muterPlayerId, authorPlayerId, SocialEdgeKind.Mute)
+            return RemoveEdgeLocked(muterPlayerId, authorPlayerId, SocialEdgeKind.Mute, Now())
                 ? SocialEdgeResult.Ok()
                 : SocialEdgeResult.Reject("not_found");
         }
@@ -168,6 +199,14 @@ public sealed class SocialGraphService : IChatSocialPolicy
                 ExpiresTick = tick + durations.FriendRequestLifetime
             };
             requests[created.Id] = created;
+            Facts?.Emit(new SocialRequestCreated(
+                created.Id,
+                created.FromPlayerId,
+                created.ToPlayerId,
+                created.Kind.ToString(),
+                created.CreatedTick,
+                created.ExpiresTick,
+                tick));
             return new SocialRequestResult(true, null, created);
         }
     }
@@ -194,12 +233,15 @@ public sealed class SocialGraphService : IChatSocialPolicy
                 requests[requestId] = declined;
                 declineCooldowns[(request.FromPlayerId, request.ToPlayerId)] =
                     tick + durations.FriendDeclineCooldown;
+                EmitAnswered(declined, tick);
                 return new SocialRequestResult(true, null, declined);
             }
 
             if (IsBlockedLocked(request.FromPlayerId, request.ToPlayerId))
             {
-                requests[requestId] = request with { Status = SocialRequestStatus.Cancelled };
+                var blocked = request with { Status = SocialRequestStatus.Cancelled };
+                requests[requestId] = blocked;
+                EmitAnswered(blocked, tick);
                 return SocialRequestResult.Reject("blocked");
             }
 
@@ -218,6 +260,7 @@ public sealed class SocialGraphService : IChatSocialPolicy
 
             var accepted = request with { Status = SocialRequestStatus.Accepted };
             requests[requestId] = accepted;
+            EmitAnswered(accepted, tick);
             return new SocialRequestResult(true, null, accepted);
         }
     }
@@ -235,6 +278,9 @@ public sealed class SocialGraphService : IChatSocialPolicy
 
             var cancelled = request with { Status = SocialRequestStatus.Cancelled };
             requests[requestId] = cancelled;
+            // A withdrawal is the request being resolved by one of its own parties, so it is answered rather
+            // than a fourth kind of fact: the fact carries the status it resolved to.
+            EmitAnswered(cancelled, Now());
             return new SocialRequestResult(true, null, cancelled);
         }
     }
@@ -319,13 +365,31 @@ public sealed class SocialGraphService : IChatSocialPolicy
         {
             restrictions.RemoveAll(existing => existing.ActionId == restriction.ActionId);
             restrictions.Add(restriction);
+            Facts?.Emit(new SocialRestrictionApplied(
+                restriction.ActionId,
+                restriction.PlayerId,
+                restriction.UntilTick,
+                restriction.ChatBlocked,
+                restriction.ActivityBlocked,
+                restriction.InvitationsBlocked,
+                restriction.Reason,
+                restriction.CreatedTick,
+                Now()));
         }
     }
 
     public bool RemoveRestriction(Guid actionId)
     {
         lock (gate)
-            return restrictions.RemoveAll(restriction => restriction.ActionId == actionId) > 0;
+        {
+            var lifted = restrictions.FirstOrDefault(restriction => restriction.ActionId == actionId);
+            if (lifted is null)
+                return false;
+
+            restrictions.RemoveAll(restriction => restriction.ActionId == actionId);
+            Facts?.Emit(new SocialRestrictionLifted(actionId, lifted.PlayerId, Now()));
+            return true;
+        }
     }
 
     public SocialRestriction? ActiveRestriction(string playerId, long tick)
@@ -512,6 +576,11 @@ public sealed class SocialGraphService : IChatSocialPolicy
             && Same(edge.FromPlayerId, fromPlayerId)
             && Same(edge.ToPlayerId, toPlayerId));
 
+    /// <summary>
+    /// The one place a directed edge enters the graph, so the one place its fact is emitted (P1f): every
+    /// caller — a friend request accepted, an admin friend, a block, a mute — states the edge it wrote, and a
+    /// mirrored edge states its own direction rather than leaving the fold to infer it.
+    /// </summary>
     private void AddEdgeLocked(
         string fromPlayerId,
         string toPlayerId,
@@ -527,15 +596,45 @@ public sealed class SocialGraphService : IChatSocialPolicy
             SinceTick = tick,
             Source = source
         });
+
+        Facts?.Emit(new SocialEdgeFormed(
+            fromPlayerId,
+            toPlayerId,
+            kind.ToString(),
+            source.ToString(),
+            tick,
+            Now()));
     }
 
-    private bool RemoveEdgeLocked(string fromPlayerId, string toPlayerId, SocialEdgeKind kind) =>
-        edges.RemoveAll(edge =>
+    /// <summary>
+    /// The one place a directed edge leaves the graph, so the one place its ending is emitted (P1f) — including
+    /// the friendship a block removes, which the caller does not name as a friendship at all.
+    /// </summary>
+    private bool RemoveEdgeLocked(string fromPlayerId, string toPlayerId, SocialEdgeKind kind, long tick)
+    {
+        var removed = edges.RemoveAll(edge =>
             edge.Kind == kind
             && Same(edge.FromPlayerId, fromPlayerId)
             && Same(edge.ToPlayerId, toPlayerId)) > 0;
 
-    private void CancelPendingRequestsLocked(string firstPlayerId, string secondPlayerId)
+        if (removed)
+            Facts?.Emit(new SocialEdgeRemoved(fromPlayerId, toPlayerId, kind.ToString(), tick));
+
+        return removed;
+    }
+
+    private void EmitAnswered(SocialRequest request, long tick) =>
+        Facts?.Emit(new SocialRequestAnswered(
+            request.Id,
+            request.FromPlayerId,
+            request.ToPlayerId,
+            request.Kind.ToString(),
+            request.Status.ToString(),
+            tick));
+
+    private long Now() => Facts?.Now ?? 0;
+
+    private void CancelPendingRequestsLocked(string firstPlayerId, string secondPlayerId, long tick)
     {
         var ids = requests.Values
             .Where(request => request.Status == SocialRequestStatus.Pending
@@ -545,7 +644,10 @@ public sealed class SocialGraphService : IChatSocialPolicy
             .ToArray();
 
         foreach (var id in ids)
+        {
             requests[id] = requests[id] with { Status = SocialRequestStatus.Cancelled };
+            EmitAnswered(requests[id], tick);
+        }
     }
 
     private void ExpireRequestsLocked(long tick)

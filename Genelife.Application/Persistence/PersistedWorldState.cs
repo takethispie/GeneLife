@@ -60,6 +60,12 @@ public sealed class PersistedWorldState
     public List<PersistedHousingUnit> HousingUnits { get; set; } = [];
     public List<PersistedHousehold> Households { get; set; } = [];
     public List<PersistedHouseholdMember> HouseholdMembers { get; set; } = [];
+    /// <summary>
+    /// P1f: <b>still written, no longer read at load.</b> A live relationship edge loads from its
+    /// <c>RelationshipDocument</c>; the loader keeps this collection only to refuse when the blob lists an edge the
+    /// projection has no document for. P2 removes it from the save schema
+    /// (<c>docs/plans/event-sourced-world-state.md</c> §5).
+    /// </summary>
     public List<PersistedRelationship> Relationships { get; set; } = [];
     public List<PersistedPregnancy> Pregnancies { get; set; } = [];
     public List<PersistedTrust> Trusts { get; set; } = [];
@@ -82,9 +88,22 @@ public sealed class PersistedWorldState
     public int GroceryCatalogVersion { get; set; } = 1;
     public PersistedImmigration Immigration { get; set; } = new();
     public PersistedFiscal Fiscal { get; set; } = new();
+    /// <summary>
+    /// P1f: <b>still written, no longer read at load.</b> The social graph is player-keyed and loads from the
+    /// players' own documents (edges and privacy settings on <c>PlayerDocument</c>), the request documents and the
+    /// restriction documents. These four collections are the transport fields the load fills for the restore —
+    /// nothing is read from the saved blob — and P2 removes them from the save schema
+    /// (<c>docs/plans/event-sourced-world-state.md</c> §5).
+    /// </summary>
     public List<PersistedSocialEdge> SocialEdges { get; set; } = [];
+
+    /// <inheritdoc cref="SocialEdges"/>
     public List<PersistedSocialRequest> SocialRequests { get; set; } = [];
+
+    /// <inheritdoc cref="SocialEdges"/>
     public List<PersistedSocialSettings> SocialSettings { get; set; } = [];
+
+    /// <inheritdoc cref="SocialEdges"/>
     public List<PersistedSocialRestriction> SocialRestrictions { get; set; } = [];
     public List<PersistedPlayerRelationshipInvitation> PlayerRelationshipInvitations { get; set; } = [];
 }

@@ -19,7 +19,8 @@ namespace Genelife.Api.Services;
 ///
 /// <para>
 /// <b>The identities.</b> <c>genos-&lt;networkId&gt;</c>, <c>household-&lt;networkId&gt;</c>,
-/// <c>unit-&lt;networkId&gt;</c>, <c>company-&lt;networkId&gt;</c>, and <c>world</c> for world-scoped
+/// <c>unit-&lt;networkId&gt;</c>, <c>company-&lt;networkId&gt;</c>, <c>player-&lt;playerId&gt;</c> (added by P1f, whose
+/// family is player-keyed rather than entity-keyed) and <c>world</c> for world-scoped
 /// facts and for the 600-tick checkpoint (which is a fact about many aggregates at once). An event that
 /// belongs to no aggregate stays on <c>world</c> — that is the rule, not a fallback that hides a
 /// mis-routing: population, map, market and metric events genuinely have no owning entity.
@@ -50,6 +51,19 @@ public static class AggregateStreams
     public static string Household(ulong networkId) => "household-" + networkId;
     public static string Unit(ulong networkId) => "unit-" + networkId;
     public static string Company(ulong networkId) => "company-" + networkId;
+
+    /// <summary>
+    /// P1f: the player. The social family is player-keyed rather than entity-keyed — an edge, a friend request, a
+    /// privacy setting and a restriction are all keyed by the id the client authenticates with, and none of them
+    /// has a network id behind it — so the player is the aggregate its facts belong to. Until P1f no fact was
+    /// player-scoped, which is why this identity is new with this family.
+    /// </summary>
+    public static string Player(string playerId) => "player-" + playerId;
+
+    /// <summary>A player id of "" names nobody, so the fact stays on <c>world</c> rather than opening a
+    /// <c>player-</c> stream.</summary>
+    private static string PlayerOrWorld(string playerId) =>
+        string.IsNullOrWhiteSpace(playerId) ? WorldKey : Player(playerId);
 
     /// <summary>The stream id for an aggregate key. Deterministic: the same key is the same stream, forever.</summary>
     public static Guid IdFor(string aggregateKey)
@@ -195,6 +209,17 @@ public static class AggregateStreams
         LoanPaymentMade e => Company(e.CompanyId),
         LoanPaymentMissed e => Company(e.CompanyId),
         LoanDefaulted e => Company(e.CompanyId),
+
+        // ---- player-scoped facts (P1f) --------------------------------------------------------
+        // The social family: a mirrored edge emits one fact per direction, so each direction lands on its own
+        // player's stream. A request, a restriction and a setting are all keyed by the player they are about.
+        SocialEdgeFormed e => PlayerOrWorld(e.FromPlayerId),
+        SocialEdgeRemoved e => PlayerOrWorld(e.FromPlayerId),
+        SocialRequestCreated e => PlayerOrWorld(e.FromPlayerId),
+        SocialRequestAnswered e => PlayerOrWorld(e.FromPlayerId),
+        SocialSettingsChanged e => PlayerOrWorld(e.PlayerId),
+        SocialRestrictionApplied e => PlayerOrWorld(e.PlayerId),
+        SocialRestrictionLifted e => PlayerOrWorld(e.PlayerId),
 
         // ---- world-scoped facts -------------------------------------------------------------
         // The checkpoint: state about every aggregate at once, so it has no owning entity.

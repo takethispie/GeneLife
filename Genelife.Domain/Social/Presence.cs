@@ -32,12 +32,29 @@ public sealed record SocialPrivacySetting(
     bool FriendsOnlyMessages);
 
 /// <summary>
-/// Player privacy settings, persisted with schema 15. Display names are derived
-/// from the genos and never stored as real names or external identifiers.
+/// Player privacy settings. Display names are derived from the genos and never stored as real names or
+/// external identifiers.
+///
+/// <para>
+/// <b>P1f: a change here is a fact.</b> <see cref="Set"/> emits <c>social_settings_changed</c> with the
+/// <i>after-values</i> of the three flags; the fold writes them onto the player's document, and the loader
+/// restores this registry from those documents rather than from the world snapshot's <c>socialSettings</c>
+/// collection (which is still written and no longer read).
+/// </para>
+///
+/// <para>
+/// <b>A player with no fact has no stored row, and that is not a gap.</b> <see cref="For"/> hands out the same
+/// defaults a missing row would produce, so a player whose settings were never changed is restored to exactly
+/// the state it was in — the shape the snapshot also reaches, because its capture calls <see cref="For"/> for
+/// every registered player before exporting and so writes a row of defaults per player.
+/// </para>
 /// </summary>
 public sealed class SocialPrivacyRegistry
 {
     private readonly Dictionary<string, SocialPrivacy> settings = new(StringComparer.Ordinal);
+
+    /// <summary>Where a settings change's fact goes (P1f). Set by <c>SimulationEngine</c>; null emits nothing.</summary>
+    public SocialFactSink? Facts { get; set; }
 
     public SocialPrivacy For(string playerId)
     {
@@ -49,7 +66,17 @@ public sealed class SocialPrivacyRegistry
         return privacy;
     }
 
-    public void Set(string playerId, SocialPrivacy privacy) => settings[playerId] = privacy;
+    public void Set(string playerId, SocialPrivacy privacy)
+    {
+        ArgumentNullException.ThrowIfNull(privacy);
+        settings[playerId] = privacy;
+        Facts?.Emit(new Genelife.Messages.Events.SocialSettingsChanged(
+            playerId,
+            privacy.ShowDisplayName,
+            privacy.AllowNearbyForNonFriends,
+            privacy.FriendsOnlyMessages,
+            Facts.Now));
+    }
 
     public IReadOnlyList<SocialPrivacySetting> Export() =>
         settings
