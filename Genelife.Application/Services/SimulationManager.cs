@@ -15,6 +15,7 @@ public class SimulationManager : IHostedService, IDisposable
 {
     private readonly SimulationEngine engine;
     private readonly ISnapshotStore store;
+    private readonly IMapPlaneStore? mapPlaneStore;
     private readonly IWorldPersistence? worldPersistence;
     private readonly IWorldResetNotifier? worldResetNotifier;
     private readonly ILogger<SimulationManager>? logger;
@@ -22,10 +23,19 @@ public class SimulationManager : IHostedService, IDisposable
     private PeriodicTimer? saveTimer;
     private CancellationTokenSource? saveCts;
 
-    public SimulationManager(SimulationEngine engine, ISnapshotStore store, IWorldPersistence? worldPersistence = null, ILogger<SimulationManager>? logger = null, IWorldResetNotifier? worldResetNotifier = null)
+    /// <summary>
+    /// The lifecycle owner of the world. <paramref name="mapPlaneStore"/> is the world's stored tile plane
+    /// (P1, <c>docs/plans/event-sourced-world-state.md</c> §5): this type writes it when the ground is
+    /// created or changed and resolves it at boot so the engine decodes instead of generating. It is
+    /// optional so a test or a host without Postgres can still stand a world up — such a host keeps the
+    /// pre-P1 behaviour of generating the plane, and its saves are refused at boot by the plane checks
+    /// rather than silently booting a world without terrain.
+    /// </summary>
+    public SimulationManager(SimulationEngine engine, ISnapshotStore store, IWorldPersistence? worldPersistence = null, ILogger<SimulationManager>? logger = null, IWorldResetNotifier? worldResetNotifier = null, IMapPlaneStore? mapPlaneStore = null)
     {
         this.engine = engine;
         this.store = store;
+        this.mapPlaneStore = mapPlaneStore;
         this.worldPersistence = worldPersistence;
         this.logger = logger;
         this.worldResetNotifier = worldResetNotifier;
@@ -113,6 +123,8 @@ public class SimulationManager : IHostedService, IDisposable
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         await store.InitializeAsync(cancellationToken);
+        if (mapPlaneStore is not null)
+            await mapPlaneStore.InitializeAsync(cancellationToken);
 
         try
         {
@@ -120,7 +132,7 @@ public class SimulationManager : IHostedService, IDisposable
             if (latest != null)
             {
                 logger?.LogInformation("Restoring simulation from snapshot at tick {Tick}", latest.Tick);
-                engine.Restore(latest, networkIds);
+                engine.Restore(latest, networkIds, ResolveMapPlane(latest));
                 LastLoadTime = DateTime.UtcNow;
                 // A world is created WITH its content (t_2f5f2dff), so boot does not
                 // invent people into a world that was saved without any: populating is
@@ -142,6 +154,13 @@ public class SimulationManager : IHostedService, IDisposable
             // A save at another schema is refused, not converted and not quietly abandoned: boot
             // fails with both versions named and the operator's action stated (P0). Starting a fresh
             // world here would look exactly like a successful start over a world that is gone.
+            throw;
+        }
+        catch (MapPlaneRefusedException)
+        {
+            // Same rule for the plane (P1): a save whose plane is missing, corrupt or from another
+            // world is refused, never filled in by generating one. Booting "fresh" here would look
+            // exactly like a successful start over a world whose terrain is gone.
             throw;
         }
         catch (Exception ex)
@@ -232,6 +251,9 @@ public class SimulationManager : IHostedService, IDisposable
             }
 
             WarnIfNoPopulation("start");
+            // P1: the world's plane is stored once, here, before any capture can reference it. The world
+            // created now is the world its stored plane describes.
+            StoreMapPlane();
             StartPeriodicSave();
         }
         finally
@@ -263,6 +285,13 @@ public class SimulationManager : IHostedService, IDisposable
         if (!engine.IsRunning)
             throw new InvalidOperationException("Simulation is not running");
 
+        // P1: a capture only POINTS at the stored plane, so the plane has to exist before the snapshot
+        // does. Creation writes it; this is the belt to that brace — a world that somehow reaches a
+        // capture without a stored plane stores it now, once, instead of writing a snapshot that cannot
+        // boot.
+        if (engine.MapContext is not null && engine.CurrentMapPlane is null)
+            StoreMapPlane();
+
         var captureStart = System.Diagnostics.Stopwatch.GetTimestamp();
         var state = engine.CaptureState(networkIds);
         var captureMs = System.Diagnostics.Stopwatch.GetElapsedTime(captureStart).TotalMilliseconds;
@@ -290,7 +319,7 @@ public class SimulationManager : IHostedService, IDisposable
                 throw new InvalidOperationException("No snapshot found to restore");
 
             networkIds.Clear();
-            engine.Restore(latest, networkIds);
+            engine.Restore(latest, networkIds, ResolveMapPlane(latest));
             LastLoadTime = DateTime.UtcNow;
             // Same rule as boot: a world loaded without people is served loudly rather
             // than refused (t_2f5f2dff); see SimulationManager.StartAsync.
@@ -430,6 +459,10 @@ public class SimulationManager : IHostedService, IDisposable
             // restore and resurrect it. Scoping the journal to the new world keeps
             // "highest tick wins" correct within a world without carrying the clock.
             store.Clear();
+            // P1: the new world's plane is stored (one row per world identity) BEFORE the snapshot that
+            // points at it — a snapshot whose plane is not stored is refused at boot, so the order is the
+            // write side's half of the guarantee.
+            StoreMapPlane();
             SaveSnapshot();
             await SaveWorldDocumentsAsync();
 
@@ -611,9 +644,79 @@ public class SimulationManager : IHostedService, IDisposable
     /// Applies one terrain mutation command (<c>POST /api/map/edits</c>, P3): validated first, then
     /// appended tile by tile through the world's <c>ChunkStore</c>, all under the engine's world write
     /// lock. <c>null</c> when no world (or no chunk store) is loaded.
+    ///
+    /// <para>
+    /// <b>And re-stores the world's plane when the ground changed</b> (P1,
+    /// <c>docs/plans/event-sourced-world-state.md</c> §5). <b>Why here, and why this is enough:</b> a
+    /// terrain edit is the one path by which the ground changes after generation, so it is the one place a
+    /// stored plane goes stale. The same commit also bakes chunks — <c>ChunkStore.Write</c> compacts a
+    /// chunk once its journal crosses <c>ChunkStore.CompactionThreshold</c>, inside the same world write
+    /// lock — so a bake is covered by this write and needs none of its own. A capture does <b>not</b>
+    /// rewrite the plane: the plane is the terrain, and 600 ticks of simulation do not move a single tile.
+    /// </para>
     /// </summary>
-    public TerrainEditResult? ApplyTerrainEdit(TerrainEditCommand command) =>
-        engine.ApplyTerrainEdit(command);
+    public TerrainEditResult? ApplyTerrainEdit(TerrainEditCommand command)
+    {
+        var result = engine.ApplyTerrainEdit(command);
+        if (result is { Accepted: true, TilesChanged: > 0 })
+            StoreMapPlane();
+
+        return result;
+    }
+
+    /// <summary>
+    /// Encodes the live plane, writes it as this world identity's row, and only then points captures at it
+    /// (P1). A failure here is logged and leaves the previous pointer in place: the stored plane is then
+    /// the one from before the change, which the save's chunk store replays the edits onto.
+    /// </summary>
+    private void StoreMapPlane()
+    {
+        if (mapPlaneStore is null)
+            return;
+
+        try
+        {
+            var record = engine.CaptureMapPlane();
+            if (record is null)
+                return;
+
+            mapPlaneStore.Save(record);
+            engine.AttachMapPlane(record.ToReference());
+
+            logger?.LogInformation(
+                "Stored the world's tile plane ({Bytes:N0} B, {Width}x{Height}, encoding v{Encoding}, digest {Digest}, identity {Identity})",
+                record.Payload.Length,
+                record.Width,
+                record.Height,
+                record.EncodingVersion,
+                record.Digest,
+                record.Identity.Describe());
+        }
+        catch (Exception ex)
+        {
+            // The world keeps running on the plane in memory; the store keeps the plane it already had.
+            // What must never happen is a snapshot naming a plane nobody wrote, which is why the pointer
+            // moves only after the write succeeds.
+            logger?.LogError(ex, "Could not store the world's tile plane; the previously stored plane is kept");
+        }
+    }
+
+    /// <summary>
+    /// Resolves and decodes the plane a save points at, verifying identity, digest and dimensions before a
+    /// tile is written (P1). A host without a plane store cannot resolve one, so it passes null and the
+    /// engine generates the plane as it did before P1; every host that has the store refuses a save whose
+    /// plane does not verify (<see cref="MapPlaneRefusedException"/>), naming the check that failed.
+    /// </summary>
+    private TileFlags[]? ResolveMapPlane(PersistedWorldState state)
+    {
+        if (mapPlaneStore is null)
+            return null;
+
+        if (string.IsNullOrWhiteSpace(state.Map.CanonicalSignature) || state.Map.Width <= 0 || state.Map.Height <= 0)
+            return null; // a save with no world has no plane to resolve
+
+        return MapPlaneCodec.Resolve(state.Map, mapPlaneStore);
+    }
 
     public MapOverview? GetMapOverview() => engine.BuildMapOverview();
 

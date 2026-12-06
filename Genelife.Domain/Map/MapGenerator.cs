@@ -125,8 +125,6 @@ public sealed class MapGenerator
         ArgumentNullException.ThrowIfNull(options);
         generationOptions ??= MapGenerationOptions.Default;
 
-        var bounds = options.Bounds;
-
         // The lot lattice is a buildable-parcel grid: a building may sit on a lot only when one of
         // the lot's edges is a road (WorldMap.HasRoadAccess) and the lot interior is dry. The
         // world-generation pipeline is a 16 km-calibrated, settlement-confined model — measured,
@@ -137,7 +135,7 @@ public sealed class MapGenerator
         // pipeline is the world and the shipped map is unchanged. The lot ZONES are the pipeline's
         // argmax projection at every extent (P6) — see GenerateLegacy.
         if (UsesLotContract(options))
-            return GenerateLegacy(options, generationOptions, bounds);
+            return GenerateLegacy(options, generationOptions);
 
         // The production cut-over: the world's immutable inputs are built once
         // (terrain, settlements, argmax land use, roads, raster plan) and the five
@@ -150,11 +148,89 @@ public sealed class MapGenerator
 
         var plane = BulkTileGenerator.Generate(pipeline, context);
 
+        return AssembleProductWorld(options, generationOptions, plane, context, pipeline.Executions);
+    }
+
+    /// <summary>
+    /// Builds a world around a tile plane it did <b>not</b> generate — the plane decoded from the world's
+    /// stored payload at boot (P1, <c>docs/plans/event-sourced-world-state.md</c> §5). The tiles, their
+    /// chunk store and the spawn points come from <paramref name="plane"/>; everything the plane does not
+    /// carry is rebuilt from the spec, exactly as <see cref="Generate"/> builds it.
+    ///
+    /// <para>
+    /// <b>What is skipped and what is not.</b> The banded pass pipeline
+    /// (<see cref="BulkTileGenerator"/>) is what boot stops paying for — it is the 265.5 s of a 3 m 59 s
+    /// boot, and its output is the plane this method is handed. Everything the plane does <b>not</b> carry
+    /// is still built, because the payload is per-tile flags and nothing else: the lot lattice and its
+    /// zones (<see cref="LotZoningPass"/>), the land-use raster a client colours the ground with
+    /// (<see cref="GeneratedMap.LandUse"/>) and the road model the coarse overview answers from
+    /// (<see cref="GeneratedMap.PipelineRoads"/>) all come from the same <c>PassContext</c> a generation
+    /// builds. A world that dropped them would place no building, draw no ground, and scan every tile of
+    /// the world to answer its first overview request.
+    /// </para>
+    ///
+    /// <para>
+    /// Generation's algorithm, versions, salts and band geometry are untouched by this: it is the same
+    /// <c>PassContext</c> construction and the same lot/zoning/spawn rules, handed a different plane.
+    /// </para>
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="plane"/> does not cover the options' extent tile for tile.
+    /// </exception>
+    public GeneratedMap Adopt(
+        MapOptions options,
+        MapGenerationOptions? generationOptions,
+        TileFlags[] plane)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(plane);
+        generationOptions ??= MapGenerationOptions.Default;
+
+        var bounds = options.Bounds;
+        if (plane.Length != bounds.Area)
+        {
+            throw new ArgumentException(
+                $"the decoded plane holds {plane.Length} tiles, but the world is {bounds.Width}x{bounds.Height} " +
+                $"({bounds.Area} tiles).",
+                nameof(plane));
+        }
+
+        if (UsesLotContract(options))
+        {
+            var legacy = PassContext.ForMap(options, generationOptions);
+            var zoning = PassContext.ForZonedWorld(options, generationOptions, ResolveTerrainOptions(options));
+            return AssembleLegacyWorld(options, generationOptions, plane, legacy.Network, zoning);
+        }
+
+        // The same context Generate builds — terrain, settlements, argmax land use, the road model and the
+        // rasteriser plan — because every one of them is still read after boot: the lot zones and the
+        // land-use raster come from the land-use model, and the coarse overview answers from the road model
+        // in O(chunks) instead of scanning 4096 tiles per chunk. What is skipped is the banded pipeline
+        // that would turn that context into the plane this method was handed.
+        var context = PassContext.ForProductWorld(options, generationOptions, ResolveTerrainOptions(options));
+        return AssembleProductWorld(options, generationOptions, plane, context, pipelineExecutions: 0);
+    }
+
+    /// <summary>
+    /// The assembly half of the production path, shared by <see cref="Generate"/> (a plane the bulk run just
+    /// produced) and <see cref="Adopt"/> (a plane decoded from storage). <paramref name="context"/> supplies
+    /// the land-use, road and rasteriser models; the only thing the two callers differ in is the plane and
+    /// the execution count recorded on the map.
+    /// </summary>
+    private static GeneratedMap AssembleProductWorld(
+        MapOptions options,
+        MapGenerationOptions generationOptions,
+        TileFlags[] plane,
+        PassContext context,
+        int pipelineExecutions)
+    {
+        var bounds = options.Bounds;
+
         // P1 (docs/plans/worldgen-rewrite/README.md §4): the chunk store sits between the pass
         // pipeline and every reader, so the world's tiles have exactly ONE read path. It is now an
         // edit overlay over the plane the bulk run produced — a write patches that array in place,
-        // and the journal/baked records stay the record of what changed (compaction, the save, the
-        // per-chunk revisions). `tiles` wraps the SAME instance, so an edit is visible to every
+        // and the journal/baked records stay the record of what changed (compaction, the save,
+        // the per-chunk revisions). `tiles` wraps the SAME instance, so an edit is visible to every
         // reader without an invalidation step.
         var store = new ChunkStore(bounds, plane);
         var tiles = TileGrid.FromArray(plane, bounds);
@@ -188,7 +264,7 @@ public sealed class MapGenerator
             ChunkStore = store,
             // How many pipeline executions this world cost: the band count of the ONE creation run.
             // A reader must never add to it — that is the regression guard (ticket 0006).
-            PipelineExecutions = pipeline.Executions
+            PipelineExecutions = pipelineExecutions
         };
     }
 
@@ -204,8 +280,7 @@ public sealed class MapGenerator
     /// </summary>
     private static GeneratedMap GenerateLegacy(
         MapOptions options,
-        MapGenerationOptions generationOptions,
-        MapBounds bounds)
+        MapGenerationOptions generationOptions)
     {
         var context = PassContext.ForMap(options, generationOptions);
         var classifier = new TerrainClassifyPass();
@@ -216,8 +291,6 @@ public sealed class MapGenerator
         // O(area) loop with no pipeline and no halo — and a legacy canvas is below the product extent by
         // definition (<see cref="UsesLotContract"/>), so the plane is at most a few hundred MB.
         var plane = RenderLegacyPlane(classifier, context);
-        var store = new ChunkStore(bounds, plane);
-        var tiles = TileGrid.FromArray(plane, bounds);
 
         // P6 (lots and zoning) is the same rule at every extent: a lot's zone is the projection of
         // the world-generation pipeline's argmax land use plus a class floor (LotZoningPass). The
@@ -226,6 +299,25 @@ public sealed class MapGenerator
         // the pipeline model for this canvas (relief scaled by ResolveTerrainOptions), so a small
         // world gets the same district shape a product world does, not concentric rings.
         var zoning = PassContext.ForZonedWorld(options, generationOptions, ResolveTerrainOptions(options));
+
+        return AssembleLegacyWorld(options, generationOptions, plane, context.Network, zoning);
+    }
+
+    /// <summary>
+    /// The assembly half of the legacy path (<see cref="ForMap"/> classifier tiles), shared by
+    /// <see cref="Generate"/> and <see cref="Adopt"/>: the plane is given, everything else is derived.
+    /// </summary>
+    private static GeneratedMap AssembleLegacyWorld(
+        MapOptions options,
+        MapGenerationOptions generationOptions,
+        TileFlags[] plane,
+        RoadNetwork? network,
+        PassContext zoning)
+    {
+        var bounds = options.Bounds;
+        var store = new ChunkStore(bounds, plane);
+        var tiles = TileGrid.FromArray(plane, bounds);
+
         var lots = BuildLots(bounds, generationOptions);
         new LotZoningPass().Apply(zoning.LandUse!, generationOptions, lots);
 
@@ -236,7 +328,7 @@ public sealed class MapGenerator
             Lots = lots,
             SpawnPoints = BuildSpawnPoints(tiles, bounds),
             CanonicalSignature = ComputeSignature(options, generationOptions),
-            RoadNetwork = context.Network,
+            RoadNetwork = network,
             PipelineRoads = null,
             RoadSpacing = Math.Max(4, generationOptions.RoadSpacing),
             // Same land-use rule at every extent: the tiles are the legacy classifier's but the

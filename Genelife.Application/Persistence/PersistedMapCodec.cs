@@ -14,6 +14,14 @@ namespace Genelife.Api.Persistence;
 /// </para>
 ///
 /// <para>
+/// <b>Schema 21 (P1):</b> the capture also writes the world's plane <b>pointer</b>
+/// (<see cref="PersistedMap.Plane"/>), and the read below validates the world as before — the plane itself
+/// is resolved, digested and decoded by <see cref="MapPlaneCodec.Resolve"/> before a restore builds
+/// anything. This type stays the one translation for the spec and the chunk store; the plane has its own
+/// codec because it has its own table.
+/// </para>
+///
+/// <para>
 /// <b>Read:</b> validate the generator identity (a different version/manifest is refused, not migrated),
 /// rebuild the generation options field by field, prove the persisted spec still hashes to the persisted
 /// signature (naming any field whose digest moved) and hand back a plan: the map options, the generation
@@ -23,12 +31,23 @@ namespace Genelife.Api.Persistence;
 /// </summary>
 public static class PersistedMapCodec
 {
-    /// <summary>Captures a live world into <paramref name="target"/> and returns it.</summary>
+    /// <summary>
+    /// Captures a live world into <paramref name="target"/> and returns it.
+    ///
+    /// <para>
+    /// <paramref name="plane"/> is the world's <b>plane pointer</b> — its identity, encoding version,
+    /// extent and payload digest — never the plane's bytes (schema 21, P1). The caller supplies it because
+    /// only the writer of the plane knows its digest: the plane is encoded and stored when the ground is
+    /// created or changed, not on this capture, so a capture reads the digest it recorded rather than
+    /// re-encoding 256 million tiles every 600 ticks.
+    /// </para>
+    /// </summary>
     public static PersistedMap Capture(
         PersistedMap target,
         MapOptions options,
         MapGenerationOptions generation,
-        GeneratedMap generated)
+        GeneratedMap generated,
+        MapPlaneReference? plane = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(options);
@@ -36,6 +55,7 @@ public static class PersistedMapCodec
         ArgumentNullException.ThrowIfNull(generated);
 
         target.MapId = options.MapId;
+        target.Plane = plane;
         target.SpecVersion = options.Version;
         target.Seed = options.Seed;
         target.Width = options.Width;
@@ -238,6 +258,14 @@ public static class PersistedMapCodec
 /// <summary>
 /// Everything a restore needs, validated: the map identity, the generation options rebuilt from the
 /// explicit spec, and the store state to rehydrate after the base is regenerated.
+///
+/// <para>
+/// P1 keeps this contract: a restore decodes the world's stored plane instead of regenerating it, so
+/// "the base" is the decoded array (<see cref="MapPlaneCodec.Resolve"/>) and the store snapshot below is
+/// rehydrated onto it exactly as before. The edits are idempotent writes of what the plane already
+/// contains, so replaying them onto a plane that was stored after them changes nothing — and replaying
+/// them onto a plane stored before them is what makes the world whole.
+/// </para>
 /// </summary>
 public sealed record PersistedMapRestorePlan(
     MapOptions Options,

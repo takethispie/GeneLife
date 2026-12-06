@@ -1217,14 +1217,17 @@ internal sealed class WorldSnapshotCapture
             {
                 var options = mapContext.Options;
                 var generated = mapContext.Generated;
-                // Schema v19: persist the explicit generator SPEC plus the chunk store's edits — never
-                // the tiles. A 16000x16000 tile array would be ~1 GB; the spec regenerates the base and
-                // the store snapshot carries only what was changed (docs/plans/worldgen-rewrite P4).
+                // Schema 21 (P1): persist the explicit generator SPEC, the chunk store's edits and a
+                // POINTER to the world's stored tile plane — never the tiles. A 16000x16000 tile array
+                // would be ~1 GB and its run payload ~10–20 MB; the plane lives in map_planes, one row
+                // per world identity, written when the ground is created or changed, and this capture
+                // only names it (identity + encoding version + extent + payload digest).
                 mapState = PersistedMapCodec.Capture(
                     new PersistedMap { Version = mapContext.Version },
                     options,
                     mapContext.GenerationOptions,
-                    generated);
+                    generated,
+                    owner.MapPlaneReferenceUnlocked);
 
                 foreach (var pair in mapContext.Map.Placements.OrderBy(pair => pair.Key.Value))
                 {

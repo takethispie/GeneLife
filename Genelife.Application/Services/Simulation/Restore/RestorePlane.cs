@@ -56,12 +56,15 @@ internal sealed class RestorePlane : RestoreStep
         var plan = Restored.Plan;
 
         // Schema v17+ persists the world as its spec; the map is rebuilt on restore. From v19 on,
-        // the save also carries the store's edits, which are rehydrated on top of that rebuilt base.
+        // the save also carries the store's edits, which are rehydrated on top of that base. From v21
+        // (P1) the base is the world's STORED plane, decoded by MapPlaneCodec.Resolve before anything
+        // was built — so no bootstrap plane is generated here or anywhere else.
         if (plan is not null)
         {
-            // The plane Initialize just built from the saved spec (validated above: the generator
-            // identity, the field-by-field options and the signature's own digests), so the tiles
-            // are the ones a creation of this world makes — no second run, no second generator.
+            // The map Initialize built (validated above: the generator identity, the field-by-field
+            // options and the signature's own digests; and, for the plane, its identity, digest and
+            // dimensions), so the tiles are the ones this world's save describes — no second run, no
+            // second generator, and no regeneration to fill a missing plane.
             var generated = mapContext!.Generated;
 
             if (plan.HasEdits)

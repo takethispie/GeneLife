@@ -162,11 +162,21 @@ golden map tests.
 
 ## 8.4 Persistence and schema discipline
 
-- **Schema version 20** (`PersistedWorldState.CurrentSchemaVersion`,
+- **Schema version 21** (`PersistedWorldState.CurrentSchemaVersion`,
   `Genelife.Application/Persistence/PersistedWorldState.cs`). The world save is a `snapshots` table in
   the **same Postgres database** as the events and the documents, beside the Marten document tables and
   in the same schema, with a descending index on `tick` (`PostgresSnapshotStore`); there is no file on
   disk and no second retention story (P0, `docs/plans/event-sourced-world-state.md` §3.5).
+- **The tile plane is stored, not rebuilt (schema 21).** `map_planes`, in that same schema, holds one row
+  per **world identity** (`spec_hash` + `generator_version` + `pass_manifest`, the primary key), with the
+  plane's encoding version, `width`/`height`/`chunk_size`, a SHA-256 over the payload and the payload
+  itself (`bytea`) — the chunk wire protocol's run list, chunk-local, concatenated in chunk order
+  (`MapPlaneCodec`, `PostgresMapPlaneStore`). A snapshot row carries only a **pointer** to it (identity,
+  encoding version, extent, digest), so a capture stays the size it was. The plane is written when the
+  ground is created or changes (world creation, an accepted `POST /api/map/edits`, and the chunk-store bake
+  inside that same commit) and read only at boot, where it is decoded instead of generated. A missing
+  plane, a bad digest, wrong dimensions or another world's identity **refuse** the save, naming the check
+  — no regeneration and no silent repair (P1).
 - **There is no migration ladder.** `PostgresSnapshotStore` (the `ISnapshotStore` port) **refuses** a
   save at any schema version other than the current one, naming both versions and stating the action:
   delete the save and start a fresh world. A world is regenerable from its spec and seed, which is the
@@ -179,7 +189,8 @@ golden map tests.
   function. A feature that changes a replicated DTO ships the equality update + its reflective test in
   the same change.
 - **At the product extent** (`MapOptions.Default`) the world persists as a **spec** (seed + options +
-  placements + reservations) and tiles regenerate on demand — schema `16 → 17` (world-scale dossier §4.2).
+  placements + reservations) plus a **pointer to its stored plane** — since schema 21 the tiles are
+  neither regenerated on boot nor carried in the save; they are decoded from `map_planes`.
 
 ---
 
