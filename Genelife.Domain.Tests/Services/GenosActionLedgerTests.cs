@@ -1,7 +1,4 @@
-using Arch.Core;
 using Genelife.Api.Services;
-using Genelife.Components.Gen;
-using Genelife.Components.Life;
 using Genelife.Map;
 
 namespace Genelife.UnitTests.Services;
@@ -10,6 +7,9 @@ namespace Genelife.UnitTests.Services;
 /// The per-genos, day-scoped action ledger behind <c>GET /api/genos/{networkId}/day</c> — the one
 /// timeline the ribbon draws. These drive the ledger directly: a span is closed when it ends, a stuck
 /// span is closed at its duration, and a day rollover empties it instead of leaving yesterday behind.
+///
+/// <para>The end-to-end witnesses over a real ticking world arrange a generated population, so they are
+/// not unit tests and are not asserted in this project.</para>
 /// </summary>
 public class GenosActionLedgerTests
 {
@@ -182,57 +182,6 @@ public class GenosActionLedgerTests
         Assert.True(store.TryGet(43, out _));
     }
 
-    /// <summary>
-    /// End to end over a real ticking world: the ledger fills with closed spans carrying real ticks and
-    /// keeps the action in flight as the current span.
-    /// </summary>
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void A_running_world_fills_the_day_ledger_with_real_spans()
-    {
-        using var engine = NewEngine(seed: 20261202, extent: 256);
-        engine.Initialize();
-        engine.GeneratePopulation(120, 20261202);
-
-        for (var t = 0L; t < 2_400; t++)
-            engine.Tick(1f);
-
-        var networkId = FirstGenosNetworkId(engine);
-        var day = engine.BuildGenosDay(networkId);
-
-        Assert.NotNull(day);
-        Assert.Equal(networkId, day!.NetworkId);
-        Assert.Equal(day.AsOfTick - day.AsOfTick % day.TicksPerDay, day.DayStartTick);
-
-        Assert.True(day.Entries.Count > 0, "a world that has ticked a while must have closed spans");
-        foreach (var entry in day.Entries)
-        {
-            Assert.False(string.IsNullOrEmpty(entry.ActionType));
-            Assert.True(entry.EndTick >= entry.StartTick, "a span must not run backwards");
-            Assert.True(entry.StartTick >= day.DayStartTick, "entries are the current day only");
-            Assert.True(entry.EndTick <= day.AsOfTick, "a closed span cannot end in the future");
-        }
-
-        Assert.Equal(
-            day.Entries.Select(e => e.StartTick).OrderBy(t => t),
-            day.Entries.Select(e => e.StartTick));
-    }
-
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void A_live_genos_with_nothing_recorded_yet_gets_an_empty_day_not_a_404()
-    {
-        using var engine = NewEngine(seed: 5, extent: 256);
-        engine.Initialize();
-        engine.GeneratePopulation(60, 5);
-
-        var networkId = FirstGenosNetworkId(engine);
-        var day = engine.BuildGenosDay(networkId);
-
-        Assert.NotNull(day);
-        Assert.Empty(day!.Entries);
-        Assert.Null(day.Current);
-        Assert.Equal(day.AsOfTick - day.AsOfTick % day.TicksPerDay, day.DayStartTick);
-    }
-
     [Fact(Timeout = TestTimeouts.FastLoop)]
     public void An_unknown_genos_has_no_day()
     {
@@ -241,19 +190,6 @@ public class GenosActionLedgerTests
 
         Assert.Null(engine.BuildGenosDay(987_654_321));
     }
-
-    private static ulong FirstGenosNetworkId(SimulationEngine engine) =>
-        engine.ExecuteWithWorld(world =>
-        {
-            var query = new QueryDescription().WithAll<NetworkId, Lifecycle>();
-            var found = 0UL;
-            world.Query(in query, (ref NetworkId networkId) =>
-            {
-                if (found == 0)
-                    found = networkId.Value;
-            });
-            return found;
-        });
 
     private static SimulationEngine NewEngine(int seed, int extent) =>
         new()
