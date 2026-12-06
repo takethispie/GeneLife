@@ -296,6 +296,19 @@ builder.Services.AddSingleton<IMapPlaneStore>(provider => new PostgresMapPlaneSt
     provider.GetRequiredService<IDocumentStore>(),
     connectionString));
 
+// Stream compaction (P3, docs/plans/event-sourced-world-state.md §4): once per in-game month, at the
+// month boundary and off the tick thread, retire the events a projection document already holds. The
+// document is the snapshot — no Compacted<T>, no second copy of entity state — so the pass writes Marten's
+// own mt_streams.compacted_version and deletes only the events at or below it. It refuses any stream whose
+// document is missing or not current, and its pass line is the alarm that replaces P0c's growth guard.
+builder.Services.AddSingleton<Genelife.Api.Services.StreamCompactionHealth>();
+builder.Services.AddHostedService(provider => new Genelife.Api.Services.StreamCompactionService(
+    provider.GetRequiredService<SimulationEngine>(),
+    provider.GetRequiredService<IDocumentStore>(),
+    connectionString,
+    provider.GetRequiredService<Genelife.Api.Services.StreamCompactionHealth>(),
+    provider.GetRequiredService<ILogger<Genelife.Api.Services.StreamCompactionService>>()));
+
 // Wolverine with in-memory transport. All HTTP endpoints go through Wolverine
 // and all commands are drained from the Wolverine-backed command queue.
 builder.Host.UseWolverine(opts =>
