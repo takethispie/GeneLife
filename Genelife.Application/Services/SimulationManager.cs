@@ -137,6 +137,13 @@ public class SimulationManager : IHostedService, IDisposable
                 logger?.LogInformation("No snapshot found; simulation will start fresh when requested");
             }
         }
+        catch (SnapshotSchemaVersionException)
+        {
+            // A save at another schema is refused, not converted and not quietly abandoned: boot
+            // fails with both versions named and the operator's action stated (P0). Starting a fresh
+            // world here would look exactly like a successful start over a world that is gone.
+            throw;
+        }
         catch (Exception ex)
         {
             logger?.LogError(ex, "Failed to restore from snapshot; resetting simulation and starting fresh");

@@ -3,17 +3,25 @@ namespace Genelife.Api.Persistence;
 public sealed class PersistedWorldState
 {
     /// <summary>
-    /// 19 — the mutable world is saved: the explicit generation spec plus the chunk store's baked
+    /// 20 — the world save lives in Postgres, in the same database as the events and the documents
+    /// (P0, <c>docs/plans/event-sourced-world-state.md</c> §3.5). The payload is the same shape 19
+    /// carried; what changed is where it lives (<c>snapshots</c> beside the document tables) and that
+    /// there is no migration ladder any more: 20 is not backward compatible with anything written
+    /// before it, and a save at any other version is refused rather than upgraded.
+    ///
+    /// 19 - the mutable world is saved: the explicit generation spec plus the chunk store's baked
     /// records, journal deltas and revisions (<c>docs/plans/worldgen-rewrite/README.md</c> §4 P4).
-    /// 18 and earlier carried the spec only ("the seed is the save"), so every edit was lost on restart;
-    /// the 18 → 19 migration synthesises the explicit spec and an empty store, which is exactly what
-    /// those saves described.
+    /// 18 and earlier carried the spec only ("the seed is the save"), so every edit was lost on restart.
     /// </summary>
-    public const int CurrentSchemaVersion = 19;
+    public const int CurrentSchemaVersion = 20;
 
     public int SchemaVersion { get; set; }
     public long Tick { get; set; }
     public int RandomSeed { get; set; } = 1;
+    /// <summary>
+    /// Only the removed migration ladder ever set this. Kept so the payload's shape is unchanged in P0
+    /// (it is always 0 now); the format change that drops it is P2's, not this phase's.
+    /// </summary>
     public int MigratedFromVersion { get; set; }
     public bool BalanceBackfilled { get; set; }
     public Genelife.Economy.EconomyOptions? EconomyOptions { get; set; }

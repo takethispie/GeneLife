@@ -3957,9 +3957,10 @@ private readonly NetworkIdRegistry networkIds = new();
             if (isRunning)
                 throw new InvalidOperationException("Simulation is already running. Stop it before restoring.");
 
+            // One refusal, one message: the schema check names both versions and the operator's
+            // action wherever a stale save is met (the store refuses it before this point).
             if (state.SchemaVersion != PersistedWorldState.CurrentSchemaVersion)
-                throw new InvalidOperationException(
-                    $"Cannot restore schema version {state.SchemaVersion}; expected {PersistedWorldState.CurrentSchemaVersion}");
+                throw new SnapshotSchemaVersionException(state.SchemaVersion);
 
             RandomSeed = state.RandomSeed == 0 ? 1 : state.RandomSeed;
             Initialize(

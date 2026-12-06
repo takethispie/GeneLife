@@ -88,8 +88,6 @@ builder.Services.AddSingleton<SimulationEngine>(provider =>
 });
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<RequestRateLimiter>();
-builder.Services.Configure<SnapshotStoreOptions>(builder.Configuration.GetSection(SnapshotStoreOptions.SectionName));
-builder.Services.AddSingleton<ISnapshotStore, SnapshotStore>();
 builder.Services.AddSingleton<SimulationManager>();
 builder.Services.AddSingleton<SimulationLoop>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<SimulationLoop>());
@@ -215,6 +213,12 @@ builder.Services.AddMarten(opts =>
     opts.Projections.Add<Genelife.Api.Projections.PlayerProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
 })
     .UseLightweightSessions();
+
+// The world snapshot is a table in that same database (P0, docs/plans/event-sourced-world-state.md
+// §3.5): `snapshots` beside the document tables, in Marten's schema, nothing on the filesystem.
+builder.Services.AddSingleton<ISnapshotStore>(provider => new PostgresSnapshotStore(
+    provider.GetRequiredService<IDocumentStore>(),
+    connectionString));
 
 // Event store backstop (t_e2564c46). Nothing pruned or observed mt_events before this: the
 // 47 GB / 90M-row database was found by a human. This sweep logs a growth-guard warning when
