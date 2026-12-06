@@ -1,6 +1,3 @@
-using System.Collections.Concurrent;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading.Channels;
 using Genelife.Api.Persistence;
 using Genelife.Messages.Events;
@@ -24,9 +21,6 @@ public sealed class SimulationEventWriter : BackgroundService
     private static readonly TimeSpan DropReportInterval = TimeSpan.FromSeconds(5);
     private const int MaxBatchSize = 2048;
 
-    /// <summary>Stable stream id per event type - see <see cref="StreamIdFor"/>.</summary>
-    private static readonly ConcurrentDictionary<Type, Guid> StreamIds = new();
-
     /// <summary>
     /// Events the simulation emits every shift cycle or every tick that carry DERIVED state: the
     /// engine recomputes them, no projection or replay reads them, and they exist for in-memory
@@ -48,6 +42,7 @@ public sealed class SimulationEventWriter : BackgroundService
     private readonly ISimulationEventSink? sink;
     private readonly ILogger<SimulationEventWriter>? logger;
     private readonly IDocumentWriteCoordinator writeCoordinator;
+    private bool loggedStreamShape;
 
     public SimulationEventWriter(
         SimulationEngine engine,
@@ -208,6 +203,16 @@ public sealed class SimulationEventWriter : BackgroundService
                 updates.Add(e);
         }
 
+        if (!loggedStreamShape && batch.Count > 0)
+        {
+            loggedStreamShape = true;
+            var keys = batch.Select(AggregateStreams.KeyFor).Distinct().Take(12).ToArray();
+            logger?.LogInformation(
+                "Events are appended to aggregate streams (P1b): {StreamCount} stream(s) in this batch, e.g. {StreamKeys}",
+                batch.Select(AggregateStreams.KeyFor).Distinct().Count(),
+                string.Join(", ", keys));
+        }
+
         if (creates.Count > 0)
             await AppendBatchAsync(creates, cancellationToken);
         if (updates.Count > 0)
@@ -225,29 +230,11 @@ public sealed class SimulationEventWriter : BackgroundService
             await using var session = documentStore!.LightweightSession();
 
             foreach (var e in batch)
-                session.Events.Append(StreamIdFor(e), e);
+                session.Events.Append(AggregateStreams.For(e), e);
 
             await session.SaveChangesAsync(ct);
         }, cancellationToken);
     }
-
-    /// <summary>
-    /// The stream an event is appended to. Events here are append-only telemetry for the inline
-    /// projections: no stream is ever reconstituted (no <c>FetchStream</c>/<c>AggregateStream</c>
-    /// call exists anywhere in the solution), so a UNIQUE stream per event bought nothing while
-    /// doubling the write volume - <c>mt_streams</c> grew 1:1 with <c>mt_events</c>, which is why
-    /// the 90M-event database was 12 GB of streams beside 35 GB of events (t_e2564c46). One stream
-    /// per event TYPE keeps the stream table at a few dozen rows and the per-batch stream upserts
-    /// at a few dozen instead of thousands, with no change to inline projection semantics. The id
-    /// is derived deterministically from the CLR type, so a restart reuses the existing stream
-    /// rather than starting another.
-    /// </summary>
-    private static Guid StreamIdFor(object @event) =>
-        StreamIds.GetOrAdd(@event.GetType(), static type =>
-        {
-            var hash = SHA256.HashData(Encoding.UTF8.GetBytes("genelife:mt_stream:" + type.FullName));
-            return new Guid(hash.AsSpan(0, 16));
-        });
 
     /// <summary>
     /// True when the failure is the store being unreachable (connection refused,

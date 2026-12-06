@@ -18,6 +18,7 @@ public class SimulationManager : IHostedService, IDisposable
     private readonly IMapPlaneStore? mapPlaneStore;
     private readonly IWorldPersistence? worldPersistence;
     private readonly IWorldResetNotifier? worldResetNotifier;
+    private readonly IWorldLoader? worldLoader;
     private readonly ILogger<SimulationManager>? logger;
     private readonly SemaphoreSlim lifecycleGate = new(1, 1);
     private PeriodicTimer? saveTimer;
@@ -31,7 +32,7 @@ public class SimulationManager : IHostedService, IDisposable
     /// pre-P1 behaviour of generating the plane, and its saves are refused at boot by the plane checks
     /// rather than silently booting a world without terrain.
     /// </summary>
-    public SimulationManager(SimulationEngine engine, ISnapshotStore store, IWorldPersistence? worldPersistence = null, ILogger<SimulationManager>? logger = null, IWorldResetNotifier? worldResetNotifier = null, IMapPlaneStore? mapPlaneStore = null)
+    public SimulationManager(SimulationEngine engine, ISnapshotStore store, IWorldPersistence? worldPersistence = null, ILogger<SimulationManager>? logger = null, IWorldResetNotifier? worldResetNotifier = null, IMapPlaneStore? mapPlaneStore = null, IWorldLoader? worldLoader = null)
     {
         this.engine = engine;
         this.store = store;
@@ -39,6 +40,7 @@ public class SimulationManager : IHostedService, IDisposable
         this.worldPersistence = worldPersistence;
         this.logger = logger;
         this.worldResetNotifier = worldResetNotifier;
+        this.worldLoader = worldLoader;
     }
 
     private NetworkIdRegistry networkIds => engine.NetworkIds;
@@ -132,7 +134,12 @@ public class SimulationManager : IHostedService, IDisposable
             if (latest != null)
             {
                 logger?.LogInformation("Restoring simulation from snapshot at tick {Tick}", latest.Tick);
-                engine.Restore(latest, networkIds, ResolveMapPlane(latest));
+                // The boot order of docs/plans/event-sourced-world-state.md §3.2, in one place: the plane
+                // is decoded first (P1), the entity documents are read next (P1b), and the engine then
+                // builds the world and rebuilds the derived indices from the state it was handed.
+                var plane = ResolveMapPlane(latest);
+                var state = await LoadEntitiesAsync(latest, cancellationToken);
+                engine.Restore(state, networkIds, plane);
                 LastLoadTime = DateTime.UtcNow;
                 // A world is created WITH its content (t_2f5f2dff), so boot does not
                 // invent people into a world that was saved without any: populating is
@@ -163,11 +170,43 @@ public class SimulationManager : IHostedService, IDisposable
             // exactly like a successful start over a world whose terrain is gone.
             throw;
         }
+        catch (WorldLoadCoverageException)
+        {
+            // And the same rule for coverage (P1b, §3.4): a load that cannot produce a component names
+            // it and refuses to start. Starting anyway would serve a world whose entities quietly hold
+            // defaults — the failure a manual acceptance pass cannot see.
+            throw;
+        }
         catch (Exception ex)
         {
             logger?.LogError(ex, "Failed to restore from snapshot; resetting simulation and starting fresh");
             engine.Shutdown();
         }
+    }
+
+    /// <summary>
+    /// The entity half of the load path (P1b, <c>docs/plans/event-sourced-world-state.md</c> §3.2): the
+    /// snapshot supplies the world's non-entity state and the plane pointer, and the loader reads the
+    /// projection's entity documents and enforces the coverage contract. With no loader wired (a test, or
+    /// a host with no document store) the snapshot is loaded as it stands.
+    /// </summary>
+    private async Task<PersistedWorldState> LoadEntitiesAsync(
+        PersistedWorldState snapshot,
+        CancellationToken cancellationToken)
+    {
+        if (worldLoader is null)
+        {
+            logger?.LogWarning(
+                "World load: no entity loader is wired, so the world is loaded from the snapshot's entity " +
+                "collections and no coverage guard runs (P1b).");
+            return snapshot;
+        }
+
+        var loaded = await worldLoader.LoadAsync(snapshot, cancellationToken);
+        foreach (var note in loaded.Notes)
+            logger?.LogInformation("World load: {Note}", note);
+
+        return loaded.State;
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
@@ -319,7 +358,9 @@ public class SimulationManager : IHostedService, IDisposable
                 throw new InvalidOperationException("No snapshot found to restore");
 
             networkIds.Clear();
-            engine.Restore(latest, networkIds, ResolveMapPlane(latest));
+            var plane = ResolveMapPlane(latest);
+            var state = LoadEntitiesAsync(latest, CancellationToken.None).GetAwaiter().GetResult();
+            engine.Restore(state, networkIds, plane);
             LastLoadTime = DateTime.UtcNow;
             // Same rule as boot: a world loaded without people is served loudly rather
             // than refused (t_2f5f2dff); see SimulationManager.StartAsync.

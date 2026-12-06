@@ -30,6 +30,9 @@ public static class DigestEventClassifier
     [
         typeof(GenosNeedsChanged),
         typeof(TickCompleted),
+        // The 600-tick checkpoint (P1b) is the state needs are in, not a change to announce: it is
+        // ambient per-tick noise collected into one event, and it belongs to the store, not the digest.
+        typeof(WorldCheckpoint),
         typeof(LedgerEntryRecorded),
         typeof(EconomySnapshotTaken),
         typeof(HousingSnapshotTaken),
