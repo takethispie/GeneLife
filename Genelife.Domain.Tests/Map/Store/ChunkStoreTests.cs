@@ -88,7 +88,10 @@ public class ChunkStoreTests
     /// leaked state between chunks would move the digest.
     /// </para>
     /// </summary>
-    [WorldFact]
+    // Deliberately heavy (a thousand full renders of a 256² world, ~90 s measured), so it carries the
+    // heavy bound rather than the 60 s fast-loop one. It is still bounded: a spin fails here instead of
+    // eating the run.
+    [WorldFact(WorldFactAttribute.HeavyTestTimeoutMilliseconds)]
     public void Regeneration_is_identical_over_a_thousand_chunk_order_shuffles()
     {
         // Below the product extent the historical classifier is the world (the engine's scaffold), so this

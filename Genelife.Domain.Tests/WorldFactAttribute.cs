@@ -31,6 +31,13 @@ public class WorldFactAttribute : FactAttribute
     /// </summary>
     public const int ScenarioTimeoutMilliseconds = 900_000;
 
+    /// <summary>
+    /// The bound for a fast-loop test that is deliberately heavy but still a unit test — the one
+    /// exception is <c>ChunkStoreTests.Regeneration_is_identical_over_a_thousand_chunk_order_shuffles</c>,
+    /// which renders the same 256² world a thousand times on purpose. It is bounded, just not at 60 s.
+    /// </summary>
+    public const int HeavyTestTimeoutMilliseconds = 300_000;
+
     public WorldFactAttribute(int timeoutMilliseconds = FastLoopTimeoutMilliseconds) =>
         Timeout = timeoutMilliseconds;
 }

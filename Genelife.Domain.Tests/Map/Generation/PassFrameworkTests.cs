@@ -45,7 +45,14 @@ public class PassFrameworkTests
         Assert.Equal(Pinned256Digest, render.Surface.Sha256Hex());
     }
 
-    [WorldFact]
+    /// <summary>
+    /// <b>Scenario, not fast loop.</b> The assertion is "at the product extent the pipeline world IS the
+    /// world", so it must build the product extent (16,000²) — minutes of CPU since generation became
+    /// eager — and shrinking it would make <see cref="MapGenerator.UsesLotContract"/> true, i.e. change
+    /// what is asserted.
+    /// </summary>
+    [ScenarioFact]
+    [Trait("Category", "Scenario")]
     public void Production_product_extent_tiles_are_the_pipeline_composition()
     {
         // At the product extent the pipeline world IS the world: the legacy lot contract is

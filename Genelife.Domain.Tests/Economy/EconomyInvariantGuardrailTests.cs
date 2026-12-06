@@ -161,7 +161,15 @@ public class EconomyInvariantGuardrailTests
     /// its own name</b> — the trough is real and it is designed (daily rent drains wallets between wage
     /// postings); it is simply not the distribution this band is about.</para>
     /// </summary>
-    [WorldFact]
+    /// <summary>
+    /// <b>Scenario, not fast loop — and not a unit test at all.</b> The owner's ruling (2026-12-06):
+    /// "a test is invariant, a unit test shouldn't check for good balancing". This one asserts a V5
+    /// <i>balance target</i> (a rent-burden band and a Gini band) on the product world; a target is a
+    /// design decision that moves with tuning, not an invariant that must never be violated. It is
+    /// tagged rather than deleted or re-pinned: the number is a real measurement, it just is not a gate.
+    /// </summary>
+    [ScenarioFact]
+    [Trait("Category", "Scenario")]
     public void RentBurden_And_Gini_MeetV5Targets()
     {
         using var engine = Seeded(200, seed: 21);
