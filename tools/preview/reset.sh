@@ -7,8 +7,11 @@
 #
 # The script creates a fresh map and population from a fixed seed and saves a
 # snapshot, so repeated runs start from the same world. /api/map/create is the
-# same destructive admin operation the admin UI uses; it replaces any existing
-# map, buildings, NPCs and player characters.
+# same destructive admin operation the admin UI uses; since P5 (docs/plans/event-sourced-world-state.md
+# §5.1) it is a real world reset: before building the new world it drops and re-provisions the whole
+# world store — every document, every event, `snapshots` and `map_planes` — so the previous world cannot
+# be loaded or appended to again. With no API running, the same reset is
+# `dotnet run --project Genelife.API -- --reset-world-store`.
 set -euo pipefail
 
 API="${PREVIEW_API:-http://localhost:5288}"

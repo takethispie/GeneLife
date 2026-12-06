@@ -180,5 +180,7 @@ public class MapCreationTests
             Cleared = true;
             LastSaved = null;
         }
+
+        public Task DropAsync(CancellationToken ct = default) => Task.CompletedTask;
     }
 }

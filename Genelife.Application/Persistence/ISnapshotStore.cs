@@ -14,4 +14,11 @@ public interface ISnapshotStore
     /// otherwise win the next <see cref="LoadLatest"/> and resurrect that world.
     /// </summary>
     void Clear();
+
+    /// <summary>
+    /// Drops the table this store owns so <see cref="InitializeAsync"/> re-provisions it. Only the
+    /// world-store reset calls this (<see cref="IWorldStoreReset"/>): a reset drops every table of the
+    /// store, and this table's own DDL is the only place that knows how to create it again.
+    /// </summary>
+    Task DropAsync(CancellationToken ct = default);
 }

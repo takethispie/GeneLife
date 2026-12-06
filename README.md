@@ -51,6 +51,20 @@ it is not a shortcut into the dev world. In detail:
   empty cluster — which is exactly how the development connection string came to point at a store
   with no tables in it.
 
+Start a **new world from an empty store** — the world reset. It drops and re-provisions every
+world document, every event and every table of the store (`snapshots`, `map_planes`), so nothing of
+the previous world can be loaded or appended to again:
+
+```bash
+dotnet run --project Genelife.API -- --reset-world-store
+```
+
+It runs and exits without starting the API, which is why it works when a load refusal stops the
+boot. With the API running, the admin "create world" (`POST /api/map/create` with `confirm: true`)
+is the same reset followed by the new world. A load that cannot produce a component, a plane that
+cannot be verified or a save at another schema **only refuses** — it never resets anything. See
+`docs/plans/event-sourced-world-state.md` §5.1.
+
 ## Status
 - V1–V6 are implemented and V5 is released; V7's balance spine is in band while its
   operator-plane and persistence tracks are open. The V8 desktop-client milestone is reached and

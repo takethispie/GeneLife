@@ -127,6 +127,24 @@ public sealed partial class PostgresSnapshotStore : ISnapshotStore, IDisposable
     }
 
     /// <summary>
+    /// Drops the snapshot table, so <see cref="InitializeAsync"/> re-provisions it. Only the world-store
+    /// reset (<see cref="IWorldStoreReset"/>) calls this: the table and its DDL live here, so the reset
+    /// names no table of its own.
+    /// </summary>
+    public async Task DropAsync(CancellationToken ct = default)
+    {
+        // Unconditional: the table may already be gone (a reset that failed after this step), and a reset
+        // must be re-runnable.
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"DROP TABLE IF EXISTS {QualifiedTable()}";
+        await command.ExecuteNonQueryAsync(ct);
+
+        // The next InitializeAsync must run its DDL: the table it guarded is gone.
+        initialized = false;
+    }
+
+    /// <summary>
     /// Writes one capture and prunes the journal to its bound — both in <b>one transaction</b>, so a save cannot
     /// commit its row while the prune is lost. A store that kept every row grows ~18 MB/hour and ~430 MB/day at P2's
     /// ~0.15 MB per capture (P4); this is the bound that stops it.

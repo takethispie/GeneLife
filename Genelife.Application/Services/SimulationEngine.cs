@@ -544,6 +544,22 @@ private readonly NetworkIdRegistry networkIds = new();
             Interlocked.Increment(ref droppedEventCount);
     }
 
+    /// <summary>
+    /// Discards the events queued for the persistence writer but not yet written, and returns how many.
+    /// A world reset calls this after it has stopped the simulation: those events are facts of the world
+    /// about to be dropped, and appending them to the re-created store would put one world's history on the
+    /// next world's streams. The writer cannot tell them apart by generation once they are in the channel, so
+    /// the reset empties the channel itself; a batch it has already dequeued is discarded by the write
+    /// gate's generation check instead.
+    /// </summary>
+    public int DiscardQueuedEvents()
+    {
+        var discarded = 0;
+        while (outboundEvents.Reader.TryRead(out _))
+            discarded++;
+        return discarded;
+    }
+
     public long DroppedEventCount => Interlocked.Read(ref droppedEventCount);
 
     /// <summary>

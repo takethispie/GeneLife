@@ -719,6 +719,99 @@ under an **ACCESS EXCLUSIVE lock**, so every read and write of it blocks for the
 equal to the table's size; `pg_repack` does the same job online, needs the extension installed and the same free
 space, and still takes a brief exclusive lock at the end. Neither is prescribed here — the policy above stops the
 growth, and whether an existing database is worth that lock is the operator's call.
+### 5.1 The world reset is a reset, not two DELETEs (P5, landed)
+
+**The defect, stated exactly.** Entity `NetworkId`s are stable across a restart because the documents carry
+them (`NetworkIdRegistry.AllocateWithValue` advances the allocator past the highest restored id), but they
+restart at **1** for a different world — and an aggregate stream key is the network id alone
+(`AggregateStreams`, `genos-<networkId>`, `household-<networkId>`, …). A regenerated world therefore appends
+its facts onto the **previous** world's streams, and the loader, which reads every projection document,
+loads both worlds at once. The reset in the code until now was not a reset: `SimulationManager.CreateMap`
+called `ISnapshotStore.Clear()`, which deletes the snapshot journal and nothing else, and the refusal text
+printed `DELETE FROM public.snapshots; DELETE FROM public.map_planes;` — which leaves the previous world's
+documents and **every** stream in place for the loader to read. **Owner ruling: the stream keys stay as they
+are, the reset side is fixed, and no world identity is added to a stream key.**
+
+**What an operator does today, and what it now does.** There are exactly two explicit reset entry points,
+and nothing else reaches the reset — in particular no load path does:
+
+- `dotnet run --project Genelife.API -- --reset-world-store` — resets the store and exits. It is a command
+  rather than an endpoint on purpose: the refusals that make a reset necessary (a plane that cannot be
+  verified, a snapshot at another schema, a component a load cannot produce) leave the host refusing to
+  start, so a reset that needs the API running would be unusable exactly when it is needed. It reads the
+  same configuration the API does, so it targets the same database and schema.
+- `POST /api/map/create` with `{"confirm": true}` (the admin UI's “create world”, and what
+  `tools/preview/reset.sh` calls) — now resets the store before it builds the new world, so the developer's
+  normal “new world” action is a genuine reset rather than a delete of the snapshot row.
+
+**Which path only refuses.** Boot/load: `SnapshotSchemaVersionException`, `MapPlaneRefusedException` (missing
+plane, missing pointer, wrong identity, wrong dimensions, bad digest, unknown encoding) and
+`WorldLoadCoverageException` still **refuse loudly** and reset nothing. A save that cannot load is refused
+and the store is left exactly as it was; the reset is a separate operator action whose message names it.
+Nothing wipes a store because a load failed or because a version check failed.
+
+**How the reset is expressed** (`IWorldStoreReset`, `WorldStoreResetService`): everything is **dropped
+first, then re-provisioned**, and Marten's schema is only ever touched through Marten's own public surface:
+
+1. `IDocumentStore.Advanced.Clean.CompletelyRemoveAllAsync()` — removes every Marten-related schema object
+   for the configured schema (document tables, their indexes, the event store's tables and functions). No
+   statement of ours names `mt_events`, `mt_streams` or `mt_doc_*`, not even to read it.
+2. `ISnapshotStore.DropAsync()` and `IMapPlaneStore.DropAsync()` — drop `snapshots` and `map_planes`. These
+   two are **not** Marten documents (nothing queries inside the plane payload), so Marten's clean surface
+   cannot see them; each store drops its own table with the qualified name it already derives, so the reset
+   never spells a table name of its own. **If a later phase adds another non-Marten table to this schema, it
+   must be dropped and re-provisioned by the reset too** — that is the one maintenance obligation this
+   shape has.
+3. `IDocumentStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync(AutoCreate.CreateOrUpdate)` — re-applies
+   the configured model to the live database: document tables, indexes, the event store's tables and its
+   functions. This is the same call the API already makes eagerly at startup, which is what provisions a
+   brand-new database today.
+4. `ISnapshotStore.InitializeAsync()` and `IMapPlaneStore.InitializeAsync()` — re-run exactly the DDL that a
+   boot runs for those two tables (creating the schema-qualified table and its index), so the reset cannot
+   drift from boot. **After the reset the store is usable with no manual Postgres step**: schema provisioned,
+   `snapshots` and `map_planes` present — including P4's per-table autovacuum policy, which those
+   `InitializeAsync` calls re-apply on every run, so a reset store inherits it rather than needing the
+   operator to set it.
+
+The reset runs under the process's **document-write gate** and bumps its generation
+(`IDocumentWriteCoordinator.ExecuteResetAsync`). The two writers that can be mid-flight during a reset — the
+simulation event writer and the world save — read the generation *before* they take their batch and pass it
+to the gate, so a batch belonging to the replaced world is discarded instead of appended to the store the
+reset re-created. Events still waiting in the outbound channel are drained and discarded by the reset itself
+(`SimulationEngine.DiscardQueuedEvents`), because once they leave the channel the writer cannot tell them from
+the new world's; and the replaced world's `BuildingRemoved` emissions are skipped on the reset path, so the
+old world's network ids and map version are not written into the new world's history. `CreateMap` also keeps
+its `store.Clear()` after the new world is generated: the journal is scoped to the current world, and a stale
+snapshot capture is dropped before the new world's own snapshot is written. The `world` stream's checkpoint and
+the aggregate streams are re-created by the new world's own facts — the store starts with no stream at all.
+
+**The half-reset failure mode — stated, because a half-reset store is worse than either end state.** The
+order is drop-everything-then-provision-everything, so what a failure can leave is an **empty** store, never a
+store holding half a world:
+
+- If a **drop** step fails, the reset throws (there is deliberately no transient retry on DDL) and the whole
+  operation is re-runnable — every drop is `IF EXISTS` and idempotent. `CreateMap` fails with it; no world is
+  started on a store that was only partly dropped.
+- The dangerous window named by the owner is a **provision** failure after the drops succeeded: the store is
+  then **empty with tables missing**. It is recoverable without a psql step. The next boot re-applies Marten's
+  configured schema eagerly (`ApplyAllConfiguredChangesToDatabaseAsync`, best-effort at startup, and `CreateOrUpdate`
+  creates anything missing) and both stores' `InitializeAsync` recreate their two tables; with no snapshot the
+  loader finds nothing to load and the world is created by the explicit `POST /api/simulation/start` or
+  `POST /api/map/create`. Nothing of the replaced world can load from that state — no snapshot, no documents,
+  no streams. Until that boot (or a re-run of the reset) the store is not usable, which is the honest, visible
+  outcome of a failed reset rather than a store that looks alive on half a world.
+- **A reset is not a backup.** It deletes the only copy of that world; the plan offers no archive (§8).
+
+**What is deliberately not covered.** The P3 compaction pass is not gated against the reset (it is out of
+scope for this change): a pass in flight during a reset can see its statement fail on a dropped table and log
+it, and the store it writes is re-created empty; the next monthly pass finds nothing to retire. The chat and
+moderation retention workers only delete rows, so a reset can make them log a failure but never resurrect a
+world — and the drop itself can wait on a transaction one of those non-gated writers holds open, which is a
+timeout the operator sees and can re-run, not a partial reset (every drop is `IF EXISTS`).
+
+**Exit (by hand, §6).** Run the operator reset, start the API on the empty store, and the boot loads nothing
+and serves no world until one is created; create a world, restart, and it comes back as that one world only —
+no entity, document or stream of the previous world is present.
 
 ## 6. Acceptance — by hand, for this work only
 
@@ -729,6 +822,10 @@ about this plan's acceptance, not a team-wide rule):
 - **The client connects and the game does not crash** — the world draws, the HUD reads, it keeps running.
 - **A load that cannot produce a component refuses loudly**, naming the component and the entity, rather
   than starting with an entity that quietly has defaults.
+- **The reset is a reset** (§5.1): after `--reset-world-store` (or a confirmed `POST /api/map/create`) the
+  store is empty and provisioned — the boot after it loads nothing and no part of the previous world is
+  present — and a refused load left the store exactly as it was. A failed reset leaves an empty store, not
+  a store holding half a world.
 
 No automated tests, no timing runs, no benchmarks for this work: everything else in this plan is an
 intended outcome, not a gate. The one check that is code rather than testing stays — the plane's digest and identity —
@@ -763,6 +860,16 @@ because a corrupt save is refused, not repaired.
 - **Removing the document fallback removes a fallback.** The five flipped routes lose "answers even with
   no world"; that property is what made a stale world look live, so losing it is the point — and it must
   fail as "no world", not as an empty list.
+- **A reset is destructive and cannot be undone.** It drops the only copy of the world — documents, events,
+  snapshot and terrain — and there is no archive (§8). It is an explicit operator action (the
+  `--reset-world-store` command, or a confirmed `POST /api/map/create`) and is never reached from a load
+  path; a load that fails still only refuses (§5.1). The half-reset outcome is an empty, unprovisioned
+  store that the next boot re-provisions — never a store holding half a world.
+- **The reset's own table list is a maintenance point, and the compaction pass is not gated by it.** Marten's
+  schema goes through Marten's clean surface, and the two non-Marten tables (`snapshots`, `map_planes`) go
+  through the stores that own their DDL; a future non-Marten table must be added there. The P3 compaction pass
+  is not serialised against the reset (out of scope), so a pass in flight during a reset can log a failure on
+  a dropped table; it cannot resurrect the replaced world.
 
 ## 8. Deliberately out of scope
 

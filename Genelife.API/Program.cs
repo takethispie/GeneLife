@@ -317,6 +317,19 @@ builder.Services.AddSingleton<IMapPlaneStore>(provider => new PostgresMapPlaneSt
     provider.GetRequiredService<IOptions<MapPlaneRetentionOptions>>().Value,
     provider.GetRequiredService<ILogger<PostgresMapPlaneStore>>()));
 
+// The world store's reset (docs/plans/event-sourced-world-state.md §5.1): the ONE explicit action that drops
+// and re-provisions every document, every event and every table of this store. Two callers only —
+// `--reset-world-store` (an operator command that works when boot refuses and the API is not running) and
+// SimulationManager.CreateMap (the confirmed admin "create world"). Marten's schema goes through Marten's own
+// clean/schema surface; `snapshots` and `map_planes` go through the stores that own their DDL. A load that
+// fails still only REFUSES — nothing resets a store because a load failed.
+builder.Services.AddSingleton<Genelife.Api.Persistence.IWorldStoreReset>(provider => new Genelife.Api.Persistence.WorldStoreResetService(
+    provider.GetRequiredService<IDocumentStore>(),
+    provider.GetRequiredService<ISnapshotStore>(),
+    provider.GetService<IMapPlaneStore>(),
+    provider.GetRequiredService<Genelife.Api.Persistence.IDocumentWriteCoordinator>(),
+    provider.GetRequiredService<ILogger<Genelife.Api.Persistence.WorldStoreResetService>>()));
+
 // Stream compaction (P3, docs/plans/event-sourced-world-state.md §4): once per in-game month, at the
 // month boundary and off the tick thread, retire the events a projection document already holds. The
 // document is the snapshot, so the pass retires a stream through Marten's own compaction API —
@@ -439,6 +452,25 @@ builder.Services.AddSignalR(options =>
 });
 
 var app = builder.Build();
+
+// The explicit, out-of-band world reset (docs/plans/event-sourced-world-state.md §5.1). An operator runs
+//   dotnet run --project Genelife.API -- --reset-world-store
+// to drop and re-provision the whole world store and exit. It is deliberately a command rather than a
+// request: the load refusals that make a reset necessary (a plane that cannot be verified, a snapshot at
+// another schema, a component a load cannot produce) leave the host refusing to start, so the reset has to
+// work with no API running. Nothing else calls it from here; the other caller is the confirmed admin
+// create-world, and no load path ever reaches the reset.
+if (args.Contains("--reset-world-store"))
+{
+    app.Logger.LogWarning(
+        "--reset-world-store: the world store will be dropped and re-provisioned, then this process exits");
+
+    await app.Services.GetRequiredService<Genelife.Api.Persistence.IWorldStoreReset>().ResetAsync();
+
+    app.Logger.LogWarning("--reset-world-store: reset complete; start the API to boot the (empty) store");
+    return;
+}
+
 app.UseSwagger();
 app.UseSwaggerUI();
 

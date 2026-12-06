@@ -166,6 +166,24 @@ public sealed partial class PostgresMapPlaneStore : IMapPlaneStore, IDisposable
         initialized = true;
     }
 
+    /// <summary>
+    /// Drops the plane table, so <see cref="InitializeAsync"/> re-provisions it. Only the world-store reset
+    /// (<see cref="IWorldStoreReset"/>) calls this: the table and its DDL live here, so the reset names no
+    /// table of its own. The plane is the replaced world's terrain, so it leaves with the rest of the store.
+    /// </summary>
+    public async Task DropAsync(CancellationToken ct = default)
+    {
+        // Unconditional: the table may already be gone (a reset that failed after this step), and a reset
+        // must be re-runnable.
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"DROP TABLE IF EXISTS {QualifiedTable()}";
+        await command.ExecuteNonQueryAsync(ct);
+
+        // The next InitializeAsync must run its DDL: the table it guarded is gone.
+        initialized = false;
+    }
+
     public IReadOnlyList<MapPlaneRecord> Load(string specHash)
     {
         EnsureInitialized();

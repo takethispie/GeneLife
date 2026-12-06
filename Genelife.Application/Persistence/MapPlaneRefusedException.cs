@@ -14,11 +14,16 @@ public sealed class MapPlaneRefusedException : InvalidOperationException
 
     private MapPlaneRefusedException(string check, string message) : base(message) => Check = check;
 
-    /// <summary>The operator's action, appended to every refusal: there is no migration and no repair.</summary>
+    /// <summary>
+    /// The operator's action, appended to every refusal: this path only refuses, and the reset is a separate
+    /// explicit action that names the thing that exists (§5.1). There is no migration and no repair.
+    /// </summary>
     private const string Action =
-        "The save is refused and no world was started. There is no regeneration and no migration: " +
-        "delete the save and start a fresh world — " +
-        "DELETE FROM public.snapshots; DELETE FROM public.map_planes;";
+        "The save is refused and no world was started. There is no regeneration and no migration and this " +
+        "path never resets anything: to start a new world from an empty store, run the world-store reset — " +
+        "`dotnet run --project Genelife.API -- --reset-world-store` drops and re-provisions every document, " +
+        "every event and every table of this store — or, with the API running, POST /api/map/create with " +
+        "{ \"confirm\": true }.";
 
     /// <summary><b>Missing</b> — the save points at a plane, and the table holds no row for it.</summary>
     public static MapPlaneRefusedException Missing(MapPlaneReference reference) => new(
