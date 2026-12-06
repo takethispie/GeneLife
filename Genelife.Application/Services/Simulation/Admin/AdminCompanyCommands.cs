@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
@@ -69,7 +69,13 @@ internal sealed class AdminCompanyCommands : AdminCommandHandler
                     economy,
                     map: mapContext);
                 var networkId = repository.Add(createCompany.Name).Value;
-                Emit(new CompanyCreated(networkId, createCompany.Name));
+                // P1g: the seeded capital, which the repository already recorded as a ledger leg before this
+                // fact — see CompanyCreated.
+                Emit(new CompanyCreated(
+                    networkId,
+                    createCompany.Name,
+                    economy!.Options.InitialCompanyCapital.Cents,
+                    tick));
                 return networkId;
             }
 

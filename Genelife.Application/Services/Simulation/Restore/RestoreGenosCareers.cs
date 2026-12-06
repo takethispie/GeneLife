@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Threading.Channels;
@@ -68,6 +68,8 @@ internal sealed class RestoreGenosCareers : RestoreStep
 
             var component = new JobApplication(applicant, posting, application.Position, company, application.MatchScore, application.CreatedTick)
             {
+                // P1g: the identity the application document is keyed by (the constructor mints a fresh one).
+                Id = application.Id == Guid.Empty ? Guid.NewGuid() : application.Id,
                 ApplicationDate = application.ApplicationDate,
                 Status = Enum.TryParse<ApplicationStatus>(application.Status, out var status)
                     ? status

@@ -74,44 +74,64 @@ public class HiringSystem : ISimulationSystem
         var hirePlan = DecideHires(postings, openSeats);
 
         foreach (var application in newApplications)
+        {
             world.Create(application);
+
+            // P1g: an application is created by a tick-time decision, and nothing stated it — so a reloaded world
+            // could not rebuild the pending applications this same pass reads back next cycle.
+            economy?.Emit(new JobApplicationSubmitted(
+                application.Id,
+                CompanyAccountService.NetworkIdOf(world, application.Applicant),
+                CompanyAccountService.NetworkIdOf(world, application.JobPosting),
+                CompanyAccountService.NetworkIdOf(world, application.Company),
+                application.Position,
+                application.MatchScore,
+                application.ApplicationDate,
+                tick));
+        }
 
         foreach (var hire in hirePlan.Hires)
         {
             if (!world.IsAlive(hire.Applicant) || !world.IsAlive(hire.PostingEntity))
             {
-                Reject(hire.ApplicationEntity);
+                Reject(hire.ApplicationEntity, tick, "posting-gone");
                 continue;
             }
 
             if (!TryHire(tick, hire))
             {
-                Reject(hire.ApplicationEntity);
+                Reject(hire.ApplicationEntity, tick, "hired-refused");
                 continue;
             }
 
-            Accept(hire.ApplicationEntity);
+            Accept(hire.ApplicationEntity, tick);
 
             if (world.IsAlive(hire.SeatEntity))
                 world.Destroy(hire.SeatEntity);
 
             ref var posting = ref world.Get<JobPosting>(hire.PostingEntity);
             posting.OpenSeats = Math.Max(0, posting.OpenSeats - 1);
+            var postingNetworkId = world.Has<NetworkId>(hire.PostingEntity)
+                ? world.Get<NetworkId>(hire.PostingEntity).Value
+                : 0UL;
+            var companyNetworkId = CompanyAccountService.NetworkIdOf(world, posting.Company);
+
+            // P1g: the seat stopped being open. "Released" means the open-seat count fell — a hire fills a seat,
+            // and a resize lowers the count; both are the same movement of the same counter, which is why the
+            // posting's open-seat count is a fold of these two facts and nothing carries it.
+            economy?.Emit(new JobSeatReleased(postingNetworkId, 1, posting.TotalSeats));
+
             if (posting.OpenSeats == 0)
             {
-                var postingNetworkId = world.Has<NetworkId>(hire.PostingEntity)
-                    ? world.Get<NetworkId>(hire.PostingEntity).Value
-                    : 0UL;
-                var companyNetworkId = CompanyAccountService.NetworkIdOf(world, posting.Company);
                 posting.IsClosed = true;
-                economy?.Emit(new JobPostingClosed(postingNetworkId, companyNetworkId));
+                economy?.Emit(new JobPostingClosed(postingNetworkId, companyNetworkId, tick));
             }
         }
 
         foreach (var appEntity in hirePlan.RejectedApplications)
-            Reject(appEntity);
+            Reject(appEntity, tick, "not-selected");
 
-        SweepResolvedApplications();
+        SweepResolvedApplications(tick);
     }
 
     private List<(Entity Entity, JobPosting Posting)> CollectPostings()
@@ -432,29 +452,57 @@ public class HiringSystem : ISimulationSystem
 
         posting = world.Get<JobPosting>(postingEntity);
         posting.OpenSeats = Math.Max(0, posting.OpenSeats - 1);
+        var postingNetwork = world.Has<NetworkId>(postingEntity)
+            ? world.Get<NetworkId>(postingEntity).Value
+            : 0UL;
+
+        // P1g: the seat stopped being open (see the NPC pass below for why this is JobSeatReleased).
+        economy?.Emit(new JobSeatReleased(postingNetwork, 1, posting.TotalSeats));
+
         if (posting.OpenSeats == 0)
         {
             posting.IsClosed = true;
-            var postingNetworkId = world.Has<NetworkId>(postingEntity)
-                ? world.Get<NetworkId>(postingEntity).Value
-                : 0UL;
             economy?.Emit(new JobPostingClosed(
-                postingNetworkId,
-                CompanyAccountService.NetworkIdOf(world, posting.Company)));
+                postingNetwork,
+                CompanyAccountService.NetworkIdOf(world, posting.Company),
+                tick));
         }
         world.Get<JobPosting>(postingEntity) = posting;
         return true;
     }
 
-    private void Accept(Entity appEntity)
+    private void Accept(Entity appEntity, long tick)
     {
         if (world.IsAlive(appEntity))
             world.Get<JobApplication>(appEntity).Status = ApplicationStatus.Accepted;
+        Resolved(appEntity, ApplicationStatus.Accepted, "hired", tick);
     }
-    private void Reject(Entity appEntity)
+
+    private void Reject(Entity appEntity, long tick, string reason)
     {
         if (world.IsAlive(appEntity))
             world.Get<JobApplication>(appEntity).Status = ApplicationStatus.Rejected;
+        Resolved(appEntity, ApplicationStatus.Rejected, reason, tick);
+    }
+
+    /// <summary>
+    /// States an application's new status (P1g). Nothing did: a hiring pass could accept or reject every pending
+    /// application and leave only its own arithmetic behind, so a reloaded world came back with the statuses that
+    /// happened to be in the last snapshot rather than the ones the facts chose.
+    /// </summary>
+    private void Resolved(Entity appEntity, ApplicationStatus status, string reason, long tick)
+    {
+        if (economy is null || !world.IsAlive(appEntity) || !world.Has<JobApplication>(appEntity))
+            return;
+
+        var application = world.Get<JobApplication>(appEntity);
+        economy.Emit(new JobApplicationResolved(
+            application.Id,
+            CompanyAccountService.NetworkIdOf(world, application.JobPosting),
+            CompanyAccountService.NetworkIdOf(world, application.Company),
+            status.ToString(),
+            reason,
+            tick));
     }
 
     /// <summary>
@@ -466,13 +514,13 @@ public class HiringSystem : ISimulationSystem
     /// by sim tick with the entity id as a deterministic tiebreaker so the
     /// retained set is reproducible for a given seed.
     /// </summary>
-    private void SweepResolvedApplications()
+    private void SweepResolvedApplications(long tick)
     {
-        var resolved = new List<(Entity Entity, long CreatedTick, int Id)>();
+        var resolved = new List<(Entity Entity, long CreatedTick, int Id, Guid ApplicationId)>();
         world.Query(in applicationsQuery, (Entity entity, ref JobApplication app) =>
         {
             if (app.Status != ApplicationStatus.Pending)
-                resolved.Add((entity, app.CreatedTick, entity.Id));
+                resolved.Add((entity, app.CreatedTick, entity.Id, app.Id));
         });
 
         if (resolved.Count <= MaxResolvedApplications)
@@ -487,8 +535,13 @@ public class HiringSystem : ISimulationSystem
         var excess = resolved.Count - MaxResolvedApplications;
         for (var i = 0; i < excess; i++)
         {
-            if (world.IsAlive(resolved[i].Entity))
-                world.Destroy(resolved[i].Entity);
+            if (!world.IsAlive(resolved[i].Entity))
+                continue;
+
+            // P1g: the sweep destroys an application, so it has to say so — otherwise the projection keeps the
+            // document of every application the world has ever dropped, which is the same leak in a slower place.
+            economy?.Emit(new JobApplicationRemoved(resolved[i].ApplicationId, "retention-sweep", tick));
+            world.Destroy(resolved[i].Entity);
         }
     }
 

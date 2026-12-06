@@ -96,7 +96,10 @@ public class CreditSystem : ISimulationSystem
             amount.Cents,
             rate,
             payment.Cents,
-            tick));
+            tick,
+            // P1g: the term, which nothing carried — a reloaded loan without it cannot know how many cycles it
+            // has left, and CyclesRemaining starts at exactly this number.
+            term));
         return loan;
     }
 
@@ -208,7 +211,9 @@ public class CreditSystem : ISimulationSystem
                 interestPaid.Cents,
                 principalPaid.Cents,
                 loan.Outstanding.Cents,
-                tick));
+                tick,
+                // P1g: the countdown, which no fact stated. Everything else here is already an after-value.
+                loan.CyclesRemaining));
         }
     }
 }

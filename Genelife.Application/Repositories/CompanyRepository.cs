@@ -111,6 +111,16 @@ public class CompanyRepository
                         $"Unable to place headquarters: {placement.Error} {placement.Message}");
                 }
             }
+
+            // P1g: the headquarters an office is sited from is an Office like any other, and its creation is
+            // stated here — after the lot is taken, so a company that cannot be sited leaves no office document
+            // behind. This was the one office creation that emitted nothing; OfficeRepository.Add always did.
+            economy?.Emit(new Genelife.Messages.Events.OfficeCreated(
+                officeId.Value,
+                networkId.Value,
+                "Headquarters",
+                10,
+                options.DefaultOfficeOperatingCost.Cents));
         }
 
         return networkId;
@@ -230,8 +240,20 @@ public class CompanyRepository
         {
             foreach (var employeeEntity in employees)
             {
-                if (world.IsAlive(employeeEntity) && world.Has<Employee>(employeeEntity))
-                    world.Remove<Employee>(employeeEntity);
+                if (!world.IsAlive(employeeEntity) || !world.Has<Employee>(employeeEntity))
+                    continue;
+
+                world.Remove<Employee>(employeeEntity);
+
+                // P1g: the employment ends here, and a genos document that kept claiming it would come back from
+                // the load employed by a company the world no longer has (the restore drops the Employee and leaves
+                // the claim behind). `employee_fired` is the fact that states an employment ending (P1c); there is no
+                // severance in a deletion, which is what the amount says.
+                economy?.Emit(new Genelife.Messages.Events.EmployeeFired(
+                    networkId.Value,
+                    CompanyAccountService.NetworkIdOf(world, employeeEntity),
+                    0,
+                    0));
             }
         }
 
@@ -260,8 +282,17 @@ public class CompanyRepository
         }
         foreach (var posting in postings)
         {
-            if (world.IsAlive(posting))
-                world.Destroy(posting);
+            if (!world.IsAlive(posting))
+                continue;
+
+            // P1g: the posting is destroyed with its company, so its document must be deleted (`Removed`), not
+            // merely marked full.
+            economy?.Emit(new Genelife.Messages.Events.JobPostingClosed(
+                networkIds.TryGetNetworkId(posting, out var destroyedPosting) ? destroyedPosting.Value : 0UL,
+                networkId.Value,
+                0,
+                Removed: true));
+            world.Destroy(posting);
         }
 
         var offices = new List<Entity>();
@@ -273,12 +304,16 @@ public class CompanyRepository
         });
         foreach (var office in offices)
         {
-            if (world.IsAlive(office))
-            {
-                if (map is not null && networkIds.TryGetNetworkId(office, out var officeId))
-                    map.Placement.Remove(officeId);
-                world.Destroy(office);
-            }
+            if (!world.IsAlive(office))
+                continue;
+
+            if (map is not null && networkIds.TryGetNetworkId(office, out var officeId))
+                map.Placement.Remove(officeId);
+
+            // P1g: a deleted company's offices go with it.
+            economy?.Emit(new Genelife.Messages.Events.OfficeClosed(
+                networkIds.TryGetNetworkId(office, out var closedOffice) ? closedOffice.Value : 0UL));
+            world.Destroy(office);
         }
 
         var applications = new List<Entity>();
@@ -290,8 +325,15 @@ public class CompanyRepository
         });
         foreach (var app in applications)
         {
-            if (world.IsAlive(app))
-                world.Destroy(app);
+            if (!world.IsAlive(app))
+                continue;
+
+            // P1g: a deleted company's applications are destroyed with it, and their documents have to hear it.
+            economy?.Emit(new Genelife.Messages.Events.JobApplicationRemoved(
+                world.Get<JobApplication>(app).Id,
+                "company-deleted",
+                0));
+            world.Destroy(app);
         }
 
         if (economy is not null && world.Has<CompanyAccount>(target))
@@ -318,6 +360,14 @@ public class CompanyRepository
             }
         }
 
+        // P1g: the company's loans go with it — the entity the credit system services them against is destroyed a few
+        // lines below, and a loan left behind would name a company the load has no document for (which the guard
+        // refuses). `company_deleted` is what states the removal; the projection deletes their documents with it.
+        economy?.Loans.RemoveForCompany(target);
+
+        // P1g: the company itself. Nothing emitted this before, so a deleted company's document outlived it and the
+        // load would resurrect a company the world had removed.
+        economy?.Emit(new Genelife.Messages.Events.CompanyDeleted(networkId.Value));
         world.Destroy(target);
         networkIds.Remove(networkId);
 

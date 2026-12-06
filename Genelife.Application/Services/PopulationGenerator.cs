@@ -481,9 +481,20 @@ public sealed class PopulationGenerator
                 hired++;
             }
 
+            var before = posting.OpenSeats;
             posting.OpenSeats = seats.Count;
             posting.IsClosed = seats.Count == 0;
             world.Get<JobPosting>(postingEntity) = posting;
+
+            // P1g: this pass fills the town's seats by destroying the seat entities, so the posting's open-seat
+            // count falls here and nowhere else — and the count is a fold of seat movements, so it has to say so.
+            if (before > posting.OpenSeats)
+            {
+                economy.Emit(new JobSeatReleased(
+                    world.Has<NetworkId>(postingEntity) ? world.Get<NetworkId>(postingEntity).Value : 0UL,
+                    before - posting.OpenSeats,
+                    posting.TotalSeats));
+            }
         }
 
         HoldSpareSeats(reserve);
@@ -685,7 +696,14 @@ public sealed class PopulationGenerator
                 companiesSkipped++;
                 continue;
             }
-            economy.Emit(new CompanyCreated(companyId.Value, companyName));
+            // P1g: the opening balance the company was seeded with. `CompanyRepository.Add` records the capital as a
+            // ledger leg, but it does so before this fact exists, so the creation states the balance the fold starts
+            // from; every later movement is a ledger leg.
+            economy.Emit(new CompanyCreated(
+                companyId.Value,
+                companyName,
+                economy.Options.SeededCompanyCapital.Cents,
+                tick));
             if (!networkIds.TryGetEntity(companyId, out var company))
                 continue;
             if (world.Has<CompanyAccount>(company))

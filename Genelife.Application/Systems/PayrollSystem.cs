@@ -271,7 +271,9 @@ public class PayrollSystem : ISimulationSystem
             grossTotal.Cents,
             cashNeeded.Cents,
             account.Balance.Cents,
-            tick));
+            tick,
+            // P1g: the employer's pension half of this pass, which is what the pass added to CostsThisCycle.
+            employerPensionTotal.Cents));
     }
 
     private void CreditPensionStatement(PayLine line, Money employee, Money employer, long tick)

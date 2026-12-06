@@ -123,7 +123,9 @@ public sealed class JobGrowthSystem : ISimulationSystem
                 // year rather than faulting the tick loop.
                 break;
             }
-            economy.Emit(new CompanyCreated(companyId.Value, name));
+            // P1g: the capital this company starts with is zero — the government funds it a few lines below, and
+            // that funding is a ledger leg the balance folds.
+            economy.Emit(new CompanyCreated(companyId.Value, name, 0, tick));
 
             if (!networkIds.TryGetEntity(companyId, out var company))
                 continue;

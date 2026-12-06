@@ -68,5 +68,13 @@ public sealed class LoanBook
         return total;
     }
 
+    /// <summary>
+    /// Drops every loan a company owes (P1g). A company deletion removes the entity the credit system services a loan
+    /// against, so the loans go with it instead of staying on the books as zombies nothing can ever collect — which is
+    /// also what keeps the loan documents resolvable at load (a loan names its company, and the guard refuses one whose
+    /// company document is gone).
+    /// </summary>
+    public int RemoveForCompany(Entity company) => loans.RemoveAll(loan => loan.Company == company);
+
     public void Clear() => loans.Clear();
 }

@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Arch.Core;
@@ -358,6 +358,7 @@ internal sealed class WorldSnapshotCapture
                 var app = world.Get<JobApplication>(entity);
                 applications.Add(new PersistedApplication
                 {
+                    Id = app.Id,
                     ApplicantNetworkId = GetNetworkId(world, app.Applicant),
                     PostingNetworkId = GetNetworkId(world, app.JobPosting),
                     CompanyNetworkId = GetNetworkId(world, app.Company),
@@ -415,6 +416,8 @@ internal sealed class WorldSnapshotCapture
                     company.TaxArrearsCents = account.TaxArrears.Cents;
                     company.LossCarryForwardCents = account.LossCarryForward.Cents;
                     company.LossCarryForwardExpiresAtTick = account.LossCarryForwardExpiresAtTick;
+                    company.LastProfitCents = account.LastProfit.Cents;
+                    company.LastTaxPaidCents = account.LastTaxPaid.Cents;
                     company.Solvency = account.State.ToString();
                     company.StateChangedTick = account.StateChangedAtTick;
                     company.ArrearsCycles = account.ArrearsCycles;

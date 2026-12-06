@@ -132,6 +132,20 @@ public class CompanySolvencySystem : ISimulationSystem
         }
 
         economy.Accounts.Set(company, account);
+
+        // P1g: the whole solvency half as this cycle's after-values. Nothing else stated it — the restructure and
+        // liquidation facts fire only when there was something to restructure or liquidate, so a company that went
+        // Tight and back, or spent cycles insolvent without reaching liquidation, left no trace at all.
+        economy.Emit(new CompanySolvencyAssessed(
+            CompanyAccountService.NetworkIdOf(world, company),
+            account.State.ToString(),
+            account.StateChangedAtTick,
+            account.Arrears.Cents,
+            account.TaxArrears.Cents,
+            account.ArrearsCycles,
+            account.InsolventCycles,
+            account.HiringFrozen,
+            tick));
     }
 
     private bool HasDefaultedLoan(Entity company)
@@ -163,7 +177,18 @@ public class CompanySolvencySystem : ISimulationSystem
                 if (!world.IsAlive(entity))
                     continue;
                 ref var live = ref world.Get<Employee>(entity);
+                var previous = live.SalaryPerCycle;
                 live.SalaryPerCycle = live.SalaryPerCycle.Multiply(0.90m).Max(Money.Zero);
+
+                // P1g: the cut is an Employee component change, and `salary_adjusted` is the fact that states one
+                // (P1c folds it onto the genos document). `company_restructured` names the action but not the
+                // salaries it left behind, so it cannot carry this.
+                economy.Emit(new SalaryAdjusted(
+                    CompanyAccountService.NetworkIdOf(world, entity),
+                    previous.Cents,
+                    live.SalaryPerCycle.Cents,
+                    "restructure",
+                    tick));
             }
 
             if (employees.Count > 0)
@@ -229,6 +254,9 @@ public class CompanySolvencySystem : ISimulationSystem
         ref var target = ref world.Get<Office>(candidate);
         target.IsClosed = true;
         target.SeatsUsed = 0;
+
+        // P1g: a restructure closes an office, and `office_closed` is the fact that states one.
+        economy.Emit(new OfficeClosed(CompanyAccountService.NetworkIdOf(world, candidate)));
         return true;
     }
 
@@ -258,8 +286,17 @@ public class CompanySolvencySystem : ISimulationSystem
         }
         foreach (var posting in postings)
         {
-            if (world.IsAlive(posting))
-                world.Destroy(posting);
+            if (!world.IsAlive(posting))
+                continue;
+
+            // P1g: liquidation destroys the company's postings, so their documents have to go with them —
+            // `Removed` is the half of the closure fact that says "gone", not "full".
+            economy.Emit(new JobPostingClosed(
+                world.Has<NetworkId>(posting) ? world.Get<NetworkId>(posting).Value : 0UL,
+                CompanyAccountService.NetworkIdOf(world, company),
+                tick,
+                Removed: true));
+            world.Destroy(posting);
         }
 
         var applications = new List<Entity>();
@@ -271,8 +308,18 @@ public class CompanySolvencySystem : ISimulationSystem
         });
         foreach (var application in applications)
         {
-            if (world.IsAlive(application))
-                world.Get<JobApplication>(application).Status = ApplicationStatus.Rejected;
+            if (!world.IsAlive(application))
+                continue;
+
+            ref var live = ref world.Get<JobApplication>(application);
+            live.Status = ApplicationStatus.Rejected;
+            economy.Emit(new JobApplicationResolved(
+                live.Id,
+                CompanyAccountService.NetworkIdOf(world, live.JobPosting),
+                CompanyAccountService.NetworkIdOf(world, company),
+                ApplicationStatus.Rejected.ToString(),
+                "company-liquidated",
+                tick));
         }
 
         // 2. Separate employees and create severance/arrears claims.
@@ -422,14 +469,20 @@ public class CompanySolvencySystem : ISimulationSystem
 
         // 4. Close offices.
         var officeQuery = new QueryDescription().WithAll<Office>();
-        world.Query(in officeQuery, (ref Office office) =>
+        var closedOffices = new List<Entity>();
+        world.Query(in officeQuery, (Entity entity, ref Office office) =>
         {
             if (office.Company == company)
             {
                 office.IsClosed = true;
                 office.SeatsUsed = 0;
+                closedOffices.Add(entity);
             }
         });
+
+        // P1g: liquidation closes every office of the company, and that has to be stated for each of them.
+        foreach (var office in closedOffices)
+            economy.Emit(new OfficeClosed(CompanyAccountService.NetworkIdOf(world, office)));
 
         account.Arrears = Money.Zero;
         account.State = CompanySolvency.Bankrupt;
