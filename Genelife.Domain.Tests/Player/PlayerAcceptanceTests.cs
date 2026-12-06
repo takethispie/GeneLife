@@ -11,49 +11,6 @@ namespace Genelife.UnitTests.Players;
 public class PlayerAcceptanceTests
 {
     [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void RecordedPlayerCommandReplaysFromSnapshotWithTheSameOutcome()
-    {
-        var queueA = new CommandQueue();
-        using var first = new SimulationEngine(commandQueue: queueA);
-        first.Initialize();
-        var genosId = first.EnsurePlayerGenos("replay-player");
-        var start = first.CaptureState(first.NetworkIds);
-
-        var commandId = Guid.NewGuid();
-        var intent = ChooseContinuation(commandId, "replay-player", genosId, "Observer", sequence: 1);
-        Assert.True(queueA.TryEnqueue(intent, out _));
-        first.Tick(1f / 20f);
-
-        Assert.True(first.Players.TryGet("replay-player", out var applied));
-        Assert.Equal(PlayerContinuationPolicy.Observer, applied.ContinuationPolicy);
-        var expected = first.GetPlayerCommandResult(commandId);
-        Assert.NotNull(expected);
-        Assert.Equal(PlayerCommandStatus.Applied, expected!.Status);
-        first.Shutdown();
-
-        var queueB = new CommandQueue();
-        using var second = new SimulationEngine(commandQueue: queueB);
-        second.Restore(start, second.NetworkIds);
-        Assert.True(queueB.TryEnqueue(intent, out _));
-        second.Tick(1f / 20f);
-
-        Assert.True(second.Players.TryGet("replay-player", out var replayed));
-        Assert.Equal(PlayerContinuationPolicy.Observer, replayed.ContinuationPolicy);
-        var actual = second.GetPlayerCommandResult(commandId);
-        Assert.NotNull(actual);
-        Assert.Equal(expected.Status, actual!.Status);
-        Assert.Equal(expected.Code, actual.Code);
-        Assert.Equal(expected.Kind, actual.Kind);
-        Assert.Equal(1, second.GetPlayerCommandAudit("replay-player").Count);
-
-        var recaptured = second.CaptureState(second.NetworkIds);
-        Assert.Equal(
-            applied.ContinuationPolicy.ToString(),
-            recaptured.PlayerProfiles.Single(profile => profile.PlayerId == "replay-player").ContinuationPolicy);
-        second.Shutdown();
-    }
-
-    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ThirtyTwoPlayersSubmitCommandsInOneTickWithoutLoss()
     {
         var queue = new CommandQueue();

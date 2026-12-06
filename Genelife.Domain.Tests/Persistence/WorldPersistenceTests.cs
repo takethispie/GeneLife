@@ -65,7 +65,7 @@ public class WorldPersistenceTests
         Assert.Equal(editRevisionBefore, state.Map.EditRevision);
 
         using var restored = new SimulationEngine();
-        restored.Restore(state, restored.NetworkIds);
+        restored.Restore(state, new LoadedEntityState(), restored.NetworkIds);
 
         var storeAfter = restored.MapContext!.Generated.ChunkStore!;
         Assert.Equal(editRevisionBefore, storeAfter.EditRevision);
@@ -100,7 +100,7 @@ public class WorldPersistenceTests
         Assert.Contains(state.Map.BakedChunks, baked => baked.Cx == chunk.Cx && baked.Cy == chunk.Cy);
 
         using var restored = new SimulationEngine();
-        restored.Restore(state, restored.NetworkIds);
+        restored.Restore(state, new LoadedEntityState(), restored.NetworkIds);
 
         var storeAfter = restored.MapContext!.Generated.ChunkStore!;
         Assert.Equal(bytesBefore, storeAfter.BakedRecord(chunk)!.Bytes.ToArray());
@@ -180,7 +180,7 @@ public class WorldPersistenceTests
         ApplyPaint(restoredEngine, new MapBounds(-40, -40, 23, 23), TileFlags.Land);
         var state = JsonRoundTrip(restoredEngine.CaptureState(restoredEngine.NetworkIds));
         using var reloaded = new SimulationEngine();
-        reloaded.Restore(state, reloaded.NetworkIds);
+        reloaded.Restore(state, new LoadedEntityState(), reloaded.NetworkIds);
         Warmplain(reloaded);
         var withStore = MeasureTick(reloaded);
 

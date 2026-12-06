@@ -54,9 +54,10 @@ internal sealed class RestoreEconomyState : RestoreStep
     public void Apply()
     {
         var state = Restored.State;
+        var entities = Restored.Entities;
         var networkIds = Restored.NetworkIds;
 
-        if (!state.HousingMigrated && state.Households.Count == 0)
+        if (!state.HousingMigrated && entities.Households.Count == 0)
         {
             var assigner = new HouseholdAssigner(world!, networkIds, economy);
             assigner.AssignExistingHomeless(state.RandomSeed, state.Tick);

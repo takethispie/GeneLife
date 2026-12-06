@@ -116,9 +116,10 @@ public class IncrementalSnapshotCaptureTests
             // Reference: one whole-world capture, the thing the periodic save must not do.
             engine.CaptureState(registry);
             var sw = Stopwatch.StartNew();
-            var state = engine.CaptureState(registry);
+            // P2: the payload carries no entity collection, so the whole-world capture is timed and not
+            // counted; that the incremental path walked every entity is proved by its own slice count below.
+            engine.CaptureState(registry);
             sw.Stop();
-            Assert.Equal(genoses, state.Genoses.Count);
 
             // The periodic path: one slice per tick, driven exactly as the loop drives it.
             engine.SnapshotSliceEntities = SliceEntities;
@@ -132,7 +133,6 @@ public class IncrementalSnapshotCaptureTests
             Assert.True(capture.IsCompleted, "The incremental capture never completed.");
             var snapshot = capture.Result;
             Assert.NotNull(snapshot);
-            Assert.Equal(genoses, snapshot!.State.Genoses.Count);
 
             return (sw.Elapsed.TotalMilliseconds, snapshot.WorstSliceMilliseconds, snapshot.Slices);
         }

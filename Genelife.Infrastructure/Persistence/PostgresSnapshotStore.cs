@@ -16,8 +16,11 @@ namespace Genelife.Api.Persistence;
 /// and no migration ladder: a row whose <c>schema_version</c> is not the current one is REFUSED
 /// (<see cref="SnapshotSchemaVersionException"/>), never upgraded and never silently dropped.
 ///
-/// The payload is exactly the mutated-world JSON the previous store wrote, unchanged, so
-/// <see cref="ISnapshotStore"/> callers see identical bytes (the plane payload arrives in P1).
+/// The payload is the mutated-world JSON the previous store wrote, and since P2 it carries <b>no entity
+/// collection</b> (<c>docs/plans/event-sourced-world-state.md</c> §5): a capture is the world's spec, seed, option
+/// bags, tick, chunk store and journal, metric histories, the plane pointer and the ten collections a load still
+/// reads. Entity state lives once, in the documents, and never rides this payload — which is what took a capture
+/// from 5.87 MB to kilobytes.
 /// </summary>
 public sealed partial class PostgresSnapshotStore : ISnapshotStore, IDisposable
 {

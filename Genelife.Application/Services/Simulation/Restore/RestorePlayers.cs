@@ -54,10 +54,11 @@ internal sealed class RestorePlayers : RestoreStep
     public void Apply()
     {
         var state = Restored.State;
+        var entities = Restored.Entities;
         var genosEntities = Restored.Genoses;
 
         playerRegistry.Clear();
-        foreach (var persisted in state.PlayerProfiles)
+        foreach (var persisted in entities.PlayerProfiles)
         {
             Entity genos = Entity.Null;
             if (persisted.GenosNetworkId != 0 &&
@@ -90,7 +91,7 @@ internal sealed class RestorePlayers : RestoreStep
         }
 
         socialGraph.Restore(new Genelife.Social.SocialGraphSnapshot(
-            state.SocialEdges.Select(edge => new Genelife.Social.SocialEdge
+            entities.SocialEdges.Select(edge => new Genelife.Social.SocialEdge
             {
                 FromPlayerId = edge.FromPlayerId,
                 ToPlayerId = edge.ToPlayerId,
@@ -98,7 +99,7 @@ internal sealed class RestorePlayers : RestoreStep
                 SinceTick = edge.SinceTick,
                 Source = edge.Source
             }).ToArray(),
-            state.SocialRequests.Select(request => new Genelife.Social.SocialRequest
+            entities.SocialRequests.Select(request => new Genelife.Social.SocialRequest
             {
                 Id = request.Id,
                 FromPlayerId = request.FromPlayerId,
@@ -110,7 +111,7 @@ internal sealed class RestorePlayers : RestoreStep
             }).ToArray(),
             socialGraph.Reports())
         {
-            Restrictions = state.SocialRestrictions.Select(restriction =>
+            Restrictions = entities.SocialRestrictions.Select(restriction =>
                 new Genelife.Social.SocialRestriction(
                     restriction.ActionId,
                     restriction.PlayerId,
@@ -122,7 +123,7 @@ internal sealed class RestorePlayers : RestoreStep
                     restriction.CreatedTick)).ToArray()
         });
 
-        socialPrivacy?.Restore(state.SocialSettings.Select(setting =>
+        socialPrivacy?.Restore(entities.SocialSettings.Select(setting =>
             new Genelife.Social.SocialPrivacySetting(
                 setting.PlayerId,
                 setting.ShowDisplayName,

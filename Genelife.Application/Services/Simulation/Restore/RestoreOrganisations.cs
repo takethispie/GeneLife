@@ -54,6 +54,7 @@ internal sealed class RestoreOrganisations : RestoreStep
     public void Apply()
     {
         var state = Restored.State;
+        var entities = Restored.Entities;
         var networkIds = Restored.NetworkIds;
         var genosEntities = Restored.Genoses;
         var companyEntities = Restored.Companies;
@@ -62,7 +63,7 @@ internal sealed class RestoreOrganisations : RestoreStep
         var schoolEntities = Restored.Schools;
 
 
-        foreach (var company in state.Companies)
+        foreach (var company in entities.Companies)
         {
             var entity = world!.Create(new CompanyName(company.Name));
             var networkId = new NetworkId(company.NetworkId);
@@ -95,7 +96,7 @@ internal sealed class RestoreOrganisations : RestoreStep
             world.Add(entity, account);
         }
 
-        foreach (var office in state.Offices)
+        foreach (var office in entities.Offices)
         {
             if (!companyEntities.TryGetValue(office.CompanyNetworkId, out var company))
                 continue;
@@ -112,7 +113,7 @@ internal sealed class RestoreOrganisations : RestoreStep
             officeEntities[office.NetworkId] = entity;
         }
 
-        foreach (var posting in state.Postings)
+        foreach (var posting in entities.Postings)
         {
             if (!companyEntities.TryGetValue(posting.CompanyNetworkId, out var company))
                 continue;

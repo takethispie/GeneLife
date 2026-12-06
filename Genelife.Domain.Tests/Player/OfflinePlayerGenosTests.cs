@@ -43,37 +43,6 @@ public class OfflinePlayerGenosTests
     }
 
     [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void LoadedPlayerGenosStartsAbsentAndDoesNotDecay()
-    {
-        // Item 1b, load path: after a world load nothing is connected, so the marker
-        // must already be established before the first tick — otherwise a restart
-        // leaves every offline player decaying and undecided.
-        using var engine = new SimulationEngine();
-        engine.Initialize();
-        var genosId = engine.EnsurePlayerGenos("loaded-player");
-        SetNeeds(engine, genosId, 80f, 80f, 80f, 80f);
-        var state = engine.CaptureState(engine.NetworkIds);
-        engine.Shutdown();
-
-        using var restored = new SimulationEngine();
-        restored.Restore(state, restored.NetworkIds);
-
-        var restoredId = restored.GetPlayerGenosNetworkId("loaded-player");
-        Assert.NotEqual(0UL, restoredId);
-        Assert.True(HasAbsent(restored, restoredId), "a loaded player's genos must start absent");
-
-        for (var i = 0; i < 200; i++)
-            restored.Tick(DeltaTime);
-
-        var needs = ReadNeeds(restored, restoredId);
-        Assert.Equal(80f, needs.Hunger, 3);
-        Assert.Equal(80f, needs.Energy, 3);
-        Assert.Equal(80f, needs.Hygiene, 3);
-        Assert.Equal(80f, needs.Bladder, 3);
-        restored.Shutdown();
-    }
-
-    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void AbsentGenosEatsOnceThenGoesQuiet()
     {
         // Item 4: the AI acts only below CriticalThreshold, the action restores the

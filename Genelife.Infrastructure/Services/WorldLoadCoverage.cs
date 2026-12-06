@@ -14,9 +14,9 @@ public enum LoadCarrier
     Document,
 
     /// <summary>
-    /// The world snapshot's entity collection. Every one of these is a P2 debt: the blob stops carrying
-    /// entity state there, and a component still reading it will make the load refuse instead of coming
-    /// back as a default.
+    /// The world snapshot's entity collection. Only <c>PendingRevenue</c> is still one after P2: the blob stopped
+    /// carrying entity state in this phase, and a component still reading it would make the load refuse instead of
+    /// coming back as a default.
     /// </summary>
     Snapshot,
 
@@ -55,12 +55,13 @@ public sealed record EntityLoadCoverage(
 /// </para>
 ///
 /// <para>
-/// <b>What is still snapshot-sourced, and why</b> — each <see cref="EntityLoadCoverage.Note"/> says it:
-/// the document does not exist yet (P2), or the facts that exist do not cover the fields the ECS entity
-/// needs (debt, arrears, last-paid ticks are engine-internal values no fact states), so a document would
-/// need a checkpoint extension of its own. Those are the honest gaps, not an oversight: the loader is
-/// wired and guarded for the types it produces, and the rest are declared so P2 cannot move them
-/// silently.
+/// <b>What is still snapshot-sourced, and why</b> — each <see cref="EntityLoadCoverage.Note"/> says it: the document
+/// does not exist yet, or the facts that exist do not cover the fields the ECS entity needs, so a document would need a
+/// checkpoint extension of its own. Since P2 that list is short and named: <c>PendingRevenue</c> on the company entry is
+/// the one component a load still reads from the snapshot. Every other entry's components come from documents, or are
+/// derived at load. <see cref="EntityLoadCoverage.SnapshotCollection"/> names the saved collection only where one still
+/// stands in; the 22 collections P2 removed say so in as many words, so the table cannot claim a carrier the save no
+/// longer has.
 /// </para>
 /// </summary>
 public static class WorldLoadCoverage
@@ -83,7 +84,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "genos",
             "GenosDocument",
-            "PersistedWorldState.Genoses (written, NOT read since P1c)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("NetworkId", "GenosDocument (genos_created)"),
                 Document("GenName", "GenosDocument (genos_created)"),
@@ -114,8 +115,8 @@ public static class WorldLoadCoverage
                 Document("BirthRecord", "GenosDocument (birth_recorded)"),
             ],
             "P1c: every genos component is produced by GenosDocument and the 600-tick checkpoint, and the " +
-            "loader reads no genos field from the world snapshot — the blob's genoses collection is still " +
-            "written (P2 removes it) but is no longer read at load. Two components that used to be declared " +
+            "loader reads no genos field from the world snapshot — the save carried no genos record after P2, and this " +
+            "load reads no genos field from it at all. Two components that used to be declared " +
             "here are the household family's, not the genos's: HouseholdMember and Residence are restored by " +
             "RestoreHousing from the household documents' member lists (P1d), and no load path reads them off " +
             "the genos record (see the household-membership entry). A document whose creation fact " +
@@ -125,7 +126,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "company",
             "CompanyDocument",
-            "PersistedWorldState.Companies (written, NOT read since P1g)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("NetworkId", "CompanyDocument (company_created)"),
                 Document("CompanyName", "CompanyDocument (company_created)"),
@@ -137,8 +138,8 @@ public static class WorldLoadCoverage
                 Snapshot("PendingRevenue", "PersistedWorldState.PendingRevenue — COMPANY-scoped and kept in the snapshot on purpose; see the note"),
             ],
             "P1g: every company component is produced by CompanyDocument and the facts its projection folds, and " +
-            "the loader reads no company field from the world snapshot — the blob's companies collection is still " +
-            "written (P2 removes it) but is no longer read at load. The account is the family's hard half and it is " +
+            "the loader reads no company field from the world snapshot — the save carried no company record after P2, and this " +
+            "load reads none of it. The account is the family's hard half and it is " +
             "folded two ways: the BALANCE is a fold of ledger legs (CompanyAccountService is the single mutation " +
             "point and writes a ledger entry for every debit and credit, and FinanceLedger.Sink emits it), and the " +
             "cycle figures are deltas from the facts that carry the amount plus after-values from the two facts that " +
@@ -154,7 +155,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "household",
             "HouseholdDocument",
-            "PersistedWorldState.Households (written, NOT read since P1d)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("NetworkId", "HouseholdDocument (household_formed)"),
                 Document("HouseholdHead", "HouseholdDocument (household_formed / household_head_changed / household_member_joined)"),
@@ -168,8 +169,8 @@ public static class WorldLoadCoverage
                 Document("HouseholdMemberCount", "HouseholdDocument (its member list: household_member_joined / household_member_left / child_born)"),
             ],
             "P1d: every household component is produced by HouseholdDocument and the facts its projection folds, " +
-            "and the loader reads no household field from the world snapshot — the blob's households collection " +
-            "is still written (P2 removes it) but is no longer read at load. HouseholdMemberCount is derived " +
+            "and the loader reads no household field from the world snapshot — the save carried no household record " +
+            "after P2, and this load reads none of it. HouseholdMemberCount is derived " +
             "from the document's member list, which is the same list HouseholdRegistry.MemberCount counts. " +
             "P1e resolved the two halves P1d left here: the unit's rent tier is a HousingUnitDocument column " +
             "(housing_unit_built / housing_unit_updated) and HouseholdMeter has its own document — see the " +
@@ -180,7 +181,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "household membership",
             "HouseholdDocument (its member list)",
-            "PersistedWorldState.HouseholdMembers (written, NOT read since P1d)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("HouseholdMember", "HouseholdDocument member list (household_member_joined / child_born / household_head_changed / household_member_left)"),
                 Document("Residence", "HouseholdDocument (the member's household's unit) + the member list; the restore's registry rebuild derives the per-genos cache exactly as before"),
@@ -195,7 +196,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "property",
             "PropertyDocument",
-            "PersistedWorldState.Properties (written, NOT read since P1e)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("NetworkId", "PropertyDocument (property_created)"),
                 Document("Property", "PropertyDocument (property_created / property_updated / maintenance_paid / maintenance_skipped)"),
@@ -204,8 +205,8 @@ public static class WorldLoadCoverage
                 Derived("Property.IsShelter", "the creation fact's tier: every creation site sets the flag to exactly Tier == Shelter"),
             ],
             "P1e: every property component is produced by PropertyDocument and the facts its projection folds, " +
-            "and the loader reads no property field from the world snapshot — the blob's properties collection is " +
-            "still written (P2 removes it) but is no longer read at load. UnitCount is derived on purpose (it is " +
+            "and the loader reads no property field from the world snapshot — the save carried no property record " +
+            "after P2 and this load reads none of it. UnitCount is derived on purpose (it is " +
             "the membership function of the unit documents, and HousingRegistry.Rebuild overwrites it with " +
             "exactly that count), and IsShelter with it. The property's Condition is monthly " +
             "(maintenance_paid / maintenance_skipped carry the after-value) and never a checkpoint row."),
@@ -226,7 +227,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "housing unit",
             "HousingUnitDocument",
-            "PersistedWorldState.HousingUnits (written, NOT read since P1e)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("NetworkId", "HousingUnitDocument (housing_unit_built)"),
                 Document("HousingUnit", "HousingUnitDocument (housing_unit_built / housing_unit_updated / unit_condition_assessed / unit_condemned / home_purchased / home_sold)"),
@@ -237,8 +238,8 @@ public static class WorldLoadCoverage
                 Derived("HousingUnit.OccupantCount", "the occupying household document's member list (HousingRegistry.MoveIn derives the same)"),
             ],
             "P1e: every unit component is produced by HousingUnitDocument and the facts its projection folds, and " +
-            "the loader reads no unit field from the world snapshot — the blob's housingUnits collection is still " +
-            "written (P2 removes it) but is no longer read at load. IsVacant and OccupantCount are derived on " +
+            "the loader reads no unit field from the world snapshot — the save carried no unit record after P2 " +
+            "and this load reads none of it. IsVacant and OccupantCount are derived on " +
             "purpose: both are membership functions of the household facts and both are overwritten by " +
             "HousingRegistry.Rebuild on every restore, so a column would be a second answer to a question the " +
             "registry owns. The unit's Condition is monthly (unit_condition_assessed, maintenance_paid / " +
@@ -247,7 +248,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "household meter",
             "HouseholdMeterDocument (keyed by the household it is attached to)",
-            "PersistedWorldState.HouseholdMeters (written, NOT read since P1e)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("HouseholdNetworkId", "HouseholdMeterDocument.HouseholdNetworkId (the meter has no network id of its own; utility_meter_read)"),
                 Document("HouseholdMeter", "HouseholdMeterDocument (utility_meter_read monthly / utility_bill_paid / utility_arrears_recorded / utility_service_cut_off)"),
@@ -264,7 +265,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "relationship",
             "RelationshipDocument",
-            "PersistedWorldState.Relationships (written, NOT read since P1f)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("NetworkId", "RelationshipDocument.RelationshipNetworkId (relationship_formed)"),
                 Document("Relationship", "RelationshipDocument (relationship_formed / relationship_ended; a null EndedTick is a live edge)"),
@@ -274,7 +275,7 @@ public static class WorldLoadCoverage
             ],
             "P1f: every relationship component is produced by RelationshipDocument and the two facts its projection " +
             "folds, and the loader reads no relationship field from the world snapshot — the blob's relationships " +
-            "collection is still written (P2 removes it) but is no longer read at load. Nothing new had to be " +
+            "collection left the save in P2 and is not read at load. Nothing new had to be " +
             "emitted for this family: relationship_formed covers creation and the Partner → ExPartner change, and " +
             "relationship_ended is emitted by every removal path (RemoveEdge, RemoveEdgesForGenos at a death, the " +
             "estate cleanup). Nothing had to be added to the document either: the ended tick looks ambiguous only in " +
@@ -286,7 +287,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "player social state",
             "PlayerDocument (social columns) + SocialRequestDocument + SocialRestrictionDocument",
-            "PersistedWorldState.SocialEdges / SocialRequests / SocialSettings / SocialRestrictions (written, NOT read since P1f)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("SocialEdge", "PlayerDocument.SocialEdges (social_edge_formed / social_edge_removed)"),
                 Document("SocialPrivacy", "PlayerDocument.ShowDisplayName / AllowNearbyForNonFriends / FriendsOnlyMessages (social_settings_changed; SocialSettingsRecorded says a decision was made, so absent means the registry's own defaults)"),
@@ -307,7 +308,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "office",
             "OfficeDocument",
-            "PersistedWorldState.Offices (written, NOT read since P1g)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("NetworkId", "OfficeDocument (office_created)"),
                 Document("Office", "OfficeDocument (office_created / office_updated / office_closed)"),
@@ -316,7 +317,7 @@ public static class WorldLoadCoverage
             ],
             "P1g: every office component is produced by OfficeDocument and the three facts that already existed — " +
             "office_created, office_updated and office_closed — and the loader reads no office field from the world " +
-            "snapshot; the blob's offices collection is still written (P2 removes it) but is no longer read at load. " +
+            "snapshot; the blob's offices collection left the save in P2 and is not read at load. " +
             "What the facts were missing was emitters, not fields: the headquarters CompanyRepository.Add creates for " +
             "a generated company emitted nothing, and neither did the solvency path's closed office nor a " +
             "liquidation's. SeatsUsed is DERIVED on purpose: it is EmployeesInOffice + OpenSeatsForOffice, both " +
@@ -327,7 +328,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "job posting",
             "JobPostingDocument",
-            "PersistedWorldState.Postings (written, NOT read since P1g)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("NetworkId", "JobPostingDocument (job_posting_opened)"),
                 Document("JobPosting", "JobPostingDocument (job_posting_opened / job_seat_reserved / job_seat_released / job_posting_salary_adjusted)"),
@@ -349,7 +350,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "job application",
             "JobApplicationDocument (keyed by the application's own Guid)",
-            "PersistedWorldState.Applications (written, NOT read since P1g)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("JobApplication.Id", "JobApplicationDocument.ApplicationId (job_application_submitted) — the application's own identity, minted at creation"),
                 Document("JobApplication", "JobApplicationDocument (job_application_submitted / job_application_resolved / job_application_removed)"),
@@ -368,7 +369,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "loan",
             "LoanDocument (keyed by LoanId)",
-            "PersistedWorldState.Loans (written, NOT read since P1g)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("Loan.LoanId", "LoanDocument.LoanId (loan_issued)"),
                 Document("Loan", "LoanDocument (loan_issued / loan_payment_made / loan_payment_missed / loan_defaulted)"),
@@ -384,7 +385,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "pregnancy",
             "PregnancyDocument",
-            "PersistedWorldState.Pregnancies (written, NOT read since P1n)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("NetworkId", "PregnancyDocument.PregnancyNetworkId (pregnancy_started)"),
                 Document("Pregnancy", "PregnancyDocument (pregnancy_started / pregnancy_progressed / pregnancy_lost / pregnancy_cancelled / birth_recorded)"),
@@ -395,8 +396,8 @@ public static class WorldLoadCoverage
                 Derived("Pregnancy.ChildrenExpected", "one, which every creation site sets and nothing moves"),
             ],
             "P1n: every pregnancy component is produced by PregnancyDocument and the facts its projection folds, and the " +
-            "loader reads no pregnancy field from the world snapshot — the blob's pregnancies collection is still " +
-            "written (P2 removes it) but is no longer read at load. What the family was missing was not a document " +
+            "loader reads no pregnancy field from the world snapshot — the save carried no pregnancy record after P2 " +
+            "and this load reads none of it. What the family was missing was not a document " +
             "(it existed) but facts: pregnancy_started carried no HealthAtConception and nothing stated the monthly " +
             "care at all, so five columns had no writer — pregnancy_started now states the health at conception, and " +
             "pregnancy_progressed carries the month's after-values (care paid and owed, months, missed months, " +
@@ -409,7 +410,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "estate",
             "EstateDocument",
-            "PersistedWorldState.EstateQueue (written, NOT read since P1n)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("EstateRequest.Genos", "EstateDocument.DeceasedNetworkId (estate_settlement_requested) resolved against GenosDocument; an estate whose genos has no document refuses"),
                 Document("EstateRequest", "EstateDocument (estate_settlement_requested states the whole request; estate_settled closes it)"),
@@ -424,12 +425,12 @@ public static class WorldLoadCoverage
             "(household, unit, owned unit, name, age, cause, both arrears in cents, and the heir list), because none of " +
             "it is derivable at load: the heirs are resolved after the partnerships have ended and the arrears are read " +
             "once, at the death, as the estate's debts. The summary columns the settlement writes are the settlement's " +
-            "own facts. The blob's estateQueue collection is still written (P2 removes it) but is no longer read."),
+            "own facts. The blob's estateQueue collection left the save in P2 and is not read at load."),
 
         new EntityLoadCoverage(
             "trust",
             "TrustDocument",
-            "PersistedWorldState.Trusts (written, NOT read since P1n)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("NetworkId", "TrustDocument.TrustNetworkId (trust_opened)"),
                 Document("TrustAccount", "TrustDocument (trust_opened / trust_guardian_reassigned)"),
@@ -438,8 +439,8 @@ public static class WorldLoadCoverage
                 Derived("TrustAccount.Balance", "the ledger fold: trust_opened states the opening balance the deposit leg funded (that leg is written before the trust exists), and each TrustRelease leg subtracts the money that left — TrustService is the single writer and writes a leg for every movement"),
             ],
             "P1n: every trust component is produced by TrustDocument and its facts, and the loader reads no trust field " +
-            "from the world snapshot — the blob's trusts collection is still written (P2 removes it) but is no longer " +
-            "read. THE BALANCE IS THE PHASE'S FINDING and it was already event-sourced: TrustService is the single writer " +
+            "from the world snapshot — the save carried no trust record after P2 and this load reads none of it. " +
+            "THE BALANCE IS THE PHASE'S FINDING and it was already event-sourced: TrustService is the single writer " +
             "of TrustAccount.Balance and it records a ledger entry for every movement, so the trust's money is a fold of " +
             "the legs it is a party to, exactly as a company's cash is (P1g) — the old coverage note's claim that the " +
             "balance accrues per tick was wrong. What the facts were missing: trust_opened carried no ReleaseAgeTicks, " +
@@ -450,7 +451,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "state care",
             "StateCareDocument (keyed by the child it belongs to)",
-            "PersistedWorldState.StateCare (written, NOT read since P1n)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("StateCare", "StateCareDocument (state_care_opened / state_care_closed)"),
                 Document("StateCare.Child", "StateCareDocument.ChildNetworkId resolved against GenosDocument; a placement whose child has no document refuses"),
@@ -471,7 +472,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "family invitation",
             "FamilyInvitationDocument (keyed by the invitation's Guid)",
-            "PersistedWorldState.FamilyInvitations (written, NOT read since P1n)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("FamilyInvitation.Id", "FamilyInvitationDocument.Id (player_invited) — the Guid the world mints and the client answers with"),
                 Document("FamilyInvitation", "FamilyInvitationDocument (player_invited / player_invitation_responded)"),
@@ -493,7 +494,7 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "player profile",
             "PlayerDocument (the profile columns) — no second player document",
-            "PersistedWorldState.PlayerProfiles (written, NOT read since P1n)",
+            "removed by P2 — the save carries no entity collection",
             [
                 Document("PlayerProfile", "PlayerDocument (player_profile_created / player_command_applied / genos_died / player_awaiting_continuation / player_continuation_applied / player_respawn_child_created)"),
                 Document("PlayerProfile.PlayerId", "PlayerDocument.Id — the document's identity IS the player id, which is why the profile folds here"),

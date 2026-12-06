@@ -4173,7 +4173,11 @@ private readonly NetworkIdRegistry networkIds = new();
     /// has no world (or a caller that has not resolved one), which restores exactly as it did before.
     /// </para>
     /// </summary>
-    public void Restore(PersistedWorldState state, NetworkIdRegistry networkIds, TileFlags[]? plane = null)
+    public void Restore(
+        PersistedWorldState state,
+        LoadedEntityState entities,
+        NetworkIdRegistry networkIds,
+        TileFlags[]? plane = null)
     {
         // The world is marked running half-way through the restore (Initialize sets it), so a
         // tick arriving after that point would queue for the write lock the restore is holding
@@ -4193,7 +4197,7 @@ private readonly NetworkIdRegistry networkIds = new();
         bootPlane = plane;
         try
         {
-            RestoreCore(state, networkIds);
+            RestoreCore(state, entities, networkIds);
         }
         finally
         {
@@ -4212,7 +4216,7 @@ private readonly NetworkIdRegistry networkIds = new();
         state.Map.Width > 0 &&
         state.Map.Height > 0;
 
-    private void RestoreCore(PersistedWorldState state, NetworkIdRegistry networkIds)
+    private void RestoreCore(PersistedWorldState state, LoadedEntityState entities, NetworkIdRegistry networkIds)
     {
         // Read and validate the saved world's spec BEFORE building anything. The read is cheap
         // (the save carries a spec, not tiles) and it is where a save from another generator is
@@ -4258,8 +4262,9 @@ private readonly NetworkIdRegistry networkIds = new();
                 state.InheritanceOptions,
                 state.GuardianshipOptions);
             // The rebuild itself is WorldRestore's: one collaborator, called with the world lock
-            // already held (Initialize has just built the world from the saved spec).
-            worldRestore.Restore(state, networkIds, plan);
+            // already held (Initialize has just built the world from the saved spec). The entity rows
+            // come from the loader's documents, not from the save (P2).
+            worldRestore.Restore(state, entities, networkIds, plan);
         }
     }
 

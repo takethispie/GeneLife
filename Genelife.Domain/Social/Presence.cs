@@ -39,7 +39,7 @@ public sealed record SocialPrivacySetting(
 /// <b>P1f: a change here is a fact.</b> <see cref="Set"/> emits <c>social_settings_changed</c> with the
 /// <i>after-values</i> of the three flags; the fold writes them onto the player's document, and the loader
 /// restores this registry from those documents rather than from the world snapshot's <c>socialSettings</c>
-/// collection (which is still written and no longer read).
+/// collection, which the save no longer carries (P2).
 /// </para>
 ///
 /// <para>

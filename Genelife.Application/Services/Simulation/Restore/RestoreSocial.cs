@@ -53,11 +53,11 @@ internal sealed class RestoreSocial : RestoreStep
     /// <summary>Applies this step; the caller holds the world write lock.</summary>
     public void Apply()
     {
-        var state = Restored.State;
+        var entities = Restored.Entities;
         var networkIds = Restored.NetworkIds;
         var genosEntities = Restored.Genoses;
 
-        foreach (var persisted in state.Relationships)
+        foreach (var persisted in entities.Relationships)
         {
             if (!genosEntities.TryGetValue(persisted.FromGenosNetworkId, out var from) ||
                 !genosEntities.TryGetValue(persisted.ToGenosNetworkId, out var to))
@@ -90,7 +90,7 @@ internal sealed class RestoreSocial : RestoreStep
             networkIds.AllocateWithValue(edge, relationshipNetworkId);
         }
 
-        foreach (var persisted in state.Pregnancies)
+        foreach (var persisted in entities.Pregnancies)
         {
             if (!Enum.TryParse<PregnancyStatus>(persisted.Status, out var status))
                 throw new InvalidOperationException(
@@ -136,7 +136,7 @@ internal sealed class RestoreSocial : RestoreStep
             networkIds.AllocateWithValue(pregnancy, pregnancyNetworkId);
         }
 
-        foreach (var persisted in state.Trusts)
+        foreach (var persisted in entities.Trusts)
         {
             if (!genosEntities.TryGetValue(persisted.BeneficiaryNetworkId, out var beneficiary))
                 throw new InvalidOperationException(
@@ -163,7 +163,7 @@ internal sealed class RestoreSocial : RestoreStep
             networkIds.AllocateWithValue(trust, trustNetworkId);
         }
 
-        foreach (var persisted in state.StateCare)
+        foreach (var persisted in entities.StateCare)
         {
             if (!genosEntities.TryGetValue(persisted.ChildNetworkId, out var child))
                 throw new InvalidOperationException(
