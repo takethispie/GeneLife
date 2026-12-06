@@ -231,6 +231,7 @@ public class SimulationEngine : IDisposable
 
     /// <summary>The player-facing read models: presence, appearance pages, causes, payslips, interior plans, households, the player overview/lives/life pages, invitations and the action catalogue.</summary>
     private readonly PlayerQueries playerQueries;
+    private readonly HouseholdLedgerQueries householdLedgerQueries;
 
     /// <summary>The family read models: the family status page and its health/performance views, pregnancies, children, guardianships, household composition, the family genos pages, relationships and the attraction explanation.</summary>
     private readonly FamilyQueries familyQueries;
@@ -351,6 +352,7 @@ private readonly NetworkIdRegistry networkIds = new();
         lifecycleQueries = new LifecycleQueries(this);
         familyQueries = new FamilyQueries(this);
         playerQueries = new PlayerQueries(this);
+        householdLedgerQueries = new HouseholdLedgerQueries(this);
         housingQueries = new HousingQueries(this);
         economyQueries = new EconomyQueries(this);
         dayTimelineQueries = new DayTimelineQueries(this);
@@ -3454,6 +3456,19 @@ private readonly NetworkIdRegistry networkIds = new();
         using (ReadLock()) 
         {
             return playerQueries.BuildPlayerHousehold(genosNetworkId);
+        }
+    }
+
+    /// <summary>
+    /// The household ledger (item 67): the caller's own household as the M03 screen reads it — header,
+    /// members, the month's money, the dwelling, the pantry, the lineage record and the continuity rule.
+    /// <c>null</c> when the genos does not exist, is not alive, or belongs to no household.
+    /// </summary>
+    public HouseholdLedgerStatus? BuildHouseholdLedger(ulong genosNetworkId)
+    {
+        using (ReadLock())
+        {
+            return householdLedgerQueries.Build(genosNetworkId);
         }
     }
 
