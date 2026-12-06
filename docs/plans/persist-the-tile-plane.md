@@ -85,6 +85,34 @@ add **gigabytes** and make 0003 worse, not better. Therefore:
 - the plane is **written when it changes** — at creation, and after a compaction that changes the
   baked set — not on every capture.
 
+**3.2b The event store is the third consumer of that one disk budget.** Moving to one database also
+puts Marten's event store on the same disk as the snapshots and the plane, and it grows on its own
+schedule. Measured on the dev database today: **`mt_events` is 52 MB holding 129 160 rows** (~400 B
+per event) for a world of ~2 500 genoses — dominated by `rent_paid` (94 325 rows), then `rent_missed`
+(4 971), `utility_service_cut_off` (4 682), `relationship_formed` (3 478), `genos_created` (2 504),
+`tenancy_started`/`household_relocated` (2 225 each), `unemployment_started` (1 379),
+`genos_died`/`estate_settlement_requested` (1 088 each). Rent is a daily posting and a game day is
+9 600 ticks ≈ 8 minutes at 20 ticks/s, so a town this size emits **~10 000 events per hour ≈ 4 MB/hour**
+into a table with no archival configured at all (`Program.cs` registers eight inline projections and
+nothing under `opts.Events`).
+
+That matters here for one reason: **a retention policy that prunes snapshots and not events is half
+a policy.** The snapshot blob grows ~1 GB/hour without pruning, the event table ~4 MB/hour without
+archival, and the plane once at 10–20 MB. All three share one disk from P3 onward, so all three need a
+stated policy.
+
+What is safe to compact: the eight projections are `ProjectionLifecycle.Inline`, so every document is
+already current at the moment the event is appended — the API reads documents, never the log. The
+event rows are the audit trail, not the source of a query. Marten 9.62 has archival for exactly this:
+`opts.Events.UseArchivedStreamPartitioning` plus `IEventStorage.ArchiveStream` / `ArchiveStreamFunction`
+(verify the exact surface against the version in use before implementing), which moves archived events
+into a partition that can be dropped to reclaim the space.
+
+**The honest trade:** once events are archived away, a projection can no longer be rebuilt from the
+full event history — a rebuild after that comes from the save, not from the log. That is a real loss
+of replayability, and it is the price of a bounded database; it goes in the decision record, not in a
+footnote.
+
 **3.3 Boot path.** Read and validate the spec (already happens before anything is built) → resolve the
 plane by world identity → verify its digest and dimensions → decode straight into the dense array,
 then replay baked chunks and journal deltas exactly as restore does today. **Generation is skipped
@@ -126,6 +154,12 @@ free of it. Exit: the store's growth per snapshot is unchanged from today, and t
 once for a world, not once per capture. Do this **before** any P2 deployment is called a win,
 otherwise the boot gets fast and the disk gets worse.
 
+**P3b — compact the event store.** State and implement the archival policy for `mt_events`: what is
+archived (per stream, by tick, or by world identity), when it runs, and what dropping the archived
+partition reclaims. Exit: after a long run, `mt_events` is bounded by the stated policy while the
+documents the API reads stay complete, and the loss of full-history replay is written down as a
+consequence rather than discovered later.
+
 **P4 — edits, compaction and rewrite policy.** Decide and implement when the stored plane is rewritten
 (compaction crossing the 512-delta threshold, a terrain edit burst, or a periodic bake), so the plane
 and the journal never drift. Exit: a world edited heavily then restarted decodes a plane that still
@@ -147,6 +181,9 @@ decision record.
   them serves a tile, and none of them quietly invents a different world.
 - **The snapshot store does not get worse.** Per-snapshot size is unchanged and the plane is written
   once per world identity — measured against the same store that ticket 0003 measures.
+- **One disk, three budgets, all bounded.** After a sustained run, the snapshot table, the plane table
+  and `mt_events` are each within their stated policy, measured as table sizes before and after — not
+  as an assertion, and not as a policy that names only the snapshots.
 - **Edits survive the round trip.** A world with journal deltas and baked chunks restores to a base
   plus its edits, not to a base alone.
 
@@ -161,6 +198,10 @@ decision record.
 - **Boot memory.** Decoding allocates the 256 MB plane; today's banded generation peaks higher
   (~1.28 GB with six band working sets), so this should not raise the peak — P5 measures it rather
   than assuming.
+- **Compacting events costs replayability.** Archiving `mt_events` is what stops the third unbounded
+  table, and it also means a projection can never again be rebuilt from full history — a rebuild comes
+  from the save instead. That is a capability given up for a bounded disk, and it belongs in the
+  decision record rather than being noticed the first time someone wants a replay.
 - **Deleting the saves is an act, not a fallback.** P0 wipes every world save once, and a corrupt save
   later is refused rather than repaired — which is only acceptable because a world is regenerable
   from its spec and seed. That is the same trade the owner already accepted twice today, and it must
