@@ -292,9 +292,15 @@ builder.Services.AddMarten(opts =>
 
 // The world snapshot is a table in that same database (P0, docs/plans/event-sourced-world-state.md
 // §3.5): `snapshots` beside the document tables, in Marten's schema, nothing on the filesystem.
+// Retention (P4): every save keeps the newest Persistence:Snapshots:Keep rows — 5 by default — and prunes
+// the rest in its own transaction, so the table is 5 x one capture rather than ~18 MB/hour of them.
+builder.Services.Configure<SnapshotRetentionOptions>(
+    builder.Configuration.GetSection(SnapshotRetentionOptions.SectionName));
 builder.Services.AddSingleton<ISnapshotStore>(provider => new PostgresSnapshotStore(
     provider.GetRequiredService<IDocumentStore>(),
-    connectionString));
+    connectionString,
+    provider.GetRequiredService<IOptions<SnapshotRetentionOptions>>().Value,
+    provider.GetRequiredService<ILogger<PostgresSnapshotStore>>()));
 
 // The world's tile plane is the other table in that database (P1, docs/plans/event-sourced-world-state.md
 // §3.2 and §5): `map_planes`, one row per world identity, beside `snapshots`. It is written when the ground
