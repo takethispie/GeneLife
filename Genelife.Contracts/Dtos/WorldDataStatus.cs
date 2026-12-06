@@ -7,6 +7,14 @@ public sealed class WorldDataStatus
     public long Tick { get; set; }
     public int Year { get; set; }
     public int Month { get; set; }
+
+    /// <summary>
+    /// The in-game day of the month, 1..days-in-month — published so the HUD clock can print the day
+    /// number without restating the calendar's month length (item 43: "show day number only").
+    /// <b>Additive and optional</b>, like every other field here: an old client ignores it, and the
+    /// player's redacted copy keeps it (a day is town time, not money).
+    /// </summary>
+    public int Day { get; set; }
     public bool IsRunning { get; set; }
     public DateTimeOffset CapturedAt { get; set; }
     public List<GenosStatus> Genoses { get; set; } = new();
