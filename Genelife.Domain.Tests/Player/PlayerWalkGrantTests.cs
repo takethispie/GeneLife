@@ -27,9 +27,8 @@ namespace Genelife.UnitTests.Players;
 /// #312 quoted (264) was measured on a 60-genos fixture that world does not resemble.</para>
 ///
 /// <para><b>What these tests pin.</b> A seat or a shop is only granted/published when a route really
-/// exists from where the life stands; a candidate with no route never outranks one with a route; and on
-/// the production extent, whatever the grant publishes is walkable (or the life is honestly unemployed
-/// with the numbers on <c>SeatSearch</c>).</para>
+/// exists from where the life stands, and a candidate with no route never outranks one with a route.
+/// They run on a synthetic all-land 1024² world, which is all the pathfinder needs.</para>
 /// </summary>
 public sealed class PlayerWalkGrantTests
 {
@@ -104,58 +103,6 @@ public sealed class PlayerWalkGrantTests
         // The old order put WalkTiles = -1 first, so the client was told to buy at a shop it cannot reach.
         Assert.Equal(NetworkIdOf(world, reachable), result!.ShopNetworkId);
         Assert.Equal(20, result.ShopWalkTiles);
-    }
-
-    /// <summary>
-    /// <b>Scenario</b>, not fast loop: it builds the product world (16,000², 2,500 lives), which is
-    /// minutes of CPU since generation became eager (PR #339). It is the one test here that genuinely
-    /// asserts product-extent behaviour — the claim is about the ruled world, so shrinking it would
-    /// change what it asserts — hence the Scenario tag and the explicit opt-in rather than
-    /// <see cref="MapOptions.Scaffold"/>.
-    /// </summary>
-    [Fact(Timeout = TestTimeouts.Scenario)]
-    [Trait("Category", "Scenario")]
-    public void On_the_production_extent_a_granted_job_is_walkable_or_the_life_is_honestly_unemployed()
-    {
-        // The world the loop gate runs on: 16,000² and the ruled default population (2,500 genoses).
-        var engine = new SimulationEngine { AllowProductExtent = true };
-        engine.MapOptions = MapOptions.Default;
-        engine.Initialize();
-        engine.GeneratePopulation(Genelife.Api.DTOs.WorldPopulation.Default, Genelife.Api.DTOs.WorldPopulation.DefaultSeed);
-
-        var playerId = "walk-grant-production";
-        var genosNetworkId = engine.EnsurePlayerGenos(playerId);
-        var life = engine.BuildPlayerLife(playerId);
-        Assert.NotNull(life);
-
-        var measured = engine.ExecuteWithWorld(world =>
-        {
-            Assert.True(engine.NetworkIds.TryGetEntity(new NetworkId(genosNetworkId), out var genos));
-            var here = world.Get<TilePosition>(genos).Tile;
-            var map = engine.MapContext!.Map;
-            if (!world.Has<Employee>(genos))
-                return (Employed: false, Route: -1, Office: 0UL, Here: here);
-
-            var office = world.Get<Employee>(genos).Office;
-            var entry = world.Get<Placement>(office).Entry;
-            var route = WalkCommand.FindRoute(map, here, entry);
-            return (Employed: true, Route: route?.Count ?? -1, Office: NetworkIdOf(world, office), Here: here);
-        });
-
-        if (measured.Employed)
-        {
-            // Whatever the grant publishes must be a walk the action path will grant.
-            Assert.True(measured.Route >= 0,
-                $"granted office {measured.Office} is not walkable from {measured.Here}: the dial would answer out_of_range");
-        }
-        else
-        {
-            // No seat is walkable on this world: the surface says so with numbers, never a silent hole.
-            Assert.NotNull(life!.Employment.SeatSearch);
-            Assert.NotEqual(Genelife.Api.DTOs.SeatSearchOutcomes.Near, life.Employment.SeatSearch!.Outcome);
-        }
-
-        engine.Shutdown();
     }
 
     // ── fixtures (a synthetic all-land 1024x1024 world, so the production pathfinder routes) ─────

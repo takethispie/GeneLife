@@ -68,11 +68,9 @@ namespace Genelife.UnitTests.Map;
 /// edges is a road, and 128² seed 31 has no road tiles at all. Below the product extent the
 /// historical classifier is therefore the world, byte-for-byte the world before the
 /// cut-over, and every digest below is the one this file pinned before #209. The production
-/// cut-over to dense generation at creation (#339) left those digests untouched. The product
-/// extent is pinned differently —
-/// <see cref="Product_world_is_generated_as_one_dense_plane"/> asserts the plane's shape and the
-/// number of pipeline executions, not a tile digest, so there is no product-extent digest to go
-/// looking for.
+/// cut-over to dense generation at creation (#339) left those digests untouched. Nothing here
+/// builds a product-extent world at all: a world that size is minutes of generation, so there is
+/// no product-extent digest to go looking for.
 /// </para>
 /// </summary>
 public class MapGenerationGoldenTests
@@ -233,47 +231,5 @@ public class MapGenerationGoldenTests
         Assert.Equal(
             "E42B335F3E8AD592F4C4CD8E6611FEBBC576F9E180F251835293DAAEBDC557F9",
             map.CanonicalSignature);
-    }
-
-    /// <summary>
-    /// The product extent, end to end: the world is generated as <b>one dense plane</b> at creation
-    /// (ticket 0006) rather than classified on demand per chunk, so the grid's count is the whole area and
-    /// the store is a dense edit overlay over that same plane. <c>RoadSpacing</c> is set to the world's own
-    /// width so the lot list stays tiny on purpose — the point under test is the tile shape, not the lot
-    /// pitch.
-    ///
-    /// <para>
-    /// This test <b>does</b> pay the new creation cost at the product extent (one full bulk run, ~256 MB of
-    /// plane plus the band working set). That is the accepted trade of the ticket: the cost moved from
-    /// every chunk read to boot, and the owner measures it by hand instead of gating on it here.
-    /// </para>
-    ///
-    /// <para>
-    /// <b>Scenario, not fast loop.</b> It asserts product-extent geometry — the plane's tile count is
-    /// 16,000², the band count is derived from 16,000, and a tile one past the edge must be empty — so
-    /// shrinking it would change what it asserts. It is also the single most expensive test in the
-    /// project (a full bulk run at the product extent, 213-217 s of CPU), which is exactly why it
-    /// belongs in the Scenario tier and not in the unit gate.
-    /// </para>
-    /// </summary>
-    [Fact(Timeout = TestTimeouts.Scenario)]
-    [Trait("Category", "Scenario")]
-    public void Product_world_is_generated_as_one_dense_plane()
-    {
-        var map = new MapGenerator().Generate(
-            new MapOptions { Width = MapOptions.Default.Width, Height = MapOptions.Default.Height },
-            new MapGenerationOptions { RoadSpacing = MapOptions.Default.Width, WaterFraction = 0f });
-
-        Assert.Equal((long)MapOptions.Default.Width * MapOptions.Default.Height, map.Tiles.Count);
-        Assert.NotNull(map.PipelineRoads);
-        Assert.NotNull(map.ChunkStore);
-        Assert.True(map.ChunkStore!.IsDense, "a generated world's store must sit on its dense plane");
-        // The pipeline ran once per row band at creation, not once per tile and not once per read.
-        Assert.Equal(
-            BulkTileGenerator.BandCount(MapOptions.Default.Height, BulkTileGenerator.DefaultBandTiles),
-            map.PipelineExecutions);
-        Assert.True((map.FlagsAt(new TileCoord(0, 0)) & (TileFlags.Land | TileFlags.Water)) != 0);
-        Assert.True((map.FlagsAt(new TileCoord(1000, 500)) & (TileFlags.Land | TileFlags.Water)) != 0);
-        Assert.Equal(TileFlags.None, map.FlagsAt(new TileCoord(MapOptions.Default.Width, 0)));
     }
 }

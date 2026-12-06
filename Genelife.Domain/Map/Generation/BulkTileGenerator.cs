@@ -207,7 +207,6 @@ public static class BulkTileGenerator
     /// keeps showing a town and the chunk API answers <c>Road 0</c>. Measured on world
     /// <c>4F7ED00A…</c> (8x8-chunk town window, 262,144 tiles): 23,693 road tiles = 9.04%,
     /// exactly the generator's road count; break this line and both numbers become 0.
-    /// <c>MapChunkTileContractTests</c> fails if it is ever removed.
     /// </summary>
     private static TileFlags Compose(byte ground, byte road) =>
         road == 0 ? (TileFlags)ground : (TileFlags)ground | TileFlags.Road;

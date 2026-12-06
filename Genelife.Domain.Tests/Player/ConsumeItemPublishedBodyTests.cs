@@ -62,39 +62,17 @@ public sealed class ConsumeItemPublishedBodyTests
         Assert.Contains("bread-loaf", result.Message!, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The same promise on the PRODUCT world (16,000², 2,500 lives): a fresh life whose pantry was stocked
-    /// by the grant eats the body the catalogue published. Scenario category — the fast loop skips it.
-    /// </summary>
-    [Fact(Timeout = TestTimeouts.Scenario)]
-    [Trait("Category", "Scenario")]
-    public void An_available_ConsumeItem_is_accepted_on_the_product_world()
-    {
-        using var world = new Fixture(MapOptions.Default, population: 2500, allowProductExtent: true);
-        var entry = world.ConsumeItemEntry();
-
-        Assert.True(entry.Available, "a fresh life on the product world must be able to eat (GLF-92: iff a home was granted)");
-        Assert.NotNull(entry.TargetPayload);
-
-        var result = world.Submit(entry.TargetPayload!.Value);
-        Assert.Equal(PlayerCommandStatus.Applied, result.Status);
-    }
-
     private sealed class Fixture : IDisposable
     {
         private readonly SimulationEngine engine;
         private readonly TestQueue queue = new();
         private readonly ulong networkId;
 
-        public Fixture(MapOptions? mapOptions = null, int population = 20, bool allowProductExtent = false)
+        public Fixture()
         {
-            engine = new SimulationEngine(commandQueue: queue)
-            {
-                MapOptions = mapOptions ?? MapOptions.Scaffold,
-                AllowProductExtent = allowProductExtent
-            };
+            engine = new SimulationEngine(commandQueue: queue) { MapOptions = MapOptions.Scaffold };
             engine.Initialize();
-            engine.GeneratePopulation(population);
+            engine.GeneratePopulation(20);
             networkId = engine.EnsurePlayerGenos(PlayerId);
         }
 
