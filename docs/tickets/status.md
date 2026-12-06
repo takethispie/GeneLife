@@ -6,7 +6,7 @@ the status is one of `open`, `in-progress`, `blocked`, `done`, and the PR is `#<
 | Ticket | Status | PR |
 |---|---|---|
 | a-fresh-town-has-no-jobs | open | — |
-| fresh-client-asks-for-thousands-of-chunks | open | — |
+| fresh-client-asks-for-thousands-of-chunks | done | GeneLife.Desktop#181 |
 | snapshot-store-grows-without-bound | open | — |
 | land-use-zone-edges-still-rectangular | open | — |
 | bulk-map-generation-at-creation | done | #339 |
