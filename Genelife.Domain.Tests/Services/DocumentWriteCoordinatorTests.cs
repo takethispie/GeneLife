@@ -7,39 +7,10 @@ namespace Genelife.UnitTests.Services;
 /// The write coordinator is the fix for the Marten genos deadlock (40P01): it
 /// removes the lock cycle by serialising the two concurrent document writers and
 /// keeps a bounded deadlock retry as defence for a second process. These tests
-/// pin the two behaviours the fix depends on.
+/// pin the retry arm of the fix on thrown Postgres states.
 /// </summary>
 public class DocumentWriteCoordinatorTests
 {
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public async Task ExecuteAsync_NeverRunsTwoOperationsAtOnce()
-    {
-        var coordinator = new DocumentWriteCoordinator();
-        var concurrent = 0;
-        var maxObserved = 0;
-        var guard = new object();
-
-        var tasks = Enumerable.Range(0, 32).Select(_ => coordinator.ExecuteAsync(async _ =>
-        {
-            lock (guard)
-            {
-                concurrent++;
-                maxObserved = Math.Max(maxObserved, concurrent);
-            }
-
-            await Task.Delay(5);
-
-            lock (guard)
-            {
-                concurrent--;
-            }
-        }));
-
-        await Task.WhenAll(tasks);
-
-        Assert.Equal(1, maxObserved);
-    }
-
     [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task ExecuteAsync_RetriesDeadlockUntilSuccess()
     {

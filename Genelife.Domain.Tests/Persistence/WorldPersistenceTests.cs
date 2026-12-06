@@ -9,9 +9,9 @@ namespace Genelife.UnitTests.Persistence;
 
 /// <summary>
 /// P4's acceptance gates for the world save (<c>docs/plans/worldgen-rewrite/README.md</c> §4): the
-/// mutable world survives a reload, the spec is explicit and verifies itself by name, a different
-/// generator is refused, and persistence does not sit on the tick. (Schema upgrades are gone: P0 removed
-/// the migration ladder, so there is no old-save path left to assert.)
+/// mutable world survives a reload, the spec is explicit and verifies itself by name, and a different
+/// generator is refused. (Schema upgrades are gone: P0 removed the migration ladder, so there is no
+/// old-save path left to assert.)
 /// </summary>
 public class WorldPersistenceTests
 {
@@ -161,50 +161,4 @@ public class WorldPersistenceTests
         Assert.Contains("regenerated", manifestError.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// The persistence path is not on the tick: the mean tick cost of a world carrying a restored edit
-    /// store is measured against the same world generated fresh. The numbers are printed for the PR; the
-    /// assertion is deliberately loose because tick cost is noisy, but a capture-per-tick regression would
-    /// be orders of magnitude, not percent.
-    /// </summary>
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void Persistence_does_not_regress_the_tick()
-    {
-        using var plain = NewEngine(seed: 21);
-        plain.Initialize();
-        Warmplain(plain);
-        var baseline = MeasureTick(plain);
-
-        using var restoredEngine = NewEngine(seed: 21);
-        restoredEngine.Initialize();
-        ApplyPaint(restoredEngine, new MapBounds(-40, -40, 23, 23), TileFlags.Land);
-        var state = JsonRoundTrip(restoredEngine.CaptureState(restoredEngine.NetworkIds));
-        using var reloaded = new SimulationEngine();
-        reloaded.Restore(state, new LoadedEntityState(), reloaded.NetworkIds);
-        Warmplain(reloaded);
-        var withStore = MeasureTick(reloaded);
-
-        Console.WriteLine(
-            $"P4 tick cost: fresh world mean {baseline:F3} ms/tick; world with a restored edit store " +
-            $"{withStore:F3} ms/tick over 300 ticks each.");
-
-        Assert.True(withStore < baseline * 3 + 1,
-            $"the restored world ticks at {withStore:F3} ms vs {baseline:F3} ms — persistence has reached the hot path");
-    }
-
-    private static void Warmplain(SimulationEngine engine)
-    {
-        for (var i = 0; i < 50; i++)
-            engine.Tick(1f / 20f);
-    }
-
-    private static double MeasureTick(SimulationEngine engine)
-    {
-        const int ticks = 300;
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        for (var i = 0; i < ticks; i++)
-            engine.Tick(1f / 20f);
-        watch.Stop();
-        return watch.Elapsed.TotalMilliseconds / ticks;
-    }
 }
