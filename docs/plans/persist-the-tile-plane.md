@@ -1,5 +1,11 @@
 # Persist the tile plane, so boot is a parse instead of a re-render
 
+> **SUPERSEDED — 2026-12-06.** This plan described the world's entity state as rows or documents. It is
+> neither: **events are the save, checkpoints carry the volatile values, and a projection is folded into
+> the ECS world at server start** — see [`event-sourced-world-state.md`](event-sourced-world-state.md).
+> The measurements, the plane payload, schema 20's non-backward-compatibility, the deleted saves and the
+> write-only persistence rule all carry over unchanged; only the entity-state half was wrong.
+
 **Status:** plan for PO review · **Owner:** tech-leader · **Recorded follow-up of:**
 [`docs/tickets/0006-bulk-map-generation-at-creation.md`](../tickets/0006-bulk-map-generation-at-creation.md) §12
 (*"Persisting the plane as an RLE blob (schema 20) is the recorded follow-up"*) ·
