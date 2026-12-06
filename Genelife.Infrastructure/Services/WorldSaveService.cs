@@ -136,8 +136,33 @@ public class WorldSaveService : IWorldPersistence
                 session.Store(current);
             }
 
+            // P1g: the save REFRESHES a company document too, and for the same reason it refreshes a genos's. Since
+            // P1g the company row is a projection of facts — its account is the fold of the company's ledger legs,
+            // payroll cycles, revenue, office costs, tax assessments and solvency assessments (see
+            // CompanyDocument) — so a blind upsert of a freshly built row would blank every one of those columns
+            // every 30 s and the next load would read a company with no money, no arrears and no cycle. Only the two
+            // read-model display columns the save owns are copied onto the stored row.
+            var storedCompanies = (await session.Query<CompanyDocument>().ToListAsync(cancellationToken))
+                .ToDictionary(document => document.Id);
+
             foreach (var doc in batch.Companies)
-                session.Store(doc);
+            {
+                if (!storedCompanies.TryGetValue(doc.Id, out var current))
+                {
+                    // No row yet: the creation fact has not been folded (a company created seconds ago, or a world
+                    // whose events are still queued). Deliberately NOT stored from the batch: the batch is the
+                    // read model's row and carries only the columns the save knows, while the row is now the
+                    // company's whole account — storing it would write a company with no cycle counters and the
+                    // load would refuse it (CompanyDocument.HasAccount). The fold creates it from
+                    // company_created a moment later.
+                    continue;
+                }
+
+                current.EmployeeCount = doc.EmployeeCount;
+                current.OfficeCount = doc.OfficeCount;
+                current.UpdatedAt = doc.UpdatedAt;
+                session.Store(current);
+            }
 
             await session.SaveChangesAsync(cancellationToken);
         });
