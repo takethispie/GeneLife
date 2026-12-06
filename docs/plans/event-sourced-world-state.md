@@ -804,7 +804,8 @@ store holding half a world:
 scope for this change): a pass in flight during a reset can see its statement fail on a dropped table and log
 it, and the store it writes is re-created empty; the next monthly pass finds nothing to retire. The chat and
 moderation retention workers only delete rows, so a reset can make them log a failure but never resurrect a
-world.
+world — and the drop itself can wait on a transaction one of those non-gated writers holds open, which is a
+timeout the operator sees and can re-run, not a partial reset (every drop is `IF EXISTS`).
 
 **Exit (by hand, §6).** Run the operator reset, start the API on the empty store, and the boot loads nothing
 and serves no world until one is created; create a world, restart, and it comes back as that one world only —
