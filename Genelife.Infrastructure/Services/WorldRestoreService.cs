@@ -30,6 +30,7 @@ namespace Genelife.Api.Services;
 /// <item>verify the coverage enumeration is coherent (<see cref="WorldLoadCoverage.Validate"/>);</item>
 /// <item>build every genos from its document, refusing — naming the component and the entity — when the
 /// document cannot produce one (no document, no name, no folded checkpoint);</item>
+/// <item>build every household and membership from its document the same way (P1d);</item>
 /// <item>verify the company documents the same way they were verified in P1b;</item>
 /// <item>hand the state to the engine, which builds the world and rebuilds the derived indices.</item>
 /// </list>
@@ -40,6 +41,20 @@ namespace Genelife.Api.Services;
 /// existing migration path derives the trait set deterministically from the world seed and the network id
 /// (<c>TraitsGenerator.Create(seed, networkId, TraitSource.Migration)</c>), so the same world always yields
 /// the same traits. Every such document is counted in the load's notes.
+/// </para>
+///
+/// <para>
+/// <b>P1d: a household loads from its document alone.</b> <c>Household</c>, <c>HouseholdMember</c> and
+/// <c>Residence</c> are built here from <see cref="HouseholdDocument"/> — identity and head from
+/// <c>household_formed</c> / <c>household_head_changed</c> / the member list, the tenancy from
+/// <c>tenancy_started</c> / <c>household_relocated</c> / <c>household_moved</c> / <c>tenant_evicted</c> /
+/// <c>household_homeless</c>, the rent from <c>tenancy_started</c> / <c>household_rent_adjusted</c>, the arrears
+/// and the notice ladder from the rent and utility facts, the debt from <c>tenant_evicted</c>, and the
+/// membership edges from <c>household_member_joined</c> / <c>household_member_left</c> / <c>child_born</c>
+/// (<c>Genelife.Infrastructure/Projections/HouseholdProjection.cs</c>). The blob's <c>Households</c> and
+/// <c>HouseholdMembers</c> collections are still <b>written</b> (P2 removes them from the save schema) and are
+/// <b>no longer read</b> at load: the only thing this load takes from them is the set of ids they think
+/// exist, and a household or membership the blob lists without a document is a refusal, not a silent drop.
 /// </para>
 /// </summary>
 public sealed class WorldRestoreService : IWorldLoader
@@ -78,11 +93,29 @@ public sealed class WorldRestoreService : IWorldLoader
 
         var genosDocuments = await session.Query<GenosDocument>().ToListAsync();
         var companyDocuments = await session.Query<CompanyDocument>().ToListAsync();
+        var householdDocuments = await session.Query<HouseholdDocument>().ToListAsync();
 
         var genosById = IndexByNetworkId(genosDocuments, document => document.NetworkId, notes, "GenosDocument");
         var companiesById = IndexByNetworkId(companyDocuments, document => document.NetworkId, notes, "CompanyDocument");
 
         var genoses = BuildGenoses(snapshot, genosById, notes, out var derivedTraits, out var uncheckpointed);
+
+        var (households, householdMembers, householdsNotRestored) =
+            BuildHouseholds(snapshot, householdDocuments, genosById, notes);
+        var snapshotHouseholds = snapshot.Households.Count;
+        var snapshotHouseholdMembers = snapshot.HouseholdMembers.Count;
+        // The household half of the state is replaced, not merged: the document is the carrier (P1d).
+        snapshot.Households = households;
+        snapshot.HouseholdMembers = householdMembers;
+
+        if (householdDocuments.Count == 0 && snapshotHouseholds > 0)
+        {
+            logger?.LogCritical(
+                "World load: the world snapshot carries {HouseholdCount} households and there is not one " +
+                "HouseholdDocument. Since P1d a household loads from its document alone, so this load " +
+                "refuses: the inline projections have not run over this store.",
+                snapshotHouseholds);
+        }
 
         var companiesSnapshotOnly = 0;
 
@@ -145,6 +178,13 @@ public sealed class WorldRestoreService : IWorldLoader
         notes.Add($"genoses: {genoses.Count} built from GenosDocument and the checkpoint, " +
                   $"{snapshotGenoses} snapshot record(s) not read, {derivedTraits} with deterministically " +
                   $"derived traits (creation fact before P1c), {uncheckpointed} without a folded checkpoint");
+        notes.Add($"households: {households.Count} built from HouseholdDocument, {snapshotHouseholds} " +
+                  $"snapshot record(s) not read, {householdMembers.Count} membership(s) folded from the " +
+                  $"documents' member lists, {snapshotHouseholdMembers} snapshot membership record(s) not " +
+                  $"read, {householdsNotRestored} household(s) not restored (every member left: no head and " +
+                  $"no unit to rebuild)");
+        notes.Add("households: the blob's households and householdMembers collections are still written and " +
+                  "are no longer read at load (P1d; P2 removes them from the save schema)");
         notes.Add($"companies: {snapshot.Companies.Count} snapshot record(s), {companyDocuments.Count} document(s), " +
                   $"{companiesSnapshotOnly} snapshot-only");
 
@@ -153,13 +193,184 @@ public sealed class WorldRestoreService : IWorldLoader
 
         logger?.LogInformation(
             "World load: {GenosCount} genoses built from their documents (the snapshot's {SnapshotGenos} " +
-            "genos record(s) were not read), {CompanyCount} companies; the coverage guard passed",
+            "genos record(s) were not read), {HouseholdCount} households and {MemberCount} memberships built " +
+            "from their documents (the snapshot's {SnapshotHouseholds}/{SnapshotMembers} record(s) were not " +
+            "read), {CompanyCount} companies; the coverage guard passed",
             genoses.Count,
             snapshotGenoses,
+            households.Count,
+            householdMembers.Count,
+            snapshotHouseholds,
+            snapshotHouseholdMembers,
             snapshot.Companies.Count);
 
         return new WorldLoadResult(snapshot, notes);
     }
+
+    /// <summary>
+    /// Builds the households and memberships the engine restores, from the projection documents alone (P1d).
+    /// The snapshot supplies nothing here except the set of ids it thinks exist: a household or membership the
+    /// blob lists and the projection does not is a <b>refusal</b>, because the blob is no longer a carrier and
+    /// silently dropping the entity would be the failure §3.4 exists to prevent.
+    /// </summary>
+    /// <returns>
+    /// The households, the membership edges flattened out of their member lists, and the count of households
+    /// that cannot be restored at all because every member has left (see the note on that case below).
+    /// </returns>
+    private static (List<PersistedHousehold> Households, List<PersistedHouseholdMember> Members, int NotRestored)
+        BuildHouseholds(
+            PersistedWorldState snapshot,
+            IReadOnlyList<HouseholdDocument> documents,
+            IReadOnlyDictionary<long, GenosDocument> genoses,
+            List<string> notes)
+    {
+        var byNetworkId = IndexByNetworkId(documents, document => document.NetworkId, notes, "HouseholdDocument");
+
+        var households = new List<PersistedHousehold>(byNetworkId.Count);
+        var members = new List<PersistedHouseholdMember>();
+        var notRestored = 0;
+
+        foreach (var document in byNetworkId.Values.OrderBy(document => document.NetworkId))
+        {
+            var entity = DescribeHousehold(document.NetworkId);
+
+            if (document.NetworkId == 0)
+            {
+                throw new WorldLoadCoverageException(
+                    "household", entity, "NetworkId", "its projection document carries no network id");
+            }
+
+            // A tick of 0 is not a missing fact: a world is generated at its epoch (SimulationEngine.WorldEpoch
+            // is 0), so every household of a fresh world is formed at tick 0. That a household_formed created
+            // this document is not checked here because it cannot be otherwise — the projection creates a
+            // document only there.
+            if (document.Members.Count == 0 && document.HeadNetworkId == 0)
+            {
+                // Not a refusal, and not a default: an emptied household keeps no head and no unit — every
+                // member left and the simulation moved it out — so there is nothing to rebuild and nothing in
+                // the world that could revive it. Counted rather than restored, which is what the restore did
+                // with it before, now stated instead of silent.
+                notRestored++;
+                continue;
+            }
+
+            if (document.Members.Count > 0 && document.HeadNetworkId == 0)
+            {
+                throw new WorldLoadCoverageException(
+                    "household", entity, "HouseholdHead",
+                    "it has members and no head: household_formed and household_head_changed state the head, and " +
+                    "a household whose pooled cash is paid from nobody cannot be restored");
+            }
+
+            if (document.HeadNetworkId != 0 && !genoses.ContainsKey(document.HeadNetworkId))
+            {
+                throw new WorldLoadCoverageException(
+                    "household", entity, "HouseholdHead",
+                    $"its head #{document.HeadNetworkId} has no GenosDocument, so the head entity it names " +
+                    "cannot be built");
+            }
+
+            foreach (var member in document.Members)
+            {
+                if (member.GenosNetworkId == 0)
+                {
+                    throw new WorldLoadCoverageException(
+                        "household membership", entity, "HouseholdMember",
+                        "a member of its list carries no genos network id");
+                }
+
+                if (!genoses.ContainsKey(member.GenosNetworkId))
+                {
+                    throw new WorldLoadCoverageException(
+                        "household membership",
+                        $"#{member.GenosNetworkId} in household #{document.NetworkId}",
+                        "HouseholdMember",
+                        "the member's genos has no GenosDocument, so the genos the membership belongs to cannot " +
+                        "be built — the membership would be attached to nothing");
+                }
+
+                members.Add(new PersistedHouseholdMember
+                {
+                    GenosNetworkId = (ulong)member.GenosNetworkId,
+                    HouseholdNetworkId = (ulong)document.NetworkId,
+                    Role = member.Role
+                });
+            }
+
+            households.Add(ToPersisted(document));
+        }
+
+        foreach (var record in snapshot.Households)
+        {
+            if (byNetworkId.ContainsKey((long)record.NetworkId))
+                continue;
+
+            throw new WorldLoadCoverageException(
+                "household",
+                DescribeHousehold((long)record.NetworkId),
+                "every component",
+                "the world snapshot lists this household and the projection has no HouseholdDocument for it. " +
+                "Since P1d a household is loaded from its document alone — the snapshot is written but not " +
+                "read — so a household with no document cannot be built at all");
+        }
+
+        foreach (var record in snapshot.HouseholdMembers)
+        {
+            if (byNetworkId.ContainsKey((long)record.HouseholdNetworkId))
+                continue;
+
+            throw new WorldLoadCoverageException(
+                "household membership",
+                $"#{record.GenosNetworkId} in household #{record.HouseholdNetworkId}",
+                "HouseholdMember",
+                "the world snapshot lists this membership and the projection has no HouseholdDocument for the " +
+                "household it belongs to, so there is no entity to attach the membership to");
+        }
+
+        if (notRestored > 0)
+        {
+            notes.Add($"households: {notRestored} household(s) have no members and no head and are not " +
+                      "restored (an emptied household holds no unit and no membership to rebuild)");
+        }
+
+        return (households, members, notRestored);
+    }
+
+    /// <summary>
+    /// The document → <see cref="PersistedHousehold"/> mapping: every field the engine's restore reads, from
+    /// the column its fact folded into. Nothing is read from the snapshot here.
+    /// </summary>
+    private static PersistedHousehold ToPersisted(HouseholdDocument document) => new()
+    {
+        NetworkId = (ulong)document.NetworkId,
+        HeadNetworkId = (ulong)document.HeadNetworkId,
+        UnitNetworkId = (ulong)document.UnitNetworkId,
+        Tenure = document.Tenure,
+        MonthlyRentCents = document.MonthlyRentCents,
+        MoveInTick = document.MoveInTick,
+
+        // the arrears and the ladder (rent_*, utility_*, tenant_notice_issued, player_arrears_paid,
+        // household_arrears_settled, tenancy_started, tenant_evicted)
+        ArrearsCycles = document.ArrearsCycles,
+        RentArrearsCents = document.RentArrearsCents,
+        UtilityArrearsCents = document.UtilityArrearsCents,
+        DebtCents = document.DebtCents,
+        LastRentTick = document.LastRentTick,
+        LastUtilityTick = document.LastUtilityTick,
+        NoticeStage = document.NoticeStage,
+        NoticeStartedTick = document.NoticeStartedTick,
+        CureDeadlineTick = document.CureDeadlineTick,
+
+        // the move counters (household_moved, household_overburden_recorded)
+        LastMoveTick = document.LastMoveTick,
+        OverburdenMonths = document.OverburdenMonths,
+
+        // the meter's service level the utility facts state, until P1e owns the meter
+        NoUtilities = document.NoUtilities,
+
+        // derived: HouseholdRegistry.MemberCount counts exactly this list
+        MemberCount = document.MemberCount
+    };
 
     /// <summary>
     /// Builds the genoses the engine restores, from the projection documents alone (P1c). The snapshot
@@ -412,4 +623,6 @@ public sealed class WorldRestoreService : IWorldLoader
 
     private static string DescribeCompany(long networkId, string name) =>
         string.IsNullOrWhiteSpace(name) ? $"#{networkId}" : $"#{networkId} ({name})";
+
+    private static string DescribeHousehold(long networkId) => $"#{networkId}";
 }

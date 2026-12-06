@@ -106,8 +106,8 @@ public static class WorldLoadCoverage
             "loader reads no genos field from the world snapshot — the blob's genoses collection is still " +
             "written (P2 removes it) but is no longer read at load. Two components that used to be declared " +
             "here are the household family's, not the genos's: HouseholdMember and Residence are restored by " +
-            "RestoreHousing from PersistedWorldState.HouseholdMembers, and no load path reads them off the " +
-            "genos record (see the household and housing-unit entries). A document whose creation fact " +
+            "RestoreHousing from the household documents' member lists (P1d), and no load path reads them off " +
+            "the genos record (see the household-membership entry). A document whose creation fact " +
             "predates P1c carries TraitsMigrated = false and is loaded by the restore's deterministic " +
             "migration path, counted in the load notes rather than silently defaulted."),
 
@@ -131,18 +131,42 @@ public static class WorldLoadCoverage
 
         new EntityLoadCoverage(
             "household",
-            "HouseholdCompositionDocument (counts only)",
-            "PersistedWorldState.Households",
+            "HouseholdDocument",
+            "PersistedWorldState.Households (written, NOT read since P1d)",
             [
-                Snapshot("NetworkId", "PersistedHousehold"),
-                Snapshot("Household", "PersistedHousehold"),
-                Snapshot("Residence", "PersistedHousehold"),
-                Snapshot("HouseholdMeter", "PersistedWorldState.HouseholdMeters"),
+                Document("NetworkId", "HouseholdDocument (household_formed)"),
+                Document("HouseholdHead", "HouseholdDocument (household_formed / household_head_changed / household_member_joined)"),
+                Document("Tenancy", "HouseholdDocument (tenancy_started / household_relocated / household_moved / tenant_evicted / household_homeless)"),
+                Document("Rent", "HouseholdDocument (tenancy_started / household_rent_adjusted)"),
+                Document("Arrears", "HouseholdDocument (rent_paid / rent_missed / late_fee_applied / rent_arrears_cleared / utility_bill_paid / utility_arrears_recorded / player_arrears_paid / household_arrears_settled / tenancy_started / tenant_evicted)"),
+                Document("EvictionNotice", "HouseholdDocument (tenant_notice_issued / rent_arrears_cleared / tenancy_started / tenant_evicted)"),
+                Document("HouseholdDebt", "HouseholdDocument (tenant_evicted — the moving fee pooled cash could not cover)"),
+                Document("UtilitiesState", "HouseholdDocument (utility_bill_paid / utility_arrears_recorded / tenant_evicted)"),
+                Document("HouseholdMoveState", "HouseholdDocument (tenancy_started / household_moved / household_overburden_recorded)"),
+                Document("HouseholdMemberCount", "HouseholdDocument (its member list: household_member_joined / household_member_left / child_born)"),
             ],
-            "HouseholdCompositionDocument carries member/child/dependant counts only; head, unit, tenure, " +
-            "rent, arrears, notice stage and the last-paid ticks are not in it. Debt, arrears cycles and " +
-            "last-rent/last-utility ticks are engine-internal values no fact states, so a document would " +
-            "need its own checkpoint. Snapshot-sourced until then."),
+            "P1d: every household component is produced by HouseholdDocument and the facts its projection folds, " +
+            "and the loader reads no household field from the world snapshot — the blob's households collection " +
+            "is still written (P2 removes it) but is no longer read at load. HouseholdMemberCount is derived " +
+            "from the document's member list, which is the same list HouseholdRegistry.MemberCount counts. " +
+            "The unit's rent tier and HouseholdMeter are the housing-unit family's (P1e): the household's " +
+            "UtilityArrears and NoUtilities are folded from the utility facts and re-synced from the meter " +
+            "there, so the 'household meter' entry below still refuses until P1e lands."),
+
+        new EntityLoadCoverage(
+            "household membership",
+            "HouseholdDocument (its member list)",
+            "PersistedWorldState.HouseholdMembers (written, NOT read since P1d)",
+            [
+                Document("HouseholdMember", "HouseholdDocument member list (household_member_joined / child_born / household_head_changed / household_member_left)"),
+                Document("Residence", "HouseholdDocument (the member's household's unit) + the member list; the restore's registry rebuild derives the per-genos cache exactly as before"),
+            ],
+            "P1d: a membership has no identity of its own, so it is a member entry inside its household's " +
+            "document rather than a document per edge — its only key is the pair (household, genos) and every " +
+            "fact about it is appended to the household-<networkId> stream. Residence is not stored anywhere: " +
+            "it is Household.Unit and the member list, which RestoreHousingMarket's HousingRegistry.Rebuild " +
+            "turns into the per-genos cache. A member whose genos has no document, and a snapshot membership " +
+            "whose household has no document, both refuse by name."),
 
         new EntityLoadCoverage(
             "housing unit",
@@ -176,7 +200,10 @@ public static class WorldLoadCoverage
                 Snapshot("NetworkId", "PersistedHouseholdMeter"),
                 Snapshot("HouseholdMeter", "PersistedHouseholdMeter"),
             ],
-            "No document. Consumption and arrears counters are tick-recomputed. Snapshot-sourced."),
+            "No document (P1e owns the meter): consumption and arrears counters are tick-recomputed, and the " +
+            "monthly read writes them. Snapshot-sourced and refusing until P1e — the household's own " +
+            "UtilityArrears/NoUtilities are document-carried from the utility facts (P1d) and re-synced from " +
+            "this meter every month."),
 
         new EntityLoadCoverage(
             "relationship",
