@@ -101,10 +101,6 @@ public partial class SimulationEngine : IDisposable
     private volatile bool restoring;
     private long tick;
     private WorldSnapshot? _latest;
-    // The agents' draw read published with each snapshot (see PublishSnapshot and
-    // BuildGenosPositions). An immutable copy so a request never takes the world lock:
-    // a read queued behind the tick's exclusive hold was the 27 s endpoint (t_7a31c312).
-    private PublishedPositions? publishedPositions;
     // The /api/data read model, refreshed off the tick thread on the snapshot consumer
     // (see GetWorldData). Null until the first publish or on a directly-driven engine.
     private WorldDataStatus? cachedWorldData;
@@ -123,7 +119,6 @@ public partial class SimulationEngine : IDisposable
     // path building genoses at the same time are two concurrent WRITERS. Plain
     // Dictionary storage corrupts there ("collection's state is no longer
     // correct") and 500s /api/data (t_ad8c2f18). Cleared on Initialize/Shutdown.
-    private readonly ConcurrentDictionary<Entity, AppearanceCacheEntry> appearanceCache = new();
     // Reader/writer lock: the tick holds the write lock while it mutates the
     // world, and read-only accessors take the read lock so HTTP and broadcast
     // readers do not serialize against each other or against snapshot builds.
@@ -199,6 +194,8 @@ public partial class SimulationEngine : IDisposable
     internal PregnancyService? PregnancyServiceUnlocked => pregnancyService;
     internal GuardianshipService? GuardianshipServiceUnlocked => guardianshipService;
     internal NewbornFactory? NewbornFactoryUnlocked => newbornFactory;
+    internal static string[] ActionNamesArray => ActionNames;
+    internal ulong? PlacedBuildingNetworkIdOf(World world, Entity entity) => PlacedBuildingNetworkId(world, entity);
     internal ICommandQueue? CommandQueueUnlocked => commandQueue;
     internal ConcurrentQueue<PlayerLifecycleNotice> PlayerLifecycleNoticesUnlocked => playerLifecycleNotices;
     internal ConcurrentDictionary<Guid, PlayerCommandResult> PlayerCommandResultsUnlocked => playerCommandResults;
@@ -241,6 +238,9 @@ public partial class SimulationEngine : IDisposable
 
     /// <summary>The player-intent drain: pulls queued intents, applies them to the world (move, use building, action), answers the waiting command and observes lifecycle events for the notices the client drains.</summary>
     private readonly PlayerIntentPipeline playerIntents;
+
+    /// <summary>The per-tick snapshot rows and the draw read: genos and company snapshots for the cached world snapshot, and the published position rows the agents' draw is served from without taking the world lock.</summary>
+    private readonly GenosSnapshotReadModels genosReadModels;
 
     /// <summary>The periodic world-save state machine; the tick advances one slice per tick.</summary>
     private readonly WorldSnapshotCapture snapshotCapture;
@@ -322,6 +322,7 @@ private readonly NetworkIdRegistry networkIds = new();
         recordSystemRun = result =>
             metrics.RecordSystem(result.Name, result.Milliseconds, result.AllocatedBytes);
         snapshotCapture = new WorldSnapshotCapture(this);
+        genosReadModels = new GenosSnapshotReadModels(this);
         playerIntents = new PlayerIntentPipeline(this);
         adminPipeline = new AdminCommandExecutor(this);
         lifecycleQueries = new LifecycleQueries(this);
@@ -524,8 +525,8 @@ private readonly NetworkIdRegistry networkIds = new();
             EmitMapGenerated(startTick);
             lastIntentSequence.Clear();
             metrics = new Metrics();
-            appearanceCache.Clear();
-            Volatile.Write(ref publishedPositions, null);
+            genosReadModels.ClearAppearanceCache();
+            genosReadModels.ClearPublishedPositions();
             Volatile.Write(ref cachedWorldData, null);
             worldDataPublishCounter = 0;
             employmentIndex = new EmploymentIndex();
@@ -818,9 +819,9 @@ private readonly NetworkIdRegistry networkIds = new();
             networkIds.Clear();
             mapBuildingReaders.ClearRevisions();
             _latest = null;
-            Volatile.Write(ref publishedPositions, null);
+            genosReadModels.ClearPublishedPositions();
             Volatile.Write(ref cachedWorldData, null);
-            appearanceCache.Clear();
+            genosReadModels.ClearAppearanceCache();
             isRunning = false;
         }
 
@@ -1045,8 +1046,8 @@ private readonly NetworkIdRegistry networkIds = new();
     private void PublishSnapshot(World currentWorld)
     {
         var snapshotStart = Stopwatch.GetTimestamp();
-        var genoses = BuildGenosSnapshots(currentWorld);
-        var companies = BuildCompanySnapshots(currentWorld, employmentIndex!);
+        var genoses = genosReadModels.BuildGenosSnapshots(currentWorld);
+        var companies = GenosSnapshotReadModels.BuildCompanySnapshots(currentWorld, employmentIndex!);
         var next = new WorldSnapshot(tick, WorldSnapshot.CurrentVersion, genoses, companies);
         LastSnapshotBuildTimeMs = (long)ElapsedMilliseconds(snapshotStart);
 
@@ -1058,11 +1059,11 @@ private readonly NetworkIdRegistry networkIds = new();
         // endpoint falls back to the locked scan and fails loudly there (t_9ee2f1ba).
         try
         {
-            Volatile.Write(ref publishedPositions, CollectPositions(currentWorld, next.Tick));
+            genosReadModels.PublishPositions(currentWorld, next.Tick);
         }
         catch (InvalidOperationException)
         {
-            Volatile.Write(ref publishedPositions, null);
+            genosReadModels.ClearPublishedPositions();
         }
 
         metrics.RecordSystem("SnapshotBuild", LastSnapshotBuildTimeMs, 0);
@@ -2783,8 +2784,8 @@ private readonly NetworkIdRegistry networkIds = new();
             snapshot = _latest;
             if (snapshot is null)
             {
-                genosesFallback = BuildGenosSnapshots(currentWorld);
-                companiesFallback = BuildCompanySnapshots(currentWorld, employmentIndex ?? new EmploymentIndex());
+                genosesFallback = genosReadModels.BuildGenosSnapshots(currentWorld);
+                companiesFallback = GenosSnapshotReadModels.BuildCompanySnapshots(currentWorld, employmentIndex ?? new EmploymentIndex());
             }
 
             var officeQuery = new QueryDescription().WithAll<Office>();
@@ -3867,78 +3868,7 @@ private readonly NetworkIdRegistry networkIds = new();
 
     private List<GenosStatus> BuildGenosSnapshots(World world)
     {
-        var genoses = new List<GenosStatus>();
-        var query = new QueryDescription().WithAll<GenName, Needs, CurrentAction>();
-
-        world.Query(in query, (Entity entity, ref GenName name, ref Needs needs, ref CurrentAction action) =>
-        {
-            var isPlayerControlled = world.Has<PlayerControlled>(entity);
-            var status = new GenosStatus
-            {
-                NetworkId = world.Has<NetworkId>(entity) ? world.Get<NetworkId>(entity).Value : 0,
-                Name = name.Name,
-                Age = world.TryGet<Alive>(entity, out var alive) ? alive.Age : 0,
-                IsPlayerControlled = isPlayerControlled,
-                Hunger = MathF.Round(needs.Hunger, 1),
-                Energy = MathF.Round(needs.Energy, 1),
-                Hygiene = MathF.Round(needs.Hygiene, 1),
-                Bladder = MathF.Round(needs.Bladder, 1),
-                CurrentAction = GetActionName(action.Type),
-                TimeRemaining = MathF.Round(action.TimeRemaining, 2)
-            };
-
-            status.Appearance = GetCachedAppearance(world, entity);
-
-            if (world.Has<Location>(entity))
-            {
-                ref var location = ref world.Get<Location>(entity);
-                status.X = MathF.Round(location.Position.X, 2);
-                status.Y = MathF.Round(location.Position.Y, 2);
-            }
-
-            if (world.Has<TilePosition>(entity))
-            {
-                var tile = world.Get<TilePosition>(entity).Tile;
-                status.TileX = tile.X;
-                status.TileY = tile.Y;
-            }
-
-            if (world.Has<MoveTarget>(entity))
-            {
-                var target = world.Get<MoveTarget>(entity);
-                status.HasMoveTarget = target.HasTarget;
-                status.MoveTargetX = target.Tile.X;
-                status.MoveTargetY = target.Tile.Y;
-            }
-
-            if (world.Has<Wallet>(entity))
-                status.WalletBalance = world.Get<Wallet>(entity).Balance.Units;
-            if (world.Has<SavingsAccount>(entity))
-                status.SavingsBalance = world.Get<SavingsAccount>(entity).Balance.Units;
-            if (world.Has<ConsumptionState>(entity))
-                status.UnmetDemand = world.Get<ConsumptionState>(entity).UnmetDemand.Units;
-
-            // Occupancy panel links: the office the genos works in (plus its position) and
-            // the property its housing unit sits in (plus the unit number). The building ids
-            // resolve through the network-id registry, so an unplaced, destroyed or
-            // unregistered entity yields null (the client's "unknown") instead of a dangling
-            // id. The string fields collapse empty values to null for the same reason.
-            if (world.TryGet<Employee>(entity, out var employee))
-            {
-                status.WorkplaceBuildingNetworkId = PlacedBuildingNetworkId(world, employee.Office);
-                status.JobPosition = Blank(employee.Position);
-            }
-            if (world.TryGet<Residence>(entity, out var residence) &&
-                world.TryGet<HousingUnit>(residence.Unit, out var unit))
-            {
-                status.HousingBuildingNetworkId = PlacedBuildingNetworkId(world, unit.Property);
-                status.HousingUnitNumber = Blank(unit.UnitNumber);
-            }
-
-            genoses.Add(status);
-        });
-
-        return genoses;
+            return genosReadModels.BuildGenosSnapshots(world);
     }
 
     /// <summary>
@@ -3982,134 +3912,17 @@ private readonly NetworkIdRegistry networkIds = new();
     /// </summary>
     public GenosPositionBatch BuildGenosPositions(int? minX, int? minY, int? maxX, int? maxY)
     {
-        var published = Volatile.Read(ref publishedPositions);
+        var published = genosReadModels.Published;
         if (published is not null)
-            return ProjectPositions(published, minX, minY, maxX, maxY);
+            return GenosSnapshotReadModels.ProjectPositions(published, minX, minY, maxX, maxY);
 
         using (WriteLock())
         {
-            return ProjectPositions(CollectPositions(world, tick), minX, minY, maxX, maxY);
+            return GenosSnapshotReadModels.ProjectPositions(GenosSnapshotReadModels.CollectPositions(world, tick), minX, minY, maxX, maxY);
         }
     }
 
-    /// <summary>
-    /// One agent's draw position as published with a snapshot. The tile is kept beside the
-    /// float position because the request-side rect filter is in TILE coordinates while the
-    /// client draws the float one; a missing <see cref="TilePosition"/> is carried as
-    /// <see cref="HasTile"/> = false rather than as a fabricated (0,0) tile.
-    /// </summary>
-    private readonly record struct PublishedPosition(
-        ulong NetworkId,
-        float X,
-        float Y,
-        bool HasTile,
-        int TileX,
-        int TileY);
 
-    /// <summary>The whole-population draw read published with one snapshot.</summary>
-    private sealed record PublishedPositions(long AsOfTick, IReadOnlyList<PublishedPosition> Rows);
-
-    /// <summary>
-    /// The whole-population scan. Must be called with the world held (the publish path holds
-    /// the read lock, the fallback holds the write lock).
-    /// </summary>
-    private static PublishedPositions CollectPositions(World? world, long asOfTick)
-    {
-        var rows = new List<PublishedPosition>();
-        if (world is not null)
-        {
-            var query = new QueryDescription().WithAll<GenName, Needs, CurrentAction, NetworkId>();
-            world.Query(in query, (Entity entity, ref GenName name, ref Needs needs, ref CurrentAction action, ref NetworkId id) =>
-            {
-                // Never fabricate a draw position. Every genos-creation path (initial
-                // population, immigration, admin add, restore) adds a Location, so a
-                // missing component means the world's positions were lost — a
-                // persistence/placement fault, not a valid (0,0). Serving the default
-                // would make a broken world look like real data (t_9ee2f1ba).
-                if (!world.TryGet<Location>(entity, out var location))
-                {
-                    throw new InvalidOperationException(
-                        $"Genos {id.Value} has no Location; refusing to serve a fabricated (0,0) draw position. "
-                        + "Agent positions are not loadable — this is a persistence fault, not valid data.");
-                }
-
-                var hasTile = world.TryGet<TilePosition>(entity, out var tilePosition);
-                rows.Add(new PublishedPosition(
-                    id.Value,
-                    location.Position.X,
-                    location.Position.Y,
-                    hasTile,
-                    hasTile ? tilePosition.Tile.X : 0,
-                    hasTile ? tilePosition.Tile.Y : 0));
-            });
-        }
-
-        return new PublishedPositions(asOfTick, rows);
-    }
-
-    /// <summary>
-    /// Applies the optional tile rectangle to a published copy and stamps it. The payload is
-    /// unchanged from the locked scan: <c>{ networkId, x, y }</c> per agent plus
-    /// <c>asOfTick</c>.
-    /// </summary>
-    private static GenosPositionBatch ProjectPositions(
-        PublishedPositions published,
-        int? minX,
-        int? minY,
-        int? maxX,
-        int? maxY)
-    {
-        var batch = new GenosPositionBatch { AsOfTick = published.AsOfTick };
-
-        var filter = minX.HasValue && minY.HasValue && maxX.HasValue && maxY.HasValue;
-        if (filter && (minX!.Value > maxX!.Value || minY!.Value > maxY!.Value))
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(minX),
-                $"The genos position rectangle ({minX},{minY})..({maxX},{maxY}) is inverted.");
-        }
-
-        foreach (var row in published.Rows)
-        {
-            if (filter)
-            {
-                if (!row.HasTile)
-                    continue;
-                if (row.TileX < minX!.Value || row.TileX > maxX!.Value ||
-                    row.TileY < minY!.Value || row.TileY > maxY!.Value)
-                    continue;
-            }
-
-            batch.Genoses.Add(new GenosPosition
-            {
-                NetworkId = row.NetworkId,
-                X = row.X,
-                Y = row.Y
-            });
-        }
-
-        // The whole-population read is the diagnostic shape: a world where every
-        // agent shares one position is degenerate (positions were never assigned),
-        // which is exactly how a failed write/placement presents. Refuse it loudly
-        // rather than hand a client a plausible array of (0,0)s. A rect read is not
-        // checked here — two agents can legitimately share a tile inside a viewport.
-        if (!filter && batch.Genoses.Count > 1
-            && batch.Genoses.Select(p => (p.X, p.Y)).Distinct().Count() == 1)
-        {
-            throw new InvalidOperationException(
-                $"All {batch.Genoses.Count} agents report the same draw position "
-                + $"({batch.Genoses[0].X},{batch.Genoses[0].Y}); the agent layer's positions are degenerate. "
-                + "Refusing to serve a plausible zero — this is a failed placement/persistence, not valid data.");
-        }
-
-        return batch;
-    }
-    /// Network id of a placed building entity, or null when the entity is missing,
-    /// dead, destroyed, unplaced or absent from the network-id registry. Callers
-    /// project this into a nullable client field where null means "unknown".
-    /// </summary>
-    private static string? Blank(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value;
 
     private ulong? PlacedBuildingNetworkId(World world, Entity building)
     {
@@ -4119,81 +3932,11 @@ private readonly NetworkIdRegistry networkIds = new();
         return networkIds.TryGetNetworkId(building, out var networkId) ? networkId.Value : null;
     }
 
-    /// <summary>
-    /// Derives a genos's appearance only when its inputs changed. The derivation
-    /// depends on traits, age band, appearance version and the stable key
-    /// (network id), so all four are part of the cache stamp.
-    /// </summary>
     private AppearanceDto? GetCachedAppearance(World world, Entity entity)
     {
-        if (!world.Has<Traits>(entity) || !world.Has<Alive>(entity))
-            return null;
-
-        var traits = world.Get<Traits>(entity);
-        var age = world.Get<Alive>(entity).Age;
-        var band = AgingAppearancePolicy.BandFor(age);
-        var version = AppearanceDescriptor.CurrentVersion;
-        var stableKey = AppearanceMapper.StableKey(world, entity);
-
-        if (appearanceCache.TryGetValue(entity, out var cached) &&
-            cached.Version == version &&
-            cached.Band == band &&
-            cached.StableKey == stableKey &&
-            cached.Traits.Equals(traits))
-        {
-            return cached.Dto;
-        }
-
-        if (!AppearanceMapper.TryDerive(world, entity, out var descriptor, version))
-            return null;
-
-        var dto = AppearanceMapper.ToDto(descriptor);
-        appearanceCache[entity] = new AppearanceCacheEntry(traits, band, version, stableKey, dto);
-        return dto;
+            return genosReadModels.GetCachedAppearance(world, entity);
     }
 
-    private readonly record struct AppearanceCacheEntry(
-        Traits Traits,
-        AgeBand Band,
-        byte Version,
-        ulong StableKey,
-        AppearanceDto Dto);
-
-    private static List<CompanyStatus> BuildCompanySnapshots(World world, EmploymentIndex index)
-    {
-        var companies = new List<CompanyStatus>();
-        var query = new QueryDescription().WithAll<CompanyName>();
-
-        // One office pass per snapshot keeps this O(companies + offices) instead
-        // of running an Office query inside the company loop.
-        var officesByCompany = CompanyOfficeCounter.CountOpenByCompany(world);
-
-        world.Query(in query, (Entity entity, ref CompanyName companyName) =>
-        {
-            var status = new CompanyStatus
-            {
-                NetworkId = world.Has<NetworkId>(entity) ? world.Get<NetworkId>(entity).Value : 0,
-                Name = companyName.Name,
-                EmployeeCount = index.CountEmployees(entity),
-                OfficeCount = officesByCompany.GetValueOrDefault(entity)
-            };
-
-            if (world.Has<CompanyAccount>(entity))
-            {
-                var financials = CompanyFinancialSnapshot.From(world.Get<CompanyAccount>(entity));
-                status.Balance = financials.Balance;
-                status.ReservedForPayroll = financials.ReservedForPayroll;
-                status.Arrears = financials.Arrears;
-                status.RevenueLastCycle = financials.RevenueLastCycle;
-                status.WagesLastCycle = financials.WagesLastCycle;
-                status.Solvency = financials.Solvency;
-            }
-
-            companies.Add(status);
-        });
-
-        return companies;
-    }
 
     internal static decimal Median(List<decimal> values)
     {
@@ -4316,11 +4059,6 @@ private readonly NetworkIdRegistry networkIds = new();
         return Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
     }
 
-    private static string GetActionName(ActionType action)
-    {
-        var index = (int)action;
-        return (uint)index < (uint)ActionNames.Length ? ActionNames[index] : action.ToString();
-    }
 
     public void Dispose()
     {
