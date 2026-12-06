@@ -1,7 +1,7 @@
 # The intent dial is a wheel in the middle of the screen, toggled by R
 
-- **Status:** open
-- **PR:** —
+- **Status:** done
+- **PR:** #188
 
 ## Context
 

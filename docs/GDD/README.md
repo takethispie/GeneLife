@@ -95,3 +95,4 @@ This GDD is **grounded in the shipped project**, not invented. Where it states w
 it reflects the one roadmap (`docs/plans/ROADMAP.md`) and the shared GeneLife memory; where it states what the game
 *is meant to be*, it cites the product owner's ruling. External references (Sims, GTA, Dwarf
 Fortress) are cited as **design lineage**, not as assets or mechanics to copy.
+| 0.16 | 2026-12-06 | godot-ui-dev (recording the product owner's ruling) | **The dial is summoned by R and latches.** The keyboard map in `mockups/00-design-language.html` §9 now reads `R dial (latches)` and `Esc back (it also closes the dial)`, matching what the client ships after `GeneLife.Desktop` PR #188: the intent dial is the mockup's radial wheel, centred on the play surface, and pressing R again hides it. Copy only — the wheel's own geometry (52 px hub, 330 px disc, 200 px ring, 132×34 items, 8 px gaps, 180 ms) was already the mockup's and is unchanged. |
