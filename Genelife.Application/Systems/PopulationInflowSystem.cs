@@ -212,9 +212,17 @@ public class PopulationInflowSystem : ISimulationSystem
         world.Add(genos, new HouseholdMember(household, HouseholdRole.Head));
         economy.Housing.AddMember(genos, household);
 
+        // P1d: an immigrant's household is formed by a fact, like the head's membership in it — a load builds
+        // households from the log, and a household that exists only in the ECS world cannot be built.
+        var householdNetworkId = LifeSystemHelpers.NetworkIdOf(world, household);
+        economy.Emit(new HouseholdFormed(householdNetworkId, networkIdValue, tick));
+
         var allocator = new HousingAllocator(world, economy);
         if (!allocator.TryAssignBest(household, tick))
         {
+            // The arrival is abandoned: the household and the genos are destroyed, so the formation the
+            // facts above stated is undone by the household's own dissolution fact.
+            economy.Emit(new HouseholdDissolved(householdNetworkId, tick));
             economy.Housing.RemoveMember(genos);
             if (world.Has<HouseholdMember>(genos))
                 world.Remove<HouseholdMember>(genos);

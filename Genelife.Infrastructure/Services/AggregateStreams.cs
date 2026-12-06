@@ -132,8 +132,14 @@ public static class AggregateStreams
         HouseholdHeadChanged e => Household(e.HouseholdId),
         HouseholdMemberJoined e => Household(e.HouseholdId),
         HouseholdMemberLeft e => Household(e.HouseholdId),
+        HouseholdMemberRoleChanged e => Household(e.HouseholdId),
         HouseholdMerged e => Household(e.HouseholdId),
         HouseholdSplit e => Household(e.HouseholdId),
+        // P1d: the household family's own residuals — the rent a tenancy is adjusted to, the month-to-month
+        // rent-burden counter, and the arrears an estate settled.
+        HouseholdRentAdjusted e => Household(e.HouseholdId),
+        HouseholdOverburdenRecorded e => Household(e.HouseholdId),
+        HouseholdArrearsSettled e => Household(e.HouseholdId),
         HouseholdIncomeChanged e => Household(e.HouseholdNetworkId),
         TenancyStarted e => Household(e.HouseholdId),
         RentPaid e => Household(e.HouseholdId),

@@ -355,7 +355,11 @@ public sealed class PopulationGenerator
             MoveInTick = tick,
             MemberCount = 1
         });
-        world.Add(household, networkIds.Allocate(household));
+        var networkId = networkIds.Allocate(household);
+        world.Add(household, networkId);
+        // P1d: the formation fact. Until it was emitted here, a generated household existed only in the ECS
+        // world and in the blob — nothing in the log said it had been formed, so a load could not build it.
+        economy.Emit(new HouseholdFormed(networkId.Value, NetworkIdOf(head), tick));
         return household;
     }
 
@@ -370,6 +374,11 @@ public sealed class PopulationGenerator
 
         world.Add(child, new HouseholdMember(target, HouseholdRole.Child));
         economy.Housing.AddMember(child, target);
+        economy.Emit(new HouseholdMemberJoined(
+            NetworkIdOf(target),
+            NetworkIdOf(child),
+            HouseholdRole.Child.ToString(),
+            tick));
 
         var parentSet = new HashSet<Entity>();
         foreach (var member in economy.Housing.GetMembers(target))

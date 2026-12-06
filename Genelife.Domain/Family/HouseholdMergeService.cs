@@ -4,6 +4,7 @@ using Genelife.Components.Housing;
 using Genelife.Economy;
 using Genelife.Enums;
 using Genelife.Housing;
+using Genelife.Messages.Events;
 
 namespace Genelife.Family;
 
@@ -25,6 +26,7 @@ public sealed class HouseholdMergeService
     public bool TryMergePartners(
         Entity first,
         Entity second,
+        long tick,
         out Entity fromHousehold,
         out Entity toHousehold,
         out ulong fromNetworkId,
@@ -76,6 +78,12 @@ public sealed class HouseholdMergeService
             registry.RemoveMember(member);
             SetRole(member, target, role);
             registry.AddMember(member, target);
+
+            // P1d: a merge is a membership move, and the membership edges are what a load rebuilds the
+            // household's member list from. The summary HouseholdMerged fact names the two households, not who
+            // joined which and with what role.
+            economy.Emit(new HouseholdMemberLeft(fromNetworkId, NetworkIdOf(member), tick));
+            economy.Emit(new HouseholdMemberJoined(toNetworkId, NetworkIdOf(member), role.ToString(), tick));
         }
 
         if (sourceUnit != Entity.Null)
@@ -84,6 +92,8 @@ public sealed class HouseholdMergeService
         registry.DetachNetworkId(source);
         if (world.IsAlive(source))
             world.Destroy(source);
+        // The source household is gone, so its document goes with it: a merge leaves one household, not two.
+        economy.Emit(new HouseholdDissolved(fromNetworkId, tick));
 
         if (targetHead != Entity.Null && world.IsAlive(target) && world.Has<Household>(target))
         {
@@ -115,18 +125,27 @@ public sealed class HouseholdMergeService
             MoveInTick = tick,
             MemberCount = 1
         });
-        registry.AllocateNetworkId(household);
+        var newNetworkId = registry.AllocateNetworkId(household);
         registry.RemoveMember(genos);
         SetRole(genos, household, HouseholdRole.Head);
         registry.AddMember(genos, household);
+
+        // P1d: the split's new household is formed and the genos's membership moves — the summary
+        // HouseholdSplit fact names the two households, not which genos left nor the membership it took.
+        economy.Emit(new HouseholdFormed(newNetworkId.Value, NetworkIdOf(genos), tick));
+        economy.Emit(new HouseholdMemberLeft(NetworkIdOf(existing), NetworkIdOf(genos), tick));
+        economy.Emit(new HouseholdMemberJoined(newNetworkId.Value, NetworkIdOf(genos), HouseholdRole.Head.ToString(), tick));
 
         if (world.IsAlive(existing) && registry.MemberCount(existing) == 0)
         {
             var unit = registry.UnitOf(existing);
             if (unit != Entity.Null)
                 registry.MoveOut(unit, existing);
+            var existingNetworkId = NetworkIdOf(existing);
             registry.DetachNetworkId(existing);
             world.Destroy(existing);
+            if (existingNetworkId != 0)
+                economy.Emit(new HouseholdDissolved(existingNetworkId, tick));
         }
 
         new HousingAllocator(world, economy).TryAssignBest(household, tick);

@@ -374,6 +374,7 @@ public sealed partial class PlayerActionService
             new HouseholdMergeService(world, economy).TryMergePartners(
                 first,
                 second,
+                tick,
                 out _,
                 out _,
                 out var fromHouseholdId,

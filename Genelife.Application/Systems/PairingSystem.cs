@@ -149,7 +149,7 @@ public sealed class PairingSystem : ISimulationSystem
             NetworkIdOf(first), NetworkIdOf(second), score, tick));
 
         if (options.CohabitOnPairing && merger.TryMergePartners(
-                first, second,
+                first, second, tick,
                 out _, out _,
                 out var fromHouseholdId,
                 out var toHouseholdId) &&

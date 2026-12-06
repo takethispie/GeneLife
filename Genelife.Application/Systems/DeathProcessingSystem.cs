@@ -206,6 +206,16 @@ public class DeathProcessingSystem : ISimulationSystem
         if (world.Has<Residence>(entity))
             world.Remove<Residence>(entity);
 
+        // P1d: a death ends the membership, and the membership edge is what a load rebuilds the member list
+        // from. GenosDied says the genos is gone, not which household it left.
+        if (household != Entity.Null && world.IsAlive(household))
+        {
+            economy.Emit(new HouseholdMemberLeft(
+                LifeSystemHelpers.NetworkIdOf(world, household),
+                networkId,
+                tick));
+        }
+
         if (household != Entity.Null && economy.Housing.MemberCount(household) == 0 &&
             unit != Entity.Null && world.IsAlive(unit))
             economy.Housing.MoveOut(unit, household);

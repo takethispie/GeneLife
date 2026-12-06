@@ -195,6 +195,8 @@ builder.Services.AddMarten(opts =>
     opts.Schema.For<Genelife.Api.Models.ChildDocument>().Index(x => x.ChildNetworkId);
     opts.Schema.For<Genelife.Api.Models.HouseholdCompositionDocument>().Identity(x => x.Id);
     opts.Schema.For<Genelife.Api.Models.HouseholdCompositionDocument>().Index(x => x.HouseholdNetworkId);
+    opts.Schema.For<Genelife.Api.Models.HouseholdDocument>().Identity(x => x.Id);
+    opts.Schema.For<Genelife.Api.Models.HouseholdDocument>().Index(x => x.NetworkId);
     opts.Schema.For<Genelife.Api.Models.EstateDocument>().Identity(x => x.Id);
     opts.Schema.For<Genelife.Api.Models.EstateDocument>().Index(x => x.DeceasedNetworkId);
     opts.Schema.For<Genelife.Api.Models.FamilyAdminActionDocument>().Identity(x => x.Id);
@@ -214,6 +216,8 @@ builder.Services.AddMarten(opts =>
     opts.Projections.Add<Genelife.Api.Projections.PregnancyProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.ChildProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.HouseholdCompositionProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
+    // P1d: the household family's own state — identity, tenancy, arrears, notice ladder, debt and members.
+    opts.Projections.Add<Genelife.Api.Projections.HouseholdProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.EstateProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.PlayerProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
 })

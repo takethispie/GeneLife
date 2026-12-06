@@ -113,6 +113,15 @@ public class EstateSettlementSystem : ISimulationSystem
             household.UtilityArrears -= utilityPaid;
             world.Get<Household>(request.Household) = household;
             CreditLandlord(request, debtsPaid, tick);
+
+            // P1d: the household's side of the settlement. EstateSettled states the deceased's totals, not
+            // which household's arrears it paid nor the rent/utility split, and the arrears are the
+            // household's own state.
+            economy.Emit(new HouseholdArrearsSettled(
+                LifeSystemHelpers.NetworkIdOf(world, request.Household),
+                rentPaid.Cents,
+                utilityPaid.Cents,
+                tick));
         }
 
         TransferHousing(request);

@@ -60,7 +60,7 @@ public sealed class GuardianshipService
                     RelationshipSource.Guardianship, tick, out _, out _, out _);
             }
 
-            MoveToGuardian(minor, guardian);
+            MoveToGuardian(minor, guardian, tick);
             if (world.Has<StateCare>(minor))
             {
                 world.Remove<StateCare>(minor);
@@ -175,7 +175,7 @@ public sealed class GuardianshipService
             return false;
         }
 
-        MoveToGuardian(minor, guardian);
+        MoveToGuardian(minor, guardian, tick);
         if (world.Has<StateCare>(minor))
         {
             world.Remove<StateCare>(minor);
@@ -239,7 +239,7 @@ public sealed class GuardianshipService
             .FirstOrNull();
     }
 
-    private void MoveToGuardian(Entity minor, Entity guardian)
+    private void MoveToGuardian(Entity minor, Entity guardian, long tick)
     {
         var oldHousehold = economy.Housing.HouseholdOf(minor);
         var newHousehold = economy.Housing.HouseholdOf(guardian);
@@ -251,6 +251,16 @@ public sealed class GuardianshipService
             world.Remove<HouseholdMember>(minor);
         world.Add(minor, new HouseholdMember(newHousehold, HouseholdRole.Child));
         economy.Housing.AddMember(minor, newHousehold);
+
+        // P1d: a ward moving household is a membership move, and the two membership facts are what a load
+        // rebuilds the member lists from. The guardianship fact names the guardian, not the households.
+        if (oldHousehold != Entity.Null && world.IsAlive(oldHousehold))
+            economy.Emit(new HouseholdMemberLeft(NetworkIdOf(oldHousehold), NetworkIdOf(minor), tick));
+        economy.Emit(new HouseholdMemberJoined(
+            NetworkIdOf(newHousehold),
+            NetworkIdOf(minor),
+            HouseholdRole.Child.ToString(),
+            tick));
 
         if (oldHousehold != Entity.Null && world.IsAlive(oldHousehold) &&
             economy.Housing.MemberCount(oldHousehold) == 0)

@@ -931,7 +931,15 @@ public sealed partial class PlayerActionService
         CreditLandlord(household, plan.RentPaid, tick);
         economy.Government.Balance += plan.UtilityPaid;
 
-        economy.Emit(new PlayerArrearsPaid(NetworkIdOf(genos), NetworkIdOf(household), plan.Amount.Cents, tick));
+        economy.Emit(new PlayerArrearsPaid(
+            NetworkIdOf(genos),
+            NetworkIdOf(household),
+            plan.Amount.Cents,
+            tick,
+            // P1d: the two pots the payment was split across — what the household's arrears fold needs, and
+            // what the total alone cannot say.
+            plan.RentPaid.Cents,
+            plan.UtilityPaid.Cents));
         return PlayerActionResult.Success("Arrears paid.", new { AmountCents = plan.Amount.Cents });
     }
 

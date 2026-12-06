@@ -481,7 +481,9 @@ public sealed class HousingAllocator
             NetworkIdOf(landlord),
             tenure.ToString(),
             householdData.MonthlyRent.Cents,
-            tick));
+            tick,
+            // P1d: the assignment zeroes the arrears only when the caller asked it to.
+            ResetArrears: resetArrears));
         economy.Emit(new HouseholdRelocated(
             NetworkIdOf(household),
             NetworkIdOf(currentUnit),

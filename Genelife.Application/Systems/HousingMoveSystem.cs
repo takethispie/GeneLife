@@ -87,11 +87,23 @@ public class HousingMoveSystem : ISimulationSystem
             var burden = income.IsPositive
                 ? data.MonthlyRent.Cents / (decimal)income.Cents
                 : 0m;
+            var overburdenBefore = data.OverburdenMonths;
 
             if (burden > economy.HousingOptions.RentBurdenTrigger)
                 data.OverburdenMonths++;
             else
                 data.OverburdenMonths = 0;
+
+            // P1d: the counter is household state no fact stated. Emitted whenever it changes — including back
+            // to zero — because a restored count that is stale non-zero makes the household move a month the
+            // world did not move it in.
+            if (data.OverburdenMonths != overburdenBefore)
+            {
+                economy.Emit(new HouseholdOverburdenRecorded(
+                    NetworkIdOf(entity),
+                    data.OverburdenMonths,
+                    tick));
+            }
 
             var overburdened = data.OverburdenMonths >= economy.HousingOptions.OverburdenMonthsBeforeMove;
             var overcrowded = unit.OccupantCount > unit.Capacity;

@@ -30,7 +30,7 @@ public class HouseholdMergeTests
 
         var service = new HouseholdMergeService(world, economy);
         var merged = service.TryMergePartners(
-            first, second,
+            first, second, 0,
             out var fromHousehold, out var toHousehold,
             out var fromNetworkId, out var toNetworkId);
 
@@ -70,7 +70,7 @@ public class HouseholdMergeTests
 
         var service = new HouseholdMergeService(world, economy);
         var merged = service.TryMergePartners(
-            first, second,
+            first, second, 0,
             out _, out _, out _, out _);
 
         Assert.False(merged);
@@ -91,7 +91,7 @@ public class HouseholdMergeTests
         var firstHousehold = CreateHousehold(world, economy, allocator, first, 1);
         var secondHousehold = CreateHousehold(world, economy, allocator, second, 2);
         var service = new HouseholdMergeService(world, economy);
-        Assert.True(service.TryMergePartners(first, second, out _, out _, out _, out _));
+        Assert.True(service.TryMergePartners(first, second, 0, out _, out _, out _, out _));
 
         Assert.True(service.TrySplit(second, 10, out var splitHousehold));
 

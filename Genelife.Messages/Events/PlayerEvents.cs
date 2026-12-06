@@ -41,11 +41,19 @@ public sealed record PlayerMoved(
     ulong ToUnitNetworkId,
     long Tick);
 
+/// <summary>
+/// A player paid part of their household's arrears. <b>P1d:</b> the split says how much of the payment went to
+/// rent and how much to utilities — <see cref="AmountCents"/> is the total and the two pots are what the
+/// household's arrears are decremented by, so a household could not fold its arrears back from the total
+/// alone. <c>null</c> means the fact predates P1d (P1d).
+/// </summary>
 public sealed record PlayerArrearsPaid(
     ulong GenosNetworkId,
     ulong HouseholdNetworkId,
     long AmountCents,
-    long Tick);
+    long Tick,
+    long? RentCents = null,
+    long? UtilityCents = null);
 
 public sealed record PlayerBoughtItem(
     ulong GenosNetworkId,

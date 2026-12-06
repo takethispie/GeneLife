@@ -101,7 +101,7 @@ public sealed class FamilyHouseholdSystem : ISimulationSystem
                 continue;
 
             if (!merger.TryMergePartners(
-                    first, second,
+                    first, second, tick,
                     out _, out _,
                     out var fromId,
                     out var toId) ||
@@ -135,7 +135,7 @@ public sealed class FamilyHouseholdSystem : ISimulationSystem
             if (household == Entity.Null || !world.IsAlive(household) ||
                 economy.Housing.MemberCount(household) <= 1)
             {
-                SetRole(entity, household, HouseholdRole.Relative);
+                SetRole(entity, household, HouseholdRole.Relative, tick);
                 continue;
             }
 
@@ -143,7 +143,7 @@ public sealed class FamilyHouseholdSystem : ISimulationSystem
             var roll = economy.Random.For(stream).NextDouble();
             if (roll >= (double)policy.AdultChildMoveOutShare)
             {
-                SetRole(entity, household, HouseholdRole.Relative);
+                SetRole(entity, household, HouseholdRole.Relative, tick);
                 continue;
             }
 
@@ -155,13 +155,23 @@ public sealed class FamilyHouseholdSystem : ISimulationSystem
         }
     }
 
-    private void SetRole(Entity genos, Entity household, HouseholdRole role)
+    private void SetRole(Entity genos, Entity household, HouseholdRole role, long tick)
     {
         if (household == Entity.Null || !world.IsAlive(household) || !world.Has<HouseholdMember>(genos))
             return;
         var member = world.Get<HouseholdMember>(genos);
+        if (member.Role == role)
+            return;
         member.Role = role;
         world.Get<HouseholdMember>(genos) = member;
+
+        // P1d: the role is a HouseholdMember field, and nothing else states it changing — a join fact would
+        // say the genos changed household, which it did not.
+        economy.Emit(new HouseholdMemberRoleChanged(
+            NetworkIdOf(household),
+            NetworkIdOf(genos),
+            role.ToString(),
+            tick));
     }
 
     private ulong NetworkIdOf(Entity entity) =>

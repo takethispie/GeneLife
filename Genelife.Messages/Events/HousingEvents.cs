@@ -19,20 +19,40 @@ public record HousingUnitUpdated(
     float Condition,
     bool IsVacant);
 
+/// <summary>
+/// A household took a unit: the tenure, the rent and the move-in tick the lease is charged from.
+///
+/// <para>
+/// <b>P1d:</b> <paramref name="ResetArrears"/> states whether the assignment also zeroed the household's rent
+/// and utility arrears. <c>HousingAllocator.TryAssign</c> resets them only when its own callers ask it to
+/// (a voluntary move keeps them), so the flag is the transition the household's document folds; without it a
+/// load could not tell "this household has no arrears" from "this household kept them". <c>null</c> means the
+/// fact predates P1d and states nothing — the fold then leaves the arrears the arrears facts state, rather
+/// than inventing a reset.
+/// </para>
+/// </summary>
 public record TenancyStarted(
     ulong HouseholdId,
     ulong UnitId,
     ulong LandlordId,
     string Tenure,
     long MonthlyRentCents,
-    long Tick);
+    long Tick,
+    bool? ResetArrears = null);
 
+/// <summary>
+/// Rent was posted and (at least partly) paid. <paramref name="ArrearsCents"/> is the household's rent arrears
+/// <b>after</b> the posting: once the current rent is paid, whatever arrears remain are settled out of pooled
+/// cash too, and how much of them could be settled depends on which members had money — it is not derivable
+/// from this fact's other fields. <c>null</c> means the fact predates P1d and states no after-value.
+/// </summary>
 public record RentPaid(
     ulong HouseholdId,
     ulong UnitId,
     ulong LandlordId,
     long AmountCents,
-    long Tick);
+    long Tick,
+    long? ArrearsCents = null);
 
 public record RentMissed(
     ulong HouseholdId,
@@ -46,11 +66,17 @@ public record RentArrearsCleared(ulong HouseholdId, long Tick);
 
 public record LateFeeApplied(ulong HouseholdId, long FeeCents, int ArrearsCycles, long Tick);
 
+/// <summary>
+/// The monthly utility bill was posted and paid. <paramref name="ArrearsCents"/> is the household's utility
+/// arrears <b>after</b> the posting, for the same reason as <see cref="RentPaid"/> — the arrears are settled
+/// from pooled cash, so the leftover is not derivable. <c>null</c> means the fact predates P1d (P1d).
+/// </summary>
 public record UtilityBillPaid(
     ulong HouseholdId,
     ulong UnitId,
     long AmountCents,
-    long Tick);
+    long Tick,
+    long? ArrearsCents = null);
 
 public record UtilityArrearsRecorded(
     ulong HouseholdId,
@@ -75,12 +101,19 @@ public record MaintenanceSkipped(
 
 public record UnitCondemned(ulong PropertyId, ulong UnitId, float Condition, long Tick);
 
+/// <summary>
+/// <b>P1d:</b> <paramref name="DebtCents"/> is the household's <c>Debt</c> after the eviction — the moving fee
+/// the household's pooled cash could not cover. An eviction is the only thing that ever adds to it, and the
+/// shortfall is not a ledger leg (the ledger records what <i>was</i> taken, not what was missing), so this is
+/// the only fact that can state it.
+/// </summary>
 public record TenantEvicted(
     ulong HouseholdId,
     ulong UnitId,
     long ArrearsCents,
     int ArrearsCycles,
-    long Tick);
+    long Tick,
+    long? DebtCents = null);
 
 public record TenantNoticeIssued(
     ulong HouseholdId,

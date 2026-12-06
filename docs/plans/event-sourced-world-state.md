@@ -46,6 +46,16 @@ real only once **facts** carry that state, which is why the PO ruled on 2026-12-
 types** (and the genos residuals), one family per PR. Until then the blob remains the entity save and P2
 stays blocked.
 
+**Correction, after P1d (households, measured):** the family is **0.58 MB of the 5.87 MB** (`households`
+0.490 MB / 1 309 records, `householdMembers` 0.094 MB / 1 469 records) and it now loads from
+`HouseholdDocument` alone. It needed **four new facts**, not one per residual: the household's state is mostly
+stated already (`tenancy_started`, `rent_paid` / `rent_missed`, `tenant_evicted`, `household_member_joined` /
+`left`, `household_head_changed`), and what was missing is what no fact ever named — a lease's annual
+re-pricing, the month-to-month rent-burden counter, a role change inside a household, and an estate clearing a
+household's arrears. Where an amount could not be a delta, the fact that changed it now carries the
+**after-value**, because a household settles its bills out of *pooled* cash and no replay of the inputs
+reproduces what a household with several wallets actually had left.
+
 **What the event-shaped save costs instead**, same 600-tick cadence:
 
 | | per hour | note |
@@ -246,6 +256,23 @@ component names it.
 employment: each is either projected from a fact that already exists (ledger transfers, `genos_created`,
 hiring) or needs one emitted. After this, a genos loads from its document and the checkpoint alone; the
 snapshot stops carrying genos state. This family is first because genoses are 4.13 MB of the 5.87 MB.
+
+**P1d — households and their members.** `Household`, `HouseholdMember` and `Residence` load from
+`HouseholdDocument` alone: identity and head from `household_formed` / `household_head_changed` /
+`household_member_joined`, the tenancy from `tenancy_started` / `household_relocated` / `household_moved` /
+`tenant_evicted` / `household_homeless`, the arrears and the notice ladder from the rent and utility facts,
+and the membership edges from a member list folded out of `household_member_joined` / `household_member_left`
+/ `child_born` / `household_member_role_changed`. Four facts are new because nothing stated their transition —
+`household_rent_adjusted` (the annual market re-pricing of a lease), `household_overburden_recorded` (the
+month-to-month rent-burden counter), `household_member_role_changed` (an adult child becoming a `Relative`)
+and `household_arrears_settled` (an estate paying a household's arrears) — and four existing facts carry the
+after-value of the money a pooled-cash settlement leaves behind (`rent_paid.ArrearsCents`,
+`utility_bill_paid.ArrearsCents`, `tenant_evicted.DebtCents`, `player_arrears_paid`'s rent/utility split)
+plus `tenancy_started.ResetArrears`. Households and memberships the generator, the birth path, the immigrant
+path, guardianship, death, merge and split create or move now emit the facts the fold needs; before this a
+generated household existed only in the ECS world and in the blob. `HouseholdMeter` and the unit's rent tier
+stay the housing-unit family's (P1e), and the blob's `households` / `householdMembers` collections are still
+written and no longer read at load.
 
 **P1d…P1n — the other entity families, one PR each.** Households and their members; housing units,
 meters and properties; relationships and the social edges; companies, offices, postings, applications and
