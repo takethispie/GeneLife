@@ -107,6 +107,14 @@ public sealed class SimulationClock
     public int YearOf(long tick) => StartingYear + (int)(tick / TicksPerYear);
     public long TickInYear(long tick) => tick % TicksPerYear;
 
+    /// <summary>
+    /// The in-game day of the month, 1..<see cref="DaysPerMonth"/>. Derived from
+    /// <see cref="TicksPerDay"/> inside the current month, so the calendar's day
+    /// and the venue day are one arithmetic — a caller never restates a day length
+    /// (or a month's 30 days) of its own.
+    /// </summary>
+    public int DayOfMonth(long tick) => (int)((tick % TicksPerMonth) / TicksPerDay) + 1;
+
     public long NextMonthBoundary(long tick) =>
         ((tick / TicksPerMonth) + 1) * TicksPerMonth;
 
