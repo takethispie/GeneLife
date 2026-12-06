@@ -12,7 +12,9 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:16
+        # Same major as docker-compose.yml and the AppHost (both PostgreSQL 18) so a
+        # performance number is never measured on a server version the dev world does not use.
+        image: postgres:18
         env:
           POSTGRES_USER: genelife
           POSTGRES_PASSWORD: genelife

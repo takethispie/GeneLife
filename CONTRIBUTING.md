@@ -85,6 +85,16 @@ Test projects use **Microsoft.Testing.Platform** (xunit v3), so run them with
 `dotnet run --project <test>.csproj`, **not** `dotnet test` — on the .NET 10 SDK the
 VSTest path is rejected.
 
+## Postgres: two stores, and only one holds the world
+
+`docker compose up -d postgres` starts the **compose store** (PostgreSQL 18, container
+`genelife-postgres`, database `genelife_dev`) that the integration suite and a standalone
+`dotnet run --project Genelife.API` use. An AppHost run (`dotnet run --project GeneLife.AppHost`)
+starts its **own** PostgreSQL 18 container with the Aspire volume and the database `genelife`, which
+is where the dev world lives. Do not point anything at a database expecting the other store's data:
+the table in [README "Data stores"](README.md#data-stores-two-postgres-instances) is the runbook for
+which one holds what.
+
 ## Metrics and reports — name the harness and the aggregation
 
 Every metric quoted in a document, a report, an assertion message or a commit must name the

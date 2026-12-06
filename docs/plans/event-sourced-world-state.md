@@ -331,8 +331,9 @@ compactions and does not bloat much, but the projection/snapshot documents are r
 leave dead tuples, so autovacuum thresholds (or a scheduled `VACUUM (ANALYZE)`) need setting. **That is now
 set for the two tables this application owns** — §5, P4 (3): per-table thresholds on `snapshots` and
 `map_planes`, applied at startup. The projection documents are Marten's tables, which no statement of ours may
-touch, and the autovacuum GUCs cannot be set at database level either, so they keep the server default unless an
-operator sets it in the server configuration — the exact step is in §5, P4 (3).
+touch, and the autovacuum GUCs cannot be set at database level either, so they keep the server default unless the
+server itself is started with those GUCs — §5, P4 (3) names the flags, and the repo's `docker-compose.yml` now
+passes them for the dev compose store.
 
 ## 5. Phases
 
@@ -679,13 +680,13 @@ not exist either: the autovacuum GUCs are **SIGHUP context**, so Postgres refuse
 outright — `ALTER DATABASE … SET autovacuum_vacuum_threshold = 100` fails with `parameter
 "autovacuum_vacuum_threshold" cannot be changed now`, and the same for `autovacuum_vacuum_scale_factor` and
 `autovacuum_naptime` — so there is no privilege an operator could grant to make it work, and no such statement ships
-in the code. **The document tables therefore keep the server default.** The one place the setting can live is the
-server configuration, and for the compose file this plan ships with that is the container command — the added lines
-are this `command:` block in the `postgres:` service of `docker-compose.yml`, nothing else in the file changes:
+in the code. **The document tables therefore keep the server default unless the server is started with those
+GUCs.** The only place the setting can live is the server configuration, and for the compose store that is the
+container command — these are the lines in the `postgres:` service of `docker-compose.yml`:
 
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18
         command:
           - postgres
           - -c
@@ -697,11 +698,19 @@ are this `command:` block in the `postgres:` service of `docker-compose.yml`, no
           - -c
           - autovacuum_analyze_threshold=100
 
-(equivalently, the same four keys in `postgresql.conf`). It is **not applied here**: `docker-compose.yml` is the dev
-environment's own file and editing it is a separate decision, so this is stated as the operator step rather than
-taken. The values are deliberately looser than our two tables' — the document tables hold thousands of rows, so a
-scale factor does the work there — and leaving them at the server default is defensible for a store of this size;
-what must not happen is this plan asserting they were set.
+(equivalently, the same four keys in `postgresql.conf`; the compose file spells the same flags as a folded
+`command: >` string, which `docker compose config` normalises to exactly the list above). It is **applied in this
+repo** as of that `command:` block in the `postgres:` service of `docker-compose.yml` (PR #386), for the dev
+environment's compose store only — the store the standalone API and the integration suite's base connection string
+use. The values are deliberately looser than our two tables' — the document tables hold thousands of rows, so a
+scale factor does the work there.
+
+**What an operator still has to do, for any store outside this repo.** Nothing ships in the code, and nothing can:
+the compose file is one container's command, so a store that is not started from it — the Aspire-managed postgres the
+AppHost runs, whose container command Aspire owns, and every deployed server — still has the server default until the
+same four keys are set in its `postgresql.conf` (or passed as the same `-c key=value` flags, e.g. in that
+container's command). Until then, the honest statement for such a store is that document-table autovacuum runs on the
+server default; what must not happen is this plan asserting it was set where nobody set it.
 
 **The honest operator story for bloat that already exists.** Autovacuum reclaims space for *reuse*, not for the
 filesystem: a table that has already bloated stays that size on disk. Reclaiming it is a one-off `VACUUM FULL` or
