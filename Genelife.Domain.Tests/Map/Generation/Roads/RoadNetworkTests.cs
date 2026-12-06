@@ -12,6 +12,12 @@ namespace Genelife.UnitTests.Map.Generation.Roads;
 /// (16 000²) and the invariants are measured on a 2048² window around the largest settlement, the same
 /// way the measurement harness reports them.
 /// </summary>
+/// <para>
+/// <b>Scenario, not fast loop.</b> Every test here solves the road network on the product extent
+/// (<c>Extent = 16000</c>) — the world the client runs — and that is minutes of generation, so it is not
+/// a unit test's work. Shrinking the extent would change the lattice and region structure asserted here.
+/// </para>
+[Trait("Category", "Scenario")]
 public class RoadNetworkTests
 {
     private const int Extent = 16000;
@@ -34,7 +40,7 @@ public class RoadNetworkTests
         return new MapBounds(minX, minY, minX + WindowSize - 1, minY + WindowSize - 1);
     }
 
-    [Fact(Timeout = TestTimeouts.FastLoop)]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void The_world_has_a_real_hierarchical_network()
     {
         Assert.True(Roads.Bands.Count > 0, "the generator produced no roads");
@@ -46,7 +52,7 @@ public class RoadNetworkTests
         Assert.Contains(RoadClass.Boulevard, classes);
     }
 
-    [Fact(Timeout = TestTimeouts.FastLoop)]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void Every_band_is_cardinal_even_and_at_least_two_tiles_wide()
     {
         foreach (var band in Roads.Bands)
@@ -60,7 +66,7 @@ public class RoadNetworkTests
         }
     }
 
-    [Fact(Timeout = TestTimeouts.FastLoop)]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void Every_graph_edge_is_cardinal()
     {
         foreach (var edge in Roads.Graph.Edges)
@@ -71,7 +77,7 @@ public class RoadNetworkTests
         }
     }
 
-    [Fact(Timeout = TestTimeouts.FastLoop)]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void W1_the_window_is_dominated_by_one_component_and_has_no_tiny_fragments()
     {
         var sizes = RoadValidation.ComponentSizes(Window);
@@ -86,13 +92,13 @@ public class RoadNetworkTests
             Assert.True(size >= RoadWidths.MinimumTiles * 4, $"a fragment of {size} tiles looks like a bug");
     }
 
-    [Fact(Timeout = TestTimeouts.FastLoop)]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void W2_no_road_tile_lacks_an_all_road_2x2()
     {
         Assert.Equal(0, RoadValidation.TilesWithout2x2(Window));
     }
 
-    [Fact(Timeout = TestTimeouts.FastLoop)]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void W3_there_are_no_pinhole_voids()
     {
         // Enclosed voids are city blocks and boulevard medians; a pinhole is a rendering defect.
@@ -100,13 +106,13 @@ public class RoadNetworkTests
             Assert.True(v.Area >= 16, $"a {v.Width}x{v.Height} void at ({v.MinX},{v.MinY}) is a hole, not a block");
     }
 
-    [Fact(Timeout = TestTimeouts.FastLoop)]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void W4_no_cut_plane_of_width_one()
     {
         Assert.Equal(0, RoadValidation.ThroatCuts(Window));
     }
 
-    [Fact(Timeout = TestTimeouts.FastLoop)]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void W5_every_junction_box_is_an_exact_rectangle()
     {
         Assert.True(RoadValidation.JunctionWidthsConsistent(Roads.Junctions));
@@ -121,7 +127,7 @@ public class RoadNetworkTests
         Assert.Empty(RoadValidation.NonRectangularJunctions(Window, boxes));
     }
 
-    [Fact(Timeout = TestTimeouts.FastLoop)]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void The_width_hierarchy_is_monotone_and_confined_to_settled_land()
     {
         // Hierarchy is the DISTRIBUTION OF LENGTHS, not a per-window tile count. The old assertion
@@ -165,14 +171,14 @@ public class RoadNetworkTests
         Assert.True(inside >= 0.8 * sampled, $"only {100.0 * inside / sampled:F1} % of road tiles are on settled land");
     }
 
-    [Fact(Timeout = TestTimeouts.FastLoop)]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void The_window_coverage_is_urban_not_a_hamlet_grid()
     {
         var share = 100.0 * Window.RoadTileCount() / Window.Bounds.Area;
         Assert.InRange(share, 8.0, 30.0);
     }
 
-    [Fact(Timeout = TestTimeouts.FastLoop)]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void A_boulevard_median_is_non_road_except_inside_a_junction_box()
     {
         var boulevard = Roads.Bands.First(b => b.HasMedian);
@@ -204,7 +210,7 @@ public class RoadNetworkTests
         return true;
     }
 
-    [Fact(Timeout = TestTimeouts.FastLoop)]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void Building_the_same_world_twice_produces_the_same_network()
     {
         var again = PassContext.ForRoadWorld(new MapOptions { Seed = 20261130, Width = Extent, Height = Extent });
