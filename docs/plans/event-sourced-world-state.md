@@ -89,6 +89,42 @@ runs at load. The social family is **player-keyed, not entity-keyed** (no ECS co
 why nothing was persisted for it as an entity and why the aggregates are `player-<playerId>` streams. The
 attraction model version is **settings, not entity state**, and stays a world-scoped snapshot field.
 
+**Correction, after P1g (companies, offices, postings, applications and loans, measured):** the family **cannot be
+sized from the world this program has been measured against**, because that world has **none of it** — the dev
+store carries **0 `mt_doc_companydocument` rows**, and of its **146 470 events across 54 streams** not one is a
+company-family fact (no `company_created`, no `office_created`, no `job_posting_opened`, no `employee_hired`, no
+`loan_issued`, no `ledger_entry_recorded`, no `wages_paid`). That is ticket 0001's measured world, the one whose
+save log read `2500 genoses, 0 companies`: `EnsureCompanies` could not site an office, so the whole family —
+companies, their headquarters, their postings, their applications, their loans — is **0 records and 0 bytes** of
+the 5.87 MB, and a zero-record family is not a representative size. In a healthy world the record count follows the
+seat arithmetic in `PopulationGenerator.EnsureCompanies` (≤10 seats per company, ≥4, one office and one posting per
+company), so a product-population world's family is **on the order of 10^2 companies plus one office, one posting
+and a handful of applications each** — small in records, and heavy only in what it folds: the account is a fold of
+`ledger_entry_recorded` legs, which is the log's largest single event type in any world that has money moving. The
+family now loads from `CompanyDocument`, `OfficeDocument`, `JobPostingDocument`, `JobApplicationDocument` and
+`LoanDocument` alone. **The account is the phase's finding**: a company's cash folds from ledger legs (so it was
+already event-sourced and nothing said so), but its *cycle* figures are not additions — `CorporateTaxSystem` rolls
+last-cycle ← this-cycle and zeroes the counters, and `CompanySolvencySystem` recomputes the solvency state, the
+arrears-cycle count and the insolvency-cycle count every pay cycle — so the two facts that perform those moves now
+state their **after-values** (`corporate_tax_assessed`, and the new `company_solvency_assessed`), while the counters
+that are genuine accumulations stay deltas from the facts that carry the amount. The solvency state machine emitted
+**nothing at all** before this phase beyond the restructure and liquidation it occasionally performed: a company
+could go Tight and back, or sit Insolvent for cycles, and leave no trace in the log. Two identity decisions were made
+rather than assumed: an **application** gets its own document keyed by a Guid minted at creation — not by its (applicant,
+posting) pair, because a rejected applicant may apply to the same posting again and the world can hold two
+applications for one pair, and not as a list on the company's or the posting's, because it moves on its own (a filled
+posting rejects the rest one by one, and the retention sweep drops them oldest-first); and a **loan** gets its own
+document keyed by `LoanId`, because `LoanBook` mints an identity and every loan fact carries it. Three values are
+**derived on purpose** — an office's `SeatsUsed` (= its employees + its postings' open seats, which is exactly
+`OfficeSeatAccounting.UsedSeats`), a posting's `IsClosed` (= `OpenSeats == 0`, the test every use site makes and the
+condition every writer sets the flag in), and the `OpenPosition` entities (one per open seat, which is what the restore
+already created from the count). A posting's `OpenSeats` is **not** carried either: it is a maintained counter with six
+writers, so every one of them now states its movement (`job_seat_reserved` / `job_seat_released`, "the open-seat count
+moved by N") and the count is its fold. `PendingRevenue` is company-scoped and **stays in the snapshot**, stated: it is
+a transient buffer of consumer demand that the revenue pass empties every pay cycle, and a fact per purchase would
+state something the next cycle deletes. The blob's `companies`, `offices`, `postings`, `applications` and `loans` are
+still **written** and no longer **read** at load.
+
 **What the event-shaped save costs instead**, same 600-tick cadence:
 
 | | per hour | note |
@@ -347,6 +383,33 @@ the same shape the queued and admin commands already have. The blob's `relations
 `socialRequests`, `socialSettings` and `socialRestrictions` are still written and no longer read at load. Chat,
 report and moderation-action documents are **not** in this family: they are their own retention question and stay
 where they are.
+
+**P1g — companies, offices, postings, applications and loans.** The family loads from `CompanyDocument`,
+`OfficeDocument`, `JobPostingDocument`, `JobApplicationDocument` and `LoanDocument` alone. The company's account was
+half event-sourced already and nobody had said so: **the cash is a fold of `ledger_entry_recorded` legs**
+(`CompanyAccountService` is the single mutation point and writes a ledger entry for every debit and credit, and
+`FinanceLedger.Sink` emits it), with the seeded capital stated by `company_created` because its leg is written before
+the company exists. The *cycle* figures are the other half and are of two kinds: the accumulations fold as deltas from
+the facts that carry the amount (`company_revenue_booked` / `company_revenue_settled`, `payroll_cycle_completed`,
+`wages_paid`, `office_cost_charged`, `loan_payment_made`, `payroll_shortfall` / `wage_arrears_settled`), and the two
+that **recompute** — the pay cycle's roll (`corporate_tax_assessed`) and the solvency state machine — state their
+after-values. `company_solvency_assessed` is new because that state machine emitted nothing: a company could go Tight,
+Arrears, Insolvent and back without leaving a trace. New facts: `job_application_submitted` / `_resolved` / `_removed`
+(an application had no fact at all — it is created by a tick-time decision, resolved by a hire or a rejection and
+destroyed by the retention sweep, none of which was stated), `job_posting_salary_adjusted` (nothing stated a posting's
+salary change), `company_solvency_assessed`, `company_revenue_settled` (the revenue half of a settlement whose ledger
+leg the payer already wrote). Extended: `company_created` (opening balance and tick), `corporate_tax_assessed` (the
+roll's after-values), `job_posting_opened` (skill mask and posted tick), `job_posting_closed` (`Removed`, because the
+one fact names both "filled its last seat" and "destroyed"), `job_seat_reserved` / `job_seat_released` (seat total
+after a resize), `loan_issued` (term) and `loan_payment_made` (cycles remaining). Existing facts that existed but were
+never emitted now are: `office_created` from the headquarters `CompanyRepository.Add` creates, `office_closed` from a
+restructure and a liquidation, `company_deleted` from a deletion, and the seat movements of every hire, reservation,
+resignation and the generator's pre-hire pass. **Derived on purpose:** `Office.SeatsUsed` (its employees + its
+postings' open seats — exactly `OfficeSeatAccounting.UsedSeats`), `JobPosting.IsClosed` (`OpenSeats == 0`),
+`OpenPosition` (one per open seat) and `CompanyAccount.Balance` (the ledger fold). A world saved before this family
+refuses by name, the P0 trade every phase makes, and it refuses one more thing: a `CompanyDocument` with no account,
+which is a row the world save wrote rather than the fold. The blob's `companies`, `offices`, `postings`, `applications`
+and `loans` are still written and no longer read; `PendingRevenue` stays in the snapshot as a stated P2 debt.
 
 **P2 — the blob stops being a world copy.** Blocked until P1c–P1n land: dropping an entity collection
 before its facts and documents exist is deleting the only copy. Then entity collections leave the save
