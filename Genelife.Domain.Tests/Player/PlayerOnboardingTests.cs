@@ -86,7 +86,7 @@ public sealed class PlayerOnboardingTests
         economy.Ledger.Recent(take: 100, entityId: genosNetworkId)
             .Count(entry => entry.Kind == LedgerKind.Grant);
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_fresh_life_is_funded_housed_with_food_and_hired_onto_a_real_seat()
     {
         AddHousing();
@@ -146,7 +146,7 @@ public sealed class PlayerOnboardingTests
         Assert.True(result.SalaryCents > 0);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Onboarding_the_same_life_twice_grants_nothing_the_second_time()
     {
         AddHousing();
@@ -169,7 +169,7 @@ public sealed class PlayerOnboardingTests
         Assert.Equal(1, employees);          // no second hire
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_life_that_already_holds_a_wallet_is_refused_even_when_called_directly()
     {
         AddHousing();
@@ -185,7 +185,7 @@ public sealed class PlayerOnboardingTests
         Assert.False(world.Has<HouseholdMember>(genos));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_minor_player_genos_gets_the_wallet_only_and_does_not_throw()
     {
         // The admin SetOwner-of-a-child edge: a child may not head a household and must not be hired.
@@ -207,7 +207,7 @@ public sealed class PlayerOnboardingTests
         Assert.Equal(-1, result.ShopWalkTiles);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_world_with_no_vacant_unit_still_funds_the_player_and_says_so()
     {
         var genos = NewPlayerGenos();
@@ -225,7 +225,7 @@ public sealed class PlayerOnboardingTests
         Assert.NotEqual(0UL, result.GenosNetworkId);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_world_with_no_open_seat_still_funds_and_houses_the_player()
     {
         AddHousing();
@@ -254,7 +254,7 @@ public sealed class PlayerOnboardingTests
     /// <item>48 units, 1 vacant — a home for the new life.</item>
     /// </list>
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_generated_world_onboards_a_new_player_end_to_end()
     {
         var engine = new SimulationEngine();
@@ -350,7 +350,7 @@ public sealed class PlayerOnboardingTests
         engine.Shutdown();
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Re_enrolling_the_same_player_through_the_engine_does_not_re_grant()
     {
         // The money-printer trap in its production shape: /api/player/me calls EnsurePlayerGenos on
@@ -379,7 +379,7 @@ public sealed class PlayerOnboardingTests
         engine.Shutdown();
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void An_unemployed_adult_is_told_with_numbers_why_there_is_no_seat()
     {
         // GLF-73, god's clause: on the live server a fresh identity came out unemployed and every verb

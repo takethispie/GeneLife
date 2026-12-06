@@ -90,7 +90,7 @@ public class MapGenerationGoldenTests
         return Convert.ToHexString(SHA256.HashData(bytes));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void TwoFiftySix_world_is_unchanged()
     {
         // Pins the historical 256x256 world explicitly: the product default
@@ -107,7 +107,7 @@ public class MapGenerationGoldenTests
         Assert.Equal(9, map.SpawnPoints.Count);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Small_world_with_custom_generation_options_is_unchanged()
     {
         var map = new MapGenerator().Generate(
@@ -121,7 +121,7 @@ public class MapGenerationGoldenTests
         Assert.Equal(9, map.SpawnPoints.Count);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Small_world_with_default_generation_options_is_unchanged()
     {
         var map = new MapGenerator().Generate(new MapOptions { Seed = 42, Width = 64, Height = 64 });
@@ -132,7 +132,7 @@ public class MapGenerationGoldenTests
         Assert.Equal(4, map.Lots.Count);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Water_free_world_is_unchanged()
     {
         var map = new MapGenerator().Generate(
@@ -218,7 +218,7 @@ public class MapGenerationGoldenTests
     /// still the world.
     /// </para>
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Signature_is_a_pure_function_of_the_generator_spec()
     {
         var map = new MapGenerator().Generate(
@@ -256,7 +256,7 @@ public class MapGenerationGoldenTests
     /// belongs in the Scenario tier and not in the unit gate.
     /// </para>
     /// </summary>
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     [Trait("Category", "Scenario")]
     public void Product_world_is_generated_as_one_dense_plane()
     {

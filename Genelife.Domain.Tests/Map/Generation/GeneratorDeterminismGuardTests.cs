@@ -36,7 +36,7 @@ public class GeneratorDeterminismGuardTests
         "Environment.TickCount"
     ];
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_generator_has_no_unstable_randomness_or_hashing_reachable()
     {
         var root = FindRepositoryRoot();
@@ -67,7 +67,7 @@ public class GeneratorDeterminismGuardTests
             "Found unstable sources: " + string.Join("; ", offenders));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_guard_actually_catches_a_banned_token()
     {
         // A guard that cannot fail is not a guard. This is the same scanner over

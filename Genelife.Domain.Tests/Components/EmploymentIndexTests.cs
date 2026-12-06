@@ -5,7 +5,7 @@ namespace Genelife.UnitTests.Components;
 
 public class EmploymentIndexTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Add_RegistersEmployeeUnderCompany()
     {
         var world = World.Create();
@@ -19,7 +19,7 @@ public class EmploymentIndexTests
         Assert.Equal(company, index.CompanyByEmployee[employee]);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Add_MultipleEmployees_CountsAll()
     {
         var world = World.Create();
@@ -34,7 +34,7 @@ public class EmploymentIndexTests
         Assert.Equal(2, index.CountEmployees(company));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void CountEmployees_UnknownCompany_ReturnsZero()
     {
         var world = World.Create();
@@ -42,7 +42,7 @@ public class EmploymentIndexTests
         Assert.Equal(0, index.CountEmployees(world.Create()));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Remove_RemovesEmployeeFromCompany()
     {
         var world = World.Create();
@@ -57,7 +57,7 @@ public class EmploymentIndexTests
         Assert.False(index.CompanyByEmployee.ContainsKey(employee));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Remove_UnknownEmployee_DoesNothing()
     {
         var world = World.Create();
@@ -66,7 +66,7 @@ public class EmploymentIndexTests
         Assert.Empty(index.CompanyByEmployee);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void RemoveByCompany_RemovesAllEmployeesUnderCompany()
     {
         var world = World.Create();
@@ -86,7 +86,7 @@ public class EmploymentIndexTests
         Assert.Empty(index.EmployeesByCompany);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void RemoveByCompany_UnknownCompany_DoesNothing()
     {
         var world = World.Create();
@@ -95,7 +95,7 @@ public class EmploymentIndexTests
         Assert.Equal(0, index.TotalEmployees());
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void TotalEmployees_MatchesCompanyByEmployeeCount()
     {
         var world = World.Create();

@@ -12,7 +12,7 @@ namespace Genelife.UnitTests.Family;
 
 public class InheritanceTrustTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void MinorShareGoesToTrustAndIsReleasedAtAdulthood()
     {
         var context = new Context();
@@ -38,7 +38,7 @@ public class InheritanceTrustTests
         Assert.Equal(before, context.Economy.TotalMoneySupply());
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void TrustEscheatsToGovernmentWhenBeneficiaryDies()
     {
         var context = new Context();

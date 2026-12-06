@@ -22,7 +22,7 @@ public class SnapshotHistoryTests
         Y = y
     };
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Record_StoresSnapshotsByTick()
     {
         var history = new SnapshotHistory(capacity: 8);
@@ -36,7 +36,7 @@ public class SnapshotHistoryTests
         Assert.Equal(2, history.LatestTick);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BuildDelta_FromRetainedTick_ReturnsOnlyChanges()
     {
         var history = new SnapshotHistory(capacity: 8);
@@ -55,7 +55,7 @@ public class SnapshotHistoryTests
         Assert.Contains((ulong)2, delta.RemovedGenoses);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BuildDelta_IncludesPositionsAndTick()
     {
         var history = new SnapshotHistory(capacity: 8);
@@ -71,7 +71,7 @@ public class SnapshotHistoryTests
         Assert.Equal(2, delta.Tick);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BuildDelta_ForUnknownTick_ReturnsFullSnapshot()
     {
         var history = new SnapshotHistory(capacity: 8);
@@ -86,7 +86,7 @@ public class SnapshotHistoryTests
         Assert.Equal(2, delta.Genoses.Count);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BuildDelta_OutsideRetentionWindow_ReturnsFullSnapshot()
     {
         var history = new SnapshotHistory(capacity: 4);
@@ -100,7 +100,7 @@ public class SnapshotHistoryTests
         Assert.Equal(20, delta.Tick);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BuildDelta_WhenClientIsCurrent_ReturnsEmptyDelta()
     {
         var history = new SnapshotHistory(capacity: 8);
@@ -114,7 +114,7 @@ public class SnapshotHistoryTests
         Assert.Empty(delta.RemovedGenoses);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Clear_RemovesRetainedHistory()
     {
         var history = new SnapshotHistory(capacity: 8);

@@ -8,7 +8,7 @@ namespace Genelife.UnitTests.Family;
 
 public class EligibilityTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SameSexPairingIsDisabledByDefault()
     {
         var context = new Context();
@@ -21,7 +21,7 @@ public class EligibilityTests
         Assert.Equal("same-sex-not-allowed", result.Code);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SameSexPairingCanBeEnabledByPolicy()
     {
         var context = new Context();
@@ -34,7 +34,7 @@ public class EligibilityTests
         Assert.True(result.Eligible);
     }
 
-    [WorldTheory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(17, 30, "minor")]
     [InlineData(30, 30, null)]
     [InlineData(30, 71, "too-old")]
@@ -51,7 +51,7 @@ public class EligibilityTests
         Assert.Equal(expectedCode, result.Code);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void DependantsAndPartneredGenosesAreRejected()
     {
         var context = new Context();
@@ -72,7 +72,7 @@ public class EligibilityTests
             EligibilityPolicy.Evaluate(context.World, context.Index, first, third).Code);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void CloseRelativesAreRejected()
     {
         var context = new Context();
@@ -89,7 +89,7 @@ public class EligibilityTests
             EligibilityPolicy.Evaluate(context.World, context.Index, child, sibling).Code);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void FirstCousinsAreRejected()
     {
         var context = new Context();
@@ -111,7 +111,7 @@ public class EligibilityTests
             EligibilityPolicy.Evaluate(context.World, context.Index, cousinA, cousinB).Code);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void CooldownCallbackRejectsThePair()
     {
         var context = new Context();

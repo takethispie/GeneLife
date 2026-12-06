@@ -24,7 +24,7 @@ public sealed class HomeColocationInvariantTests
 {
     private const int Budget = 512;
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     [Trait("Category", "Scenario")]
     public void Every_home_is_within_the_walk_budget_of_an_office_and_a_shop()
     {

@@ -53,7 +53,7 @@ public sealed class PlayerRelationshipTests : IDisposable
             new PlayerRelationshipOptions { InvitationLifetime = "5s", DeclineCooldown = "30s" });
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void AcceptingAPartnershipInvitationCreatesMirroredEdgesWithoutMovingHouseholds()
     {
         CreateHousehold(alice, capacity: 2);
@@ -73,7 +73,7 @@ public sealed class PlayerRelationshipTests : IDisposable
         Assert.Contains(service.BuildStatus("alice", 11).Invitations, invitation => invitation.Status == FamilyInvitationStatus.Accepted);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void DecliningStartsACooldownAndExpiryCreatesNoEdge()
     {
         var invite = service.InvitePartner("alice", "bob", tick: 10);
@@ -92,7 +92,7 @@ public sealed class PlayerRelationshipTests : IDisposable
         Assert.Empty(relationships.PartnersOf(alice));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BlocksCancelPendingInvitationsAndDenyNewOnes()
     {
         var invite = service.InvitePartner("alice", "bob", tick: 10);
@@ -107,7 +107,7 @@ public sealed class PlayerRelationshipTests : IDisposable
         Assert.False(service.Respond("bob", invite.Invitation.Id, accept: true, tick: 14).Applied);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void CohabitationRequiresASeparateAcceptanceAndRespectsCapacity()
     {
         CreateHousehold(alice, capacity: 1);
@@ -128,7 +128,7 @@ public sealed class PlayerRelationshipTests : IDisposable
         Assert.True(service.Respond("bob", cohabit.Invitation.Id, accept: false, tick: 14).Applied);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void CohabitationMergeSucceedsWithCapacityAndEndPartnershipSplitsHousehold()
     {
         CreateHousehold(alice, capacity: 3);
@@ -154,7 +154,7 @@ public sealed class PlayerRelationshipTests : IDisposable
         Assert.NotEqual(economy.Housing.HouseholdOf(alice), economy.Housing.HouseholdOf(bob));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void InvitationsSurviveContinuationAndResolveTheCurrentGenos()
     {
         var invite = service.InvitePartner("alice", "bob", tick: 10);
@@ -172,7 +172,7 @@ public sealed class PlayerRelationshipTests : IDisposable
         Assert.Empty(relationships.PartnersOf(alice));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void EndingAPartnershipDoesNotEndFriendship()
     {
         social.AddFriend("alice", "bob", tick: 1);

@@ -12,7 +12,7 @@ namespace Genelife.UnitTests.Admin;
 /// </summary>
 public sealed class ShiftInterruptionProbeTests
 {
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     [Trait("Category", "Scenario")]
     public void Interrupted_shift_rate_and_cause()
     {

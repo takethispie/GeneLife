@@ -11,7 +11,7 @@ namespace Genelife.UnitTests.Economy;
 
 public class EconomySystemTests
 {
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void Ledger_IsIdempotentAndTracksSources()
     {
         var ledger = new FinanceLedger();
@@ -25,7 +25,7 @@ public class EconomySystemTests
         Assert.Single(ledger.Recent());
     }
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void CompanyAccount_NeverGoesNegative()
     {
         var world = World.Create();
@@ -46,7 +46,7 @@ public class EconomySystemTests
         Assert.DoesNotContain(economy.Ledger.Recent(), entry => entry.Kind == LedgerKind.OfficeCost);
     }
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void CompanyAccount_DebitIsIdempotentByTransactionId()
     {
         var world = World.Create();
@@ -65,7 +65,7 @@ public class EconomySystemTests
         Assert.Single(economy.Ledger.Recent().Where(entry => entry.TransactionId == tx));
     }
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void BasicIncome_PaysEveryGenosRegardlessOfEmployment()
     {
         var world = World.Create();
@@ -83,7 +83,7 @@ public class EconomySystemTests
         Assert.Equal(Money.FromUnits(150m), economy.Ledger.SourceTotal - Money.FromUnits(100_000m));
     }
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void ConsumerSpending_DebitsOnceAndRevenueSettlesToCompany()
     {
         var world = World.Create();
@@ -108,7 +108,7 @@ public class EconomySystemTests
         Assert.Empty(economy.PendingRevenue);
     }
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void PayCycleBoundary_PublishesLastCycleValuesAndClearsAccumulators()
     {
         var world = World.Create();
@@ -163,7 +163,7 @@ public class EconomySystemTests
     /// enter <c>Insolvent</c>, let alone be liquidated. A funded company with no
     /// revenue and overheads above its cash must run Arrears -> Insolvent -> Bankrupt.
     /// </summary>
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void CompanyShortOnCash_ReachesInsolvent_ThenLiquidates()
     {
         var world = World.Create();
@@ -202,7 +202,7 @@ public class EconomySystemTests
         Assert.Equal(CompanySolvency.Bankrupt, world.Get<CompanyAccount>(company).State);
     }
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void Diagnostic_FindsFirstMoneyLeak()
     {
         var world = World.Create();
@@ -251,7 +251,7 @@ public class EconomySystemTests
         }
     }
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     [Trait("Category", "Scenario")]
     public void ClosedLoop_TenYearRunOnlyAddsBasicIncome()
     {

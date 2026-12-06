@@ -16,7 +16,7 @@ namespace Genelife.UnitTests.Family;
 
 public class BirthTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BirthCreatesACompleteNewbornAndClosesThePregnancy()
     {
         var context = new Context(capacity: 3);
@@ -44,7 +44,7 @@ public class BirthTests
             context.World.Get<HouseholdMember>(childEntity).Role);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BirthIntoAFullUnitOvercrowdsButDoesNotFail()
     {
         var context = new Context(capacity: 1);
@@ -59,7 +59,7 @@ public class BirthTests
         Assert.True(context.World.Get<HousingUnit>(unit).IsOvercrowded);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void CreateChild_CreatesAGrownChildLinkedToTheParent()
     {
         var context = new Context(capacity: 3);
@@ -85,7 +85,7 @@ public class BirthTests
         Assert.Contains(context.First, context.Relationships.ParentsOf(child.Entity));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BirthIsDeterministicForTheSameSeedAndNetworkSequence()
     {
         var first = new Context(capacity: 3);

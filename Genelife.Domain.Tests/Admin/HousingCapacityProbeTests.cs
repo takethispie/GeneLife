@@ -28,7 +28,7 @@ public sealed class HousingCapacityProbeTests
     private const string PlayerId = "glf92-probe";
     private const int ExtraLives = 25;
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     [Trait("Category", "Scenario")]
     public void A_fresh_life_on_the_default_world_says_what_the_world_handed_it()
     {

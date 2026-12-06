@@ -8,7 +8,7 @@ namespace Genelife.UnitTests.Family;
 
 public class HeirResolverTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void PartnerAndChildrenShareTheEstate()
     {
         var context = new Context();
@@ -29,7 +29,7 @@ public class HeirResolverTests
         Assert.Equal(0.25m, plan.Allocations.Single(allocation => allocation.Heir == minorChild).Share);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ChildrenTakeEverythingWhenThereIsNoPartner()
     {
         var context = new Context();
@@ -46,7 +46,7 @@ public class HeirResolverTests
         Assert.Equal(1m, plan.Allocations.Sum(allocation => allocation.Share));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void PartnerWithoutChildrenLeavesResidualToParentsOrSiblings()
     {
         var context = new Context();
@@ -67,7 +67,7 @@ public class HeirResolverTests
         Assert.Equal(1m, plan.Allocations.Sum(allocation => allocation.Share));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void NoRelativesYieldsNoAllocations()
     {
         var context = new Context();
@@ -78,7 +78,7 @@ public class HeirResolverTests
         Assert.Empty(plan.Allocations);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ExPartnerCountsAsSurvivingPartner()
     {
         var context = new Context();

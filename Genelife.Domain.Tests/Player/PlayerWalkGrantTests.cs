@@ -36,7 +36,7 @@ public sealed class PlayerWalkGrantTests
     private const long Tick = 200;
     private const string PlayerId = "walk-grant-player";
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void A_seat_with_no_walk_is_not_granted()
     {
         var world = World.Create();
@@ -59,7 +59,7 @@ public sealed class PlayerWalkGrantTests
         Assert.False(world.Has<Genelife.Components.Player.PlayerEmployment>(genos));
     }
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void A_candidate_with_no_route_does_not_outrank_a_routable_one()
     {
         var world = World.Create();
@@ -84,7 +84,7 @@ public sealed class PlayerWalkGrantTests
         Assert.Equal(NetworkIdOf(world, reachable), result.OfficeNetworkId);
     }
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void A_shop_with_no_walk_is_not_published()
     {
         var world = World.Create();
@@ -113,7 +113,7 @@ public sealed class PlayerWalkGrantTests
     /// change what it asserts — hence the Scenario tag and the explicit opt-in rather than
     /// <see cref="MapOptions.Scaffold"/>.
     /// </summary>
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     [Trait("Category", "Scenario")]
     public void On_the_production_extent_a_granted_job_is_walkable_or_the_life_is_honestly_unemployed()
     {

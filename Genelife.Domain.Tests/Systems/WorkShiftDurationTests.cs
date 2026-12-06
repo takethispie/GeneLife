@@ -20,7 +20,7 @@ public class WorkShiftDurationTests
 {
     private const float DeltaTime = 1f / 20f;
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ActionSystem_CountsAWorkShiftDownWithoutEverCompletingIt()
     {
         using var world = World.Create();
@@ -43,7 +43,7 @@ public class WorkShiftDurationTests
         Assert.Equal(0f, drained.TimeRemaining);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void WorkScheduleSystem_PutsTheShiftLengthOnTheCurrentAction()
     {
         using var world = World.Create();
@@ -71,7 +71,7 @@ public class WorkShiftDurationTests
         Assert.Equal(75, (int)Math.Round(action.TimeRemaining * economy.Clock.TicksPerSecond));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void TheOpenWorkSpan_IsAsWideAsTheClosedSpans_NotAZeroLengthSliver()
     {
         using var world = World.Create();

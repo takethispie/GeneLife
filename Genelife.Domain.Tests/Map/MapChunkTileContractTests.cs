@@ -56,7 +56,7 @@ public class MapChunkTileContractTests
     /// more, not one fewer — and a road tile is a road ON ITS GROUND (Land | Road), so the client's
     /// ground and road layers can both be fed from the same run.
     /// </summary>
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void Pipeline_world_chunk_tiles_carry_every_road_the_generator_placed()
     {
         using var engine = NewPipelineEngine();
@@ -105,7 +105,7 @@ public class MapChunkTileContractTests
     /// chunk grid, so a world whose chunks ALL carried roads (the "everything is a road" failure) or
     /// NONE did (the road-less regression) is impossible. This pins the shape, not a count.
     /// </summary>
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void Pipeline_world_chunk_composition_varies_between_road_and_open_country()
     {
         using var engine = NewPipelineEngine();
@@ -133,7 +133,7 @@ public class MapChunkTileContractTests
     /// list agree on the same buildings. Footprint intersection (not anchor containment) is the
     /// contract the card settled on: a building straddling the rect edge is still drawn in it.
     /// </summary>
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void Chunk_batch_buildings_are_exactly_the_footprints_intersecting_the_rect()
     {
         using var engine = new SimulationEngine();

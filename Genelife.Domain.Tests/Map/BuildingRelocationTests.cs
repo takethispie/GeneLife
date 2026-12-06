@@ -92,7 +92,7 @@ public class BuildingRelocationTests
         throw new InvalidOperationException("No valid relocation destination was found within the lot.");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Relocating_within_a_reserved_lot_releases_the_reservation()
     {
         using var world = World.Create();
@@ -117,7 +117,7 @@ public class BuildingRelocationTests
         Assert.Equal(0, map.Map.ReservedTileCount);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Relocating_an_occupied_home_keeps_residents_and_advances_the_map()
     {
         using var world = World.Create();
@@ -152,7 +152,7 @@ public class BuildingRelocationTests
         Assert.Equal(default, map.Map.BuildingAt(placed.Anchor));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Relocating_an_office_keeps_employees_and_retargets_commutes()
     {
         using var world = World.Create();
@@ -178,7 +178,7 @@ public class BuildingRelocationTests
         Assert.Equal(new TileCoord(destination.EntryX, destination.EntryY), world.Get<MoveTarget>(employee).Tile);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Relocating_a_school_keeps_students_enrolled()
     {
         using var world = World.Create();
@@ -204,7 +204,7 @@ public class BuildingRelocationTests
         Assert.False(world.Get<Enrollment>(student).IsUnenrolled);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Invalid_destination_is_rejected_without_mutating_the_placement()
     {
         using var world = World.Create();
@@ -221,7 +221,7 @@ public class BuildingRelocationTests
         Assert.Equal(version, map.Map.Version);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Broken_utility_link_rejects_the_move()
     {
         using var world = World.Create();
@@ -248,7 +248,7 @@ public class BuildingRelocationTests
         Assert.True(world.IsAlive(link));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Relocation_preserves_venue_presence_and_rejects_active_player_moves()
     {
         using var world = World.Create();

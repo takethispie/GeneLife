@@ -43,7 +43,7 @@ public class BulkMapGenerationTests
         return new World(plane, pipeline, options.Bounds);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Creation_runs_the_pipeline_once_per_band_and_a_read_never_runs_it_again()
     {
         var world = Shared.Value;
@@ -66,7 +66,7 @@ public class BulkMapGenerationTests
         Assert.Equal(BulkTileGenerator.BandCount(Height, BandTiles), world.Pipeline.Executions);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_terrain_edit_patches_the_plane_the_grid_reads()
     {
         var world = Shared.Value;

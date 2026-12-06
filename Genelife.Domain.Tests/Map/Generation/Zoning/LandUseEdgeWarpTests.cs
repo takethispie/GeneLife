@@ -17,7 +17,7 @@ public class LandUseEdgeWarpTests
     private static LandUseModel Model(int seed) =>
         PassContext.ForZonedWorld(new MapOptions { Seed = seed, Width = Extent, Height = Extent }).LandUse!;
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_same_seed_warped_tile_map_is_identical_every_time()
     {
         var a = Model(20261204);
@@ -29,7 +29,7 @@ public class LandUseEdgeWarpTests
             Assert.Equal(a.ClassifyAt(x, y), b.ClassifyAt(x, y));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_warp_displaces_the_boundary_but_leaves_block_cores_alone()
     {
         var model = Model(20261204);
@@ -77,7 +77,7 @@ public class LandUseEdgeWarpTests
         Assert.InRange((double)isolated / sampled, 0.0, 0.01);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_different_seed_warps_differently()
     {
         var a = Model(20261204);

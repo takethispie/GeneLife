@@ -4,7 +4,7 @@ namespace Genelife.UnitTests.Snapshots;
 
 public class ViewportRegistryTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Connection_viewport_can_be_set_and_read()
     {
         var registry = new ViewportRegistry();
@@ -14,7 +14,7 @@ public class ViewportRegistryTests
         Assert.Equal(new Viewport(1, 2, 3), viewport);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Player_viewport_survives_a_connection_disconnect()
     {
         var registry = new ViewportRegistry();
@@ -28,7 +28,7 @@ public class ViewportRegistryTests
         Assert.Equal(new Viewport(4, 5, 6), restored);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Clear_player_viewport_removes_restore_state()
     {
         var registry = new ViewportRegistry();
@@ -39,7 +39,7 @@ public class ViewportRegistryTests
         Assert.False(registry.TryGetForPlayer("player-1", out _));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Viewport_uses_the_exit_margin_for_hysteresis()
     {
         var viewport = new Viewport(0, 0, 5) { ExitMargin = 2 };

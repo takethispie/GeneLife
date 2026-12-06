@@ -14,7 +14,7 @@ namespace Genelife.UnitTests;
 /// </summary>
 public class SimulationClockDurationTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void CalendarUnitsResolveAgainstTheCalendar()
     {
         var clock = SimulationClock.Default;
@@ -27,7 +27,7 @@ public class SimulationClockDurationTests
         Assert.Equal(clock.TicksPerYear, clock.TicksInYears(1));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void RealTimeUnitsResolveAgainstTheTickRate()
     {
         var clock = SimulationClock.Default;
@@ -38,7 +38,7 @@ public class SimulationClockDurationTests
         Assert.Equal(clock.TicksInHours(1), clock.ParseDuration("1 h"));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void TimeOfDayResolvesToATickWithinTheDay()
     {
         var clock = SimulationClock.Default;
@@ -49,7 +49,7 @@ public class SimulationClockDurationTests
         Assert.Equal(clock.TicksPerDay / 2, clock.DayFraction(0.5));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void TheDayIsTheVenueDayAndIsConsistentWithTheMonth()
     {
         var clock = SimulationClock.Default;
@@ -60,7 +60,7 @@ public class SimulationClockDurationTests
         Assert.Equal(30, clock.DaysPerMonth);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void TheVocabularyRescalesWithTheCalendarButNotWithTheTickRate()
     {
         var standard = SimulationClock.Default;
@@ -81,7 +81,7 @@ public class SimulationClockDurationTests
         Assert.Equal(standard.ParseDuration("5s"), doubled.ParseDuration("5s"));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void AnUnrecognisedDurationFailsLoudly()
     {
         var clock = SimulationClock.Default;
@@ -94,7 +94,7 @@ public class SimulationClockDurationTests
     // ---- Identical behaviour at current values -------------------------------
     // Every migrated duration resolves to EXACTLY the tick literal it replaced.
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SocialGraphDurationsMatchTheOldTickLiterals()
     {
         var durations = SocialGraphDurations.Resolve(new SocialGraphOptions(), SimulationClock.Default);
@@ -104,7 +104,7 @@ public class SimulationClockDurationTests
         Assert.Equal(1_728_000, durations.ReportDedupeWindow);    // was 6 months
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ModerationDurationsMatchTheOldTickLiterals()
     {
         var durations = ModerationDurations.Resolve(new ModerationOptions(), SimulationClock.Default);
@@ -116,7 +116,7 @@ public class SimulationClockDurationTests
         Assert.Equal(3_456_000, durations.ReportWindow);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void PlayerRelationshipDurationsMatchTheOldTickLiterals()
     {
         var durations = PlayerRelationshipDurations.Resolve(
@@ -126,7 +126,7 @@ public class SimulationClockDurationTests
         Assert.Equal(1_728_000, durations.DeclineCooldown);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void VenueTuningMatchesTheOldTickLiterals()
     {
         var tuning = VenueTuning.Resolve(new VenueOptions(), SimulationClock.Default);
@@ -153,7 +153,7 @@ public class SimulationClockDurationTests
         Assert.Equal(8_800, cafe.OpenToTick);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void EconomyAndDigestDurationsMatchTheOldTickLiterals()
     {
         Assert.Equal(288_000,

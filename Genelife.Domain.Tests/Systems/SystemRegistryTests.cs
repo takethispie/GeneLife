@@ -4,7 +4,7 @@ namespace Genelife.UnitTests.Systems;
 
 public class SystemRegistryTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Register_SortsSystemsByExplicitOrder()
     {
         var registry = new SystemRegistry();
@@ -15,7 +15,7 @@ public class SystemRegistryTests
         Assert.Equal(new[] { "First", "Second", "Third" }, registry.Systems.Select(system => system.Name));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Register_RejectsDuplicateOrder()
     {
         var registry = new SystemRegistry();
@@ -26,7 +26,7 @@ public class SystemRegistryTests
         Assert.Contains("order 100", ex.Message);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Register_RejectsDuplicateName()
     {
         var registry = new SystemRegistry();
@@ -36,7 +36,7 @@ public class SystemRegistryTests
             () => registry.Register(new FakeSystem("Same", order: 200)));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Update_RunsEveryTickByDefault()
     {
         var registry = new SystemRegistry();
@@ -49,7 +49,7 @@ public class SystemRegistryTests
         Assert.Equal(2, system.Runs);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Update_RespectsCadenceInterval()
     {
         var registry = new SystemRegistry();
@@ -63,7 +63,7 @@ public class SystemRegistryTests
         Assert.Equal(6, system.LastTick);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void CadenceOffset_ShiftsPhaseAfterOneFullInterval()
     {
         var cadence = new Cadence(100, 2);
@@ -75,7 +75,7 @@ public class SystemRegistryTests
         Assert.True(cadence.ShouldRun(202));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Update_StaggeredCadence_PassesLogicalBoundaryTick()
     {
         var registry = new SystemRegistry();
@@ -89,7 +89,7 @@ public class SystemRegistryTests
         Assert.Equal(10, system.LastTick);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SpreadPeriodicCadence_LandsPeriodicPassesOnDifferentTicksAndKeepsOrder()
     {
         var registry = new SystemRegistry(spreadPeriodicCadence: true, spreadMinInterval: 100, spreadWindow: 20);
@@ -112,7 +112,7 @@ public class SystemRegistryTests
         Assert.True(schedule["ConsumerSpending"].Offset < schedule["Rent"].Offset);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SpreadPeriodicCadence_LeavesEveryTickAndSubMinimumPassesOnTheBoundary()
     {
         var registry = new SystemRegistry(spreadPeriodicCadence: true, spreadMinInterval: 100, spreadWindow: 20);

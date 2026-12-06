@@ -14,7 +14,7 @@ namespace Genelife.UnitTests.Map;
 /// </summary>
 public class MapZoneProjectionTests
 {
-    [WorldTheory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     // Rural matrix -> the unbuilt nature.
     [InlineData(Zone.Nature, MapZone.Wilderness)]
     [InlineData(Zone.Scrub, MapZone.Wilderness)]
@@ -40,7 +40,7 @@ public class MapZoneProjectionTests
     public void Every_land_use_class_projects_onto_a_map_zone(Zone zone, MapZone expected) =>
         Assert.Equal(expected, MapZoneProjection.Project(zone));
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Every_land_use_class_is_covered()
     {
         foreach (var zone in Enum.GetValues<Zone>())
@@ -51,7 +51,7 @@ public class MapZoneProjectionTests
         }
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Every_map_zone_that_the_placement_contract_needs_has_a_score_source()
     {
         // The floor ranks lots by MapZoneProjection.ScoreAt(zone). Every zone a building kind can

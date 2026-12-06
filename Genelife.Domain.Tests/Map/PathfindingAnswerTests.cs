@@ -17,7 +17,7 @@ namespace Genelife.UnitTests.Map;
 /// </summary>
 public sealed class PathfindingAnswerTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_failed_route_is_reported_before_the_target_is_cleared()
     {
         var world = World.Create();
@@ -47,7 +47,7 @@ public sealed class PathfindingAnswerTests
         Assert.False(index.HasRoute(genos));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_successful_route_reports_nothing()
     {
         var world = World.Create();

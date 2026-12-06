@@ -10,7 +10,7 @@ namespace Genelife.UnitTests.Players;
 
 public class PlayerAcceptanceTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void RecordedPlayerCommandReplaysFromSnapshotWithTheSameOutcome()
     {
         var queueA = new CommandQueue();
@@ -53,7 +53,7 @@ public class PlayerAcceptanceTests
         second.Shutdown();
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ThirtyTwoPlayersSubmitCommandsInOneTickWithoutLoss()
     {
         var queue = new CommandQueue();
@@ -89,7 +89,7 @@ public class PlayerAcceptanceTests
         Assert.Equal(32, engine.BuildPlayerLives(100, 0, null, "active").Total);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void RespawnPlayerAsChild_CreatesAControlledChildOfTheDeadGenos()
     {
         using var engine = new SimulationEngine();

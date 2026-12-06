@@ -7,7 +7,7 @@ namespace Genelife.UnitTests.Family;
 
 public class FamilyAdminTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void FamilyStatusRelationshipsAndAttractionExplainTheWorld()
     {
         using var engine = new SimulationEngine();
@@ -68,7 +68,7 @@ public class FamilyAdminTests
         Assert.Equal("not-found", missing.ReasonCode);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void FamilyReadModelPagesFilterAndExplain()
     {
         using var engine = new SimulationEngine();

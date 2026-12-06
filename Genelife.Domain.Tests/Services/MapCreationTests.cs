@@ -19,7 +19,7 @@ public class MapCreationTests
         int? children = null) =>
         new(seed, 128, 128, population, seed, adults, children, confirm);
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task CreateMap_replaces_the_layout_and_bumps_the_map_version()
     {
         using var manager = new SimulationManager(new SimulationEngine(), new InMemorySnapshotStore());
@@ -38,7 +38,7 @@ public class MapCreationTests
         Assert.Equal(128, result.Height);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task CreateMap_starts_a_fresh_world_at_tick_zero()
     {
         var engine = new SimulationEngine();
@@ -58,7 +58,7 @@ public class MapCreationTests
         Assert.Equal(SimulationEngine.WorldEpoch, result.StartTick);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task CreateMap_scopes_the_snapshot_journal_to_the_new_world()
     {
         var store = new InMemorySnapshotStore();
@@ -75,7 +75,7 @@ public class MapCreationTests
         Assert.Equal(result.StartTick, store.LastSaved!.Tick);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task CreateMap_generates_buildings_and_population()
     {
         using var manager = new SimulationManager(new SimulationEngine(), new InMemorySnapshotStore());
@@ -88,7 +88,7 @@ public class MapCreationTests
         Assert.Equal(0, result.Players);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task CreateMap_recreates_player_characters()
     {
         var engine = new SimulationEngine();
@@ -105,7 +105,7 @@ public class MapCreationTests
         Assert.NotEqual(0ul, engine.GetPlayerGenosNetworkId("bob"));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task CreateMap_requires_confirmation_when_a_map_exists()
     {
         using var manager = new SimulationManager(new SimulationEngine(), new InMemorySnapshotStore());
@@ -120,7 +120,7 @@ public class MapCreationTests
         Assert.Equal(before.Seed, after.Seed);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task CreateMap_with_zero_population_leaves_a_running_empty_map()
     {
         using var manager = new SimulationManager(new SimulationEngine(), new InMemorySnapshotStore());
@@ -134,7 +134,7 @@ public class MapCreationTests
         Assert.True(manager.HasMap);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task CreateMap_works_while_the_simulation_is_stopped()
     {
         using var manager = new SimulationManager(new SimulationEngine(), new InMemorySnapshotStore());
@@ -148,7 +148,7 @@ public class MapCreationTests
         Assert.Equal(7, result.Seed);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task Pending_admin_commands_are_discarded_by_a_reset()
     {
         var engine = new SimulationEngine();

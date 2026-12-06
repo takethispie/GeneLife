@@ -45,7 +45,7 @@ public sealed class VenueTests : IDisposable
                 | VenueActivityMask.ShareMeal | VenueActivityMask.Cheer);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void EnteringAndLeavingControlsVenuePresence()
     {
         var alice = CreatePlayer("alice", "Alice", 100, 9, 10);
@@ -65,7 +65,7 @@ public sealed class VenueTests : IDisposable
         Assert.DoesNotContain("alice", venues.Occupants(venue));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void CapacityAndOpeningHoursRejectEntry()
     {
         CreatePlayer("alice", "Alice", 100, 9, 10);
@@ -96,7 +96,7 @@ public sealed class VenueTests : IDisposable
         Assert.Equal("venue_closed", hoursCode);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ModeratorRemovalKeepsPlayerOutUntilTheyLeaveTheFootprint()
     {
         CreatePlayer("alice", "Alice", 100, 9, 10);
@@ -122,7 +122,7 @@ public sealed class VenueTests : IDisposable
         Assert.True(venues.IsOccupant("alice", venue));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ActivitiesRespectMaskCooldownAndConsumeRealFood()
     {
         var alice = CreatePlayer("alice", "Alice", 100, 9, 10);
@@ -153,7 +153,7 @@ public sealed class VenueTests : IDisposable
         Assert.Equal("no_food", noFood.Code);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task VenueChatReachesOnlyOccupantsAndBlockedPairsStaySilent()
     {
         CreatePlayer("alice", "Alice", 100, 9, 10);

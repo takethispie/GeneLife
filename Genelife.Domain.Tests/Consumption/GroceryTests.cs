@@ -13,7 +13,7 @@ namespace Genelife.UnitTests.Consumption;
 
 public class GroceryTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void InventorySellOutRestockAndSpoilageAreConserved()
     {
         var world = World.Create();
@@ -63,7 +63,7 @@ public class GroceryTests
         Assert.Equal(0, spoiled.Stock);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void RestockStoreRestoresStockWithoutAnExternalSupplier()
     {
         var world = World.Create();
@@ -94,7 +94,7 @@ public class GroceryTests
         world.Dispose();
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void AdminRestockCommandAppliesToTheStore()
     {
         using var engine = new SimulationEngine();
@@ -142,7 +142,7 @@ public class GroceryTests
         });
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void PricingIsDeterministicClampedAndStockSensitive()
     {
         var item = GroceryCatalog.Items[0];
@@ -154,7 +154,7 @@ public class GroceryTests
         Assert.True(full >= item.BasePrice * 0.80m);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void PlayerGroceryPurchaseUsesStockAndDoesNotCreateMoney()
     {
         using var fixture = new PlayerGroceryFixture();

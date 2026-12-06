@@ -6,7 +6,7 @@ namespace Genelife.UnitTests.Map;
 
 public class MapSnapshotTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BuildMapSnapshot_run_length_encoding_covers_every_tile_exactly()
     {
         using var engine = new SimulationEngine();
@@ -39,7 +39,7 @@ public class MapSnapshotTests
         Assert.Equal(map.Placements.Count, snapshot.Buildings.Count);
     }
 
-    [WorldTheory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(256, 256, true)]
     [InlineData(512, 512, true)]
     [InlineData(512, 513, false)]
@@ -48,7 +48,7 @@ public class MapSnapshotTests
     public void Whole_map_snapshot_support_follows_the_tile_budget(int width, int height, bool expected) =>
         Assert.Equal(expected, MapChunkProtocol.WholeMapSnapshotSupported(width, height));
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BuildMapSnapshot_omits_tiles_above_the_whole_map_tile_budget()
     {
         // 1024×1024 = 1,048,576 tiles > the 262,144-tile budget. Generation is a
@@ -68,7 +68,7 @@ public class MapSnapshotTests
         Assert.Equal(1024, snapshot.Width);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BuildMapSnapshot_materialises_tiles_within_the_tile_budget()
     {
         using var engine = new SimulationEngine();

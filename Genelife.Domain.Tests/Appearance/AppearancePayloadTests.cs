@@ -5,7 +5,7 @@ namespace Genelife.UnitTests.Appearance;
 
 public class AppearancePayloadTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void TwoThousandGenosStatusesWithAppearanceStayWithinPayloadBudget()
     {
         var genoses = Enumerable.Range(1, 2_000).Select(index => new GenosStatus

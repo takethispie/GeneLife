@@ -20,7 +20,7 @@ namespace Genelife.UnitTests.Services;
 /// </summary>
 public class GenosPositionsIntegrityTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_genos_without_a_location_is_refused_not_served_as_zero()
     {
         var engine = new SimulationEngine();
@@ -43,7 +43,7 @@ public class GenosPositionsIntegrityTests
         Assert.Contains("Location", ex.Message);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_whole_population_read_where_every_agent_shares_one_position_is_refused()
     {
         var engine = new SimulationEngine();
@@ -70,7 +70,7 @@ public class GenosPositionsIntegrityTests
         Assert.Contains("degenerate", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_healthy_population_read_returns_distinct_positions()
     {
         var engine = new SimulationEngine();
@@ -97,7 +97,7 @@ public class GenosPositionsIntegrityTests
         Assert.Equal(20, batch.Genoses.Select(g => (g.X, g.Y)).Distinct().Count());
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_viewport_read_may_contain_two_agents_on_one_tile()
     {
         var engine = new SimulationEngine();

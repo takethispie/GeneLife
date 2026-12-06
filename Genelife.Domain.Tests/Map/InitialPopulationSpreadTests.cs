@@ -36,7 +36,7 @@ public class InitialPopulationSpreadTests
     /// which is minutes of CPU since generation became eager (PR #339). The assertion is about that
     /// world, so it is tagged and opted in rather than shrunk.
     /// </summary>
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     [Trait("Category", "Scenario")]
     public async Task Ruled_world_population_occupies_distinct_tiles_in_settlements()
     {
@@ -63,7 +63,7 @@ public class InitialPopulationSpreadTests
     /// <see cref="Ruled_world_population_occupies_distinct_tiles_in_settlements"/>: the view being
     /// asserted is a window on the product-extent world.
     /// </summary>
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     [Trait("Category", "Scenario")]
     public async Task The_clients_default_view_at_the_city_is_dense_with_individual_markers()
     {
@@ -81,7 +81,7 @@ public class InitialPopulationSpreadTests
             $"the default view at the city held only {inView} agents");
     }
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public async Task Every_placed_genos_stands_on_a_walkable_tile()
     {
         var engine = await BootAsync(2048, 2048, 900, seed: 11);
@@ -102,7 +102,7 @@ public class InitialPopulationSpreadTests
         });
     }
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public async Task Placement_is_deterministic_for_the_same_seed()
     {
         var a = await PositionsAsync(1024, 1024, 400, seed: 5);
@@ -111,7 +111,7 @@ public class InitialPopulationSpreadTests
         Assert.Equal(a, b);
     }
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void Settlement_placement_is_a_pure_function_that_stays_in_a_settlement()
     {
         using var world = World.Create();

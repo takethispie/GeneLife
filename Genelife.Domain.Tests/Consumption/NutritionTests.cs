@@ -9,7 +9,7 @@ namespace Genelife.UnitTests.Consumption;
 
 public class NutritionTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void PoorNutritionLowersHealthAndBalancedNutritionHelps()
     {
         var world = World.Create();
@@ -28,7 +28,7 @@ public class NutritionTests
         Assert.Equal(0, world.Get<NutritionState>(good).ConsecutivePoorDays);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void NutritionIsAModifierNotASecondHealthModel()
     {
         var world = World.Create();

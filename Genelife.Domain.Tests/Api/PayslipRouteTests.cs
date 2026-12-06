@@ -36,7 +36,7 @@ public sealed class PayslipRouteTests
     private const ulong EmployerId = 9001;
     private static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web);
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_payslips_route_is_player_policy_only()
     {
         var method = typeof(PayslipEndpoints).GetMethod(nameof(PayslipEndpoints.Me));
@@ -51,7 +51,7 @@ public sealed class PayslipRouteTests
         Assert.Equal(AuthPolicies.Player, authorize.Policy);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_player_reads_their_own_payslips_on_the_wire_newest_first()
     {
         using var world = new Fixture();
@@ -88,7 +88,7 @@ public sealed class PayslipRouteTests
         Assert.Contains("\"paidAtTick\":28800", json, StringComparison.Ordinal);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_second_lifes_id_in_the_request_does_not_move_the_answer()
     {
         using var world = new Fixture();
@@ -114,7 +114,7 @@ public sealed class PayslipRouteTests
         Assert.DoesNotContain("7777", withClaim, StringComparison.Ordinal);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_life_with_no_pay_cycles_gets_an_empty_list_not_a_missing_document()
     {
         using var world = new Fixture();
@@ -125,7 +125,7 @@ public sealed class PayslipRouteTests
         Assert.Empty(payload.Payslips);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_window_is_the_archives_bound_and_never_another_lifes()
     {
         using var world = new Fixture();
@@ -140,7 +140,7 @@ public sealed class PayslipRouteTests
         Assert.Equal((20 - PayslipArchive.CapacityPerGenos + 1) * 9_600, payload.Payslips[^1].PaidAtTick);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_archive_is_fed_from_the_WagesPaid_the_tick_collects()
     {
         using var world = new Fixture();

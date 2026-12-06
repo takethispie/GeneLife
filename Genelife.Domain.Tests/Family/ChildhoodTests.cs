@@ -16,7 +16,7 @@ namespace Genelife.UnitTests.Family;
 
 public class ChildhoodTests
 {
-    [WorldTheory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(0, true, false)]
     [InlineData(5, true, false)]
     [InlineData(6, true, true)]
@@ -34,7 +34,7 @@ public class ChildhoodTests
         Assert.Equal(schoolAge, ChildhoodPolicy.IsSchoolAge(world, genos, policy));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void AdulthoodClearsTheDependentMarkerAndAddsAJobSeeker()
     {
         var world = World.Create();
@@ -56,7 +56,7 @@ public class ChildhoodTests
         Assert.True(world.Has<JobSeeker>(genos));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void AdultChildMovesOutUnderPolicyAndRegistryStaysConsistent()
     {
         var world = World.Create();

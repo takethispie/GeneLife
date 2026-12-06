@@ -11,7 +11,7 @@ namespace Genelife.UnitTests.Marten;
 /// </summary>
 public class FamilyProjectionCoverageTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void EveryDurableFamilyEventHasAProjectionHandler()
     {
         var projectionTypes = typeof(FamilyProjection).Assembly.GetTypes()

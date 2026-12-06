@@ -23,7 +23,7 @@ public sealed class AdminPlaceGenosTests
 {
     private const string PlayerId = "admin-place-player";
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_placement_answers_with_the_tile_the_genos_now_stands_on()
     {
         var engine = NewEngine();
@@ -48,7 +48,7 @@ public sealed class AdminPlaceGenosTests
         engine.Shutdown();
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_tile_that_cannot_be_stood_on_is_refused_and_nothing_moves()
     {
         var engine = NewEngine();
@@ -76,7 +76,7 @@ public sealed class AdminPlaceGenosTests
         engine.Shutdown();
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_tile_outside_the_world_is_refused_as_out_of_range()
     {
         var engine = NewEngine();
@@ -91,7 +91,7 @@ public sealed class AdminPlaceGenosTests
         engine.Shutdown();
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void An_unknown_genos_is_refused()
     {
         var engine = NewEngine();
@@ -103,7 +103,7 @@ public sealed class AdminPlaceGenosTests
         engine.Shutdown();
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_verb_is_admin_only_never_a_player_action()
     {
         // The capability must not become a player verb: the dialect has no teleport (GLF-85 is the walk).

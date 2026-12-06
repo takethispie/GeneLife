@@ -6,7 +6,7 @@ public class FixedStepSchedulerTests
 {
     private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(10);
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Advance_ConvertsFrameTimeIntoWholeSteps()
     {
         var scheduler = new FixedStepScheduler(Step, maxCatchUp: 5);
@@ -18,7 +18,7 @@ public class FixedStepSchedulerTests
         Assert.Equal(TimeSpan.Zero, discarded);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Advance_CarriesPartialStepIntoNextFrame()
     {
         var scheduler = new FixedStepScheduler(Step, maxCatchUp: 5);
@@ -27,7 +27,7 @@ public class FixedStepSchedulerTests
         Assert.Equal(1, scheduler.Advance(TimeSpan.FromMilliseconds(5), out _));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Advance_CapsCatchUpAndDropsExcessBacklog()
     {
         var scheduler = new FixedStepScheduler(Step, maxCatchUp: 3);
@@ -39,7 +39,7 @@ public class FixedStepSchedulerTests
         Assert.Equal(TimeSpan.Zero, scheduler.Accumulator);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Advance_TreatsNegativeFrameTimeAsZero()
     {
         var scheduler = new FixedStepScheduler(Step, maxCatchUp: 3);
@@ -51,7 +51,7 @@ public class FixedStepSchedulerTests
         Assert.Equal(TimeSpan.Zero, scheduler.Accumulator);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Constructor_RejectsInvalidArguments()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new FixedStepScheduler(TimeSpan.Zero, 1));

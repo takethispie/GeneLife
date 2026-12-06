@@ -66,7 +66,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         engine.Dispose();
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Own_genos_move_command_succeeds()
     {
         EnsureInitialized();
@@ -78,7 +78,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.Equal(AuthorizationFailure.None, result.Failure);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Cross_player_move_command_rejected()
     {
         EnsureInitialized();
@@ -90,7 +90,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.Equal(AuthorizationFailure.NotOwned, result.Failure);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Own_genos_interact_command_succeeds()
     {
         EnsureInitialized();
@@ -106,7 +106,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.True(result.IsAuthorized);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Cross_player_interact_command_rejected()
     {
         EnsureInitialized();
@@ -123,7 +123,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.Equal(AuthorizationFailure.NotOwned, result.Failure);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Own_genos_use_command_succeeds()
     {
         EnsureInitialized();
@@ -134,7 +134,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.True(result.IsAuthorized);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Cross_player_use_command_rejected()
     {
         EnsureInitialized();
@@ -146,7 +146,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.Equal(AuthorizationFailure.NotOwned, result.Failure);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Spoofed_network_id_rejected()
     {
         EnsureInitialized();
@@ -158,7 +158,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.Equal(AuthorizationFailure.UnknownNetworkId, result.Failure);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Spoofed_network_id_rejected_even_for_admin()
     {
         EnsureInitialized();
@@ -170,7 +170,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.Equal(AuthorizationFailure.UnknownNetworkId, result.Failure);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Admin_can_act_on_any_player_genos()
     {
         EnsureInitialized();
@@ -181,7 +181,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.True(result.IsAuthorized);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Admin_can_act_on_other_player_genos()
     {
         EnsureInitialized();
@@ -192,7 +192,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.True(result.IsAuthorized);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Unowned_genos_action_rejected_for_player()
     {
         EnsureInitialized();
@@ -204,7 +204,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.Equal(AuthorizationFailure.NotOwned, result.Failure);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Admin_can_act_on_unowned_genos()
     {
         EnsureInitialized();
@@ -215,7 +215,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.True(result.IsAuthorized);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Dead_target_rejected()
     {
         EnsureInitialized();
@@ -241,7 +241,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.Equal(AuthorizationFailure.UnknownNetworkId, result.Failure);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Dead_target_rejected_for_admin()
     {
         EnsureInitialized();
@@ -266,7 +266,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.Equal(AuthorizationFailure.UnknownNetworkId, result.Failure);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Two_player_isolation_matrix_move()
     {
         EnsureInitialized();
@@ -280,7 +280,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.True(authorizer.Authorize(Player2, p2Command).IsAuthorized);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Two_player_isolation_matrix_interact()
     {
         EnsureInitialized();
@@ -302,7 +302,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.True(authorizer.Authorize(Player2, p2ToP1).IsAuthorized);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Assign_command_requires_admin()
     {
         EnsureInitialized();
@@ -321,7 +321,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.True(adminResult.IsAuthorized);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Assign_command_admin_rejected_for_unknown_network_id()
     {
         EnsureInitialized();
@@ -338,7 +338,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.Equal(AuthorizationFailure.UnknownNetworkId, result.Failure);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Transfer_command_owner_can_transfer()
     {
         EnsureInitialized();
@@ -355,7 +355,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.True(result.IsAuthorized);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Transfer_command_cross_player_rejected()
     {
         EnsureInitialized();
@@ -373,7 +373,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.Equal(AuthorizationFailure.NotOwned, result.Failure);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Transfer_command_admin_bypasses_ownership()
     {
         EnsureInitialized();
@@ -390,7 +390,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.True(result.IsAuthorized);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Interact_command_rejects_spoofed_other_network_id()
     {
         EnsureInitialized();
@@ -407,7 +407,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.Equal(AuthorizationFailure.UnknownNetworkId, result.Failure);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SetOwner_adds_player_controlled_component()
     {
         EnsureInitialized();
@@ -442,7 +442,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.Equal(Player1, engine.GetOwnerPlayerId(entity));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void RemoveOwner_strips_player_controlled_component()
     {
         EnsureInitialized();
@@ -477,7 +477,7 @@ public sealed class OwnershipAuthorizationTests : IDisposable
         Assert.Null(engine.GetOwnerPlayerId(entity));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Unrecognized_command_type_preserves_base_checks()
     {
         EnsureInitialized();

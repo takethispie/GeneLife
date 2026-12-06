@@ -32,7 +32,7 @@ public class MapBuildingPlaneTests
     /// The plane is one entry per BUILDING, never null, and its chunk-local tile index points at
     /// the building's own anchor — the transform the client's <c>OccupancyPlane.Decode</c> applies.
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Every_chunk_publishes_a_sparse_plane_of_its_anchored_buildings()
     {
         using var engine = NewEngine();
@@ -83,7 +83,7 @@ public class MapBuildingPlaneTests
     }
 
     /// <summary>The acceptance bound: a plane costs no more than 64 bytes of verbose JSON per building.</summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Chunk_plane_is_no_more_than_64_bytes_per_building()
     {
         using var engine = NewEngine();
@@ -115,7 +115,7 @@ public class MapBuildingPlaneTests
         Assert.True(checkedChunks > 0, "no chunk in the populated world carried a building");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Plane_is_byte_stable_for_a_spec_and_address()
     {
         using var engine = NewEngine();
@@ -130,7 +130,7 @@ public class MapBuildingPlaneTests
     /// Two quiet reads agree; a read after an attribute write moves the revision. That is the whole
     /// contract: a client replaces its cached detail exactly when the int changes.
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_detail_revision_moves_when_an_attribute_is_written()
     {
         using var engine = NewEngine();
@@ -167,7 +167,7 @@ public class MapBuildingPlaneTests
     /// A write to an attribute the DTO does not carry yet (condition here; floors/residents when they
     /// land) still moves the revision: the fingerprint covers the component, not the payload.
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_revision_moves_for_an_attribute_that_is_not_on_the_wire_yet()
     {
         using var engine = NewEngine();
@@ -198,7 +198,7 @@ public class MapBuildingPlaneTests
     /// The batch detail build answers request order, skips unknown ids and collapses duplicates —
     /// the shape the endpoint's `?ids=` read relies on.
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Batch_detail_skips_unknown_ids_and_preserves_request_order()
     {
         using var engine = NewEngine();

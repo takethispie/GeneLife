@@ -67,7 +67,7 @@ public sealed class PopulationGenerationGoldenTests
     private const string ExpectedWorldDigest =
         "A56F3C4C7ACAE0492EE15904DC38E1E056F3585FB54AA26BE1A1644959C89E80";
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void The_seeded_world_is_byte_identical()
     {
         var engine = new SimulationEngine { MapOptions = MapOptions.Default, AllowProductExtent = true, RandomSeed = Seed };

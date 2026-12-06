@@ -11,7 +11,7 @@ namespace Genelife.UnitTests.Family;
 
 public class ContinuityInvariantTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void MinorWithoutGuardianOrStateCareFails()
     {
         var world = World.Create();
@@ -23,7 +23,7 @@ public class ContinuityInvariantTests
         Assert.Contains(issues, issue => issue.Name == "minor.no-guardian" && issue.Level == "Fail");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void TrustWithMissingBeneficiaryFails()
     {
         var world = World.Create();
@@ -40,7 +40,7 @@ public class ContinuityInvariantTests
         Assert.Contains(issues, issue => issue.Name == "trust.beneficiary" && issue.Level == "Fail");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ActivePartnerEdgeToDeadGenosFails()
     {
         var world = World.Create();
@@ -57,7 +57,7 @@ public class ContinuityInvariantTests
         Assert.Contains(issues, issue => issue.Name == "death.active-partner" && issue.Level == "Fail");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void TrustBalanceIsPartOfMoneySupply()
     {
         var world = World.Create();

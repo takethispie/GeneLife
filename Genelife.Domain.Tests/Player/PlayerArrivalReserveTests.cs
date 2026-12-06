@@ -33,7 +33,7 @@ public sealed class PlayerArrivalReserveTests
     /// The first arrival was never the hard case — the town is full by the twentieth (GLF-92) — so this
     /// asserts <b>every</b> K, not the first.
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_Kth_arrival_is_granted_a_home_and_a_seat_for_every_K()
     {
         using var world = new World();
@@ -61,7 +61,7 @@ public sealed class PlayerArrivalReserveTests
     /// "Topped up as it is used": claiming a reserved unit does not shrink the pool. Without the top-up the
     /// pool would be the very runway the ruling rejected, only counted in units instead of percent.
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Claiming_the_pool_does_not_shrink_it()
     {
         using var world = new World();
@@ -83,7 +83,7 @@ public sealed class PlayerArrivalReserveTests
     /// while the path enrolment uses can. One condition without the other would be a comment, not a rule —
     /// a filter that hides the unit from everybody would just be a smaller town.
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_town_cannot_bid_for_a_reserved_unit_but_an_arrival_can()
     {
         using var world = new World();

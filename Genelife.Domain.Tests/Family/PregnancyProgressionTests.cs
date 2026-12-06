@@ -14,7 +14,7 @@ namespace Genelife.UnitTests.Family;
 
 public class PregnancyProgressionTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void PrenatalCareIsChargedAndTransferred()
     {
         var context = new Context(wallet: Money.FromUnits(1_000m));
@@ -31,7 +31,7 @@ public class PregnancyProgressionTests
         Assert.Equal(PregnancyStatus.Active, data.Status);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void NoFundsProducesArrearsAndHigherRiskWithoutNegativeMoney()
     {
         var context = new Context(wallet: Money.Zero);
@@ -47,7 +47,7 @@ public class PregnancyProgressionTests
         Assert.Equal(Money.Zero, context.Economy.Government.Balance);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void DuePregnancyBecomesReadyForBirthWithoutAnotherCareCharge()
     {
         var context = new Context(wallet: Money.FromUnits(1_000m));
@@ -59,7 +59,7 @@ public class PregnancyProgressionTests
         Assert.Equal(Money.Zero, context.World.Get<Pregnancy>(pregnancy).CarePaid);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void LossSetsStatusAndStartsCooldown()
     {
         var context = new Context(wallet: Money.FromUnits(1_000m));
@@ -75,7 +75,7 @@ public class PregnancyProgressionTests
             @event => @event is Genelife.Messages.Events.PregnancyLost);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void MissingCarryingParentCancelsPregnancyWithoutThrowing()
     {
         var context = new Context(wallet: Money.FromUnits(1_000m));
@@ -87,7 +87,7 @@ public class PregnancyProgressionTests
         Assert.Equal(PregnancyStatus.Cancelled, context.World.Get<Pregnancy>(pregnancy).Status);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void DeadOtherParentCancelsPregnancy()
     {
         var context = new Context(wallet: Money.FromUnits(1_000m));
@@ -102,7 +102,7 @@ public class PregnancyProgressionTests
             issue => issue.Name == "pregnancy.parents" && issue.Level == "Fail");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ReadyToBirthPregnancyIsCancelledWhenOtherParentDies()
     {
         var context = new Context(wallet: Money.FromUnits(1_000m));

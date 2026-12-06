@@ -4,7 +4,7 @@ namespace Genelife.UnitTests.Snapshots;
 
 public class ReplicationTrackerTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Invalidate_survives_a_late_acknowledgement()
     {
         var tracker = new ReplicationTracker();
@@ -22,7 +22,7 @@ public class ReplicationTrackerTests
         Assert.Equal(20, tracker.GetAcknowledgedTick("connection-1"));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Remove_clears_a_pending_full_snapshot()
     {
         var tracker = new ReplicationTracker();
@@ -33,7 +33,7 @@ public class ReplicationTrackerTests
         Assert.False(tracker.NeedsFullSnapshot("connection-1"));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void RestoreForConnection_starts_without_a_pending_full_snapshot()
     {
         var tracker = new ReplicationTracker();

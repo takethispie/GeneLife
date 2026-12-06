@@ -12,7 +12,7 @@ namespace Genelife.UnitTests.Snapshots;
 /// </summary>
 public class AsyncSnapshotTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void AsyncSnapshots_PublishAfterTick_AndStopOnShutdown()
     {
         using var engine = new SimulationEngine();

@@ -4,7 +4,7 @@ namespace Genelife.UnitTests.Persistence;
 
 public class SnapshotMigrationTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Upgrade_FromV15_SeedsThisCycleAccumulatorsFromLastCycle()
     {
         var state = new PersistedWorldState
@@ -33,7 +33,7 @@ public class SnapshotMigrationTests
         Assert.Equal(19, state.SchemaVersion);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Upgrade_FromV18_MapLessSave_DoesNotSynthesiseAWorld()
     {
         var state = new PersistedWorldState

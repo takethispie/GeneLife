@@ -9,7 +9,7 @@ namespace Genelife.UnitTests.Family;
 
 public class PairingSystemTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void MutualTopCandidatesFormMirroredPartnerships()
     {
         var context = new Context();
@@ -25,7 +25,7 @@ public class PairingSystemTests
         Assert.Contains(context.Economy.PendingEvents, @event => @event is PartnershipFormed);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void RejectedPairEntersCooldownAndDoesNotCreateEdges()
     {
         var context = new Context(new RelationshipOptions
@@ -45,7 +45,7 @@ public class PairingSystemTests
         Assert.Contains(context.Economy.PendingEvents, @event => @event is PairingRejected);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void APairedGenosCannotBePairedAgainInTheSamePass()
     {
         var context = new Context(new RelationshipOptions { PairingAcceptanceChance = 1m });
@@ -63,7 +63,7 @@ public class PairingSystemTests
         Assert.Empty(context.Index.PartnersOf(c));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SameSeedAndInputsProduceTheSamePartnership()
     {
         static (ulong A, ulong B) RunScenario()
@@ -83,7 +83,7 @@ public class PairingSystemTests
     }
 
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void CohabitationOptionMergesThePairIntoOneHousehold()
     {
         var world = World.Create();

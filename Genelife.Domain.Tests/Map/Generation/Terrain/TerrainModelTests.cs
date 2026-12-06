@@ -16,7 +16,7 @@ public class TerrainModelTests
     private static TerrainModel Build(int seed = 20261130, int extent = Extent) =>
         TerrainModelBuilder.Build(new MapOptions { Seed = seed, Width = extent, Height = extent });
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_model_is_byte_identical_across_runs()
     {
         var a = Build();
@@ -41,7 +41,7 @@ public class TerrainModelTests
         Assert.Equal(a.Material, b.Material);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_different_seed_makes_a_different_world()
     {
         var a = Build(1);
@@ -51,7 +51,7 @@ public class TerrainModelTests
         Assert.NotEqual(a.Biome, b.Biome);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Elevation_never_dips_below_the_floor_and_stays_inside_the_relief_budget()
     {
         var options = TerrainOptions.Default;
@@ -64,7 +64,7 @@ public class TerrainModelTests
         }
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Every_cell_has_exactly_one_downstream_and_the_flow_graph_is_a_forest()
     {
         var model = Build();
@@ -75,7 +75,7 @@ public class TerrainModelTests
         Assert.True(TerrainValidation.FlowGraphIsForest(model), "the flow graph contains a cycle");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void River_widths_stay_inside_the_hard_bounds()
     {
         var model = Build();
@@ -92,7 +92,7 @@ public class TerrainModelTests
         Assert.True(rivers > 0, "the 2048 world produced no rivers at all");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Filled_elevation_never_falls_below_the_terrain()
     {
         var model = Build();
@@ -101,7 +101,7 @@ public class TerrainModelTests
             Assert.True(model.FilledDm[c] >= model.ElevationDm[c], $"cell {c} was filled below its own elevation");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_biome_layer_only_contains_declared_ids()
     {
         var model = Build();
@@ -111,7 +111,7 @@ public class TerrainModelTests
             Assert.Contains(value, declared);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Precipitation_is_a_physical_annual_total()
     {
         var options = TerrainOptions.Default;

@@ -22,7 +22,7 @@ namespace Genelife.UnitTests.Admin;
 /// </summary>
 public sealed class HousingGrantDeterminismTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Two_identical_worlds_grant_the_same_player_the_same_home()
     {
         using var first = new Fixture();
@@ -41,7 +41,7 @@ public sealed class HousingGrantDeterminismTests
     /// reads it.</b> One world is onboarded at once; an identical one is ticked first. If the grant reads
     /// state a landing pass has not finished writing, the two answers differ.
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_grant_does_not_depend_on_how_long_the_world_has_been_settling()
     {
         using var immediate = new Fixture();
@@ -56,7 +56,7 @@ public sealed class HousingGrantDeterminismTests
         Assert.Equal(atOnce, later);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Onboarding_the_same_player_twice_is_idempotent()
     {
         using var world = new Fixture();
@@ -70,7 +70,7 @@ public sealed class HousingGrantDeterminismTests
         Assert.Equal(vacantAfterFirst, world.VacantUnits());   // a second call must not claim a second unit
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void An_exhausted_world_refuses_every_life_the_same_way()
     {
         using var first = new Fixture();

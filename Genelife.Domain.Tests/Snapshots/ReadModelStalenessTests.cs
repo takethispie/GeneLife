@@ -77,7 +77,7 @@ public class ReadModelStalenessTests
         yield return ["PlayerProjection", typeof(PlayerDocument), Array.Empty<string>()];
     }
 
-    [WorldTheory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [MemberData(nameof(ProducerCoverage))]
     public void Producer_writes_every_read_model_field_except_documented_gaps(
         string producer, Type readModel, string[] documentedGaps)
@@ -96,7 +96,7 @@ public class ReadModelStalenessTests
     /// Union coverage: a read-model field that no producer writes is served at its default
     /// forever. Only genuine orphans appear here.
     /// </summary>
-    [WorldTheory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(typeof(GenosDocument), new[] { "SkillTotal" })]
     [InlineData(typeof(CompanyDocument), new string[0])]
     public void No_read_model_field_is_orphaned_from_every_producer(Type readModel, string[] orphans)
@@ -116,7 +116,7 @@ public class ReadModelStalenessTests
     /// reported by name. This is the exact failure the guard exists to catch, proven rather than
     /// asserted.
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_projection_that_stops_writing_a_field_is_reported_by_name()
     {
         // A GenosProjection whose needs handler has lost the Hunger write.
@@ -146,7 +146,7 @@ public class ReadModelStalenessTests
     /// Every read-model type must be either guarded above or named here as deliberately uncovered.
     /// A new document type nobody guards fails this, so coverage can never be assumed.
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Every_read_model_type_is_either_guarded_or_named_as_uncovered()
     {
         var guarded = ProducerCoverage().Select(row => ((Type)row[1]).Name);
@@ -177,7 +177,7 @@ public class ReadModelStalenessTests
     /// type it does not know how to reason about — the same contract as <see cref="DtoGuard"/>'s
     /// perturbation table.
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_probe_fails_loudly_on_a_value_type_it_does_not_know()
     {
         var exception = Assert.Throws<InvalidOperationException>(() => DtoGuard.EnsureProbeable(typeof(Version)));

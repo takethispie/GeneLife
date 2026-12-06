@@ -43,7 +43,7 @@ public class RasteriserTests
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_four_riverbank_invariants_hold_on_a_generated_world()
     {
         var context = Context();
@@ -59,7 +59,7 @@ public class RasteriserTests
         Assert.True(report.Ok, report.Describe());
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Stage_one_smoothing_reduces_the_staircase_before_rasterising()
     {
         var context = Context();
@@ -83,7 +83,7 @@ public class RasteriserTests
             + $"wet {raw.WetTileCount}/{smooth.WetTileCount})");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Stage_two_raster_cleanup_reduces_the_staircase_again()
     {
         var context = Context();
@@ -98,7 +98,7 @@ public class RasteriserTests
             $"stage 2 should reduce the staircase again: raw {rawMetric}, clean {cleanMetric}");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_raster_grid_is_deterministic_across_contexts()
     {
         var a = Context();
@@ -110,7 +110,7 @@ public class RasteriserTests
         Assert.Equal(Digest(worldA), Digest(worldB));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Every_rasterised_tile_carries_the_six_declared_fields()
     {
         var context = Context();
@@ -129,7 +129,7 @@ public class RasteriserTests
         Assert.InRange(tile.Variant, (byte)0, (byte)7);
     }
 
-    [WorldTheory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(32)]
     [InlineData(64)]
     [InlineData(128)]
@@ -150,7 +150,7 @@ public class RasteriserTests
         Assert.Equal(whole, chunked);
     }
 
-    [WorldTheory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(ChunkOrder.ColumnMajor, 0UL)]
     [InlineData(ChunkOrder.Shuffled, 1UL)]
     [InlineData(ChunkOrder.Shuffled, 42UL)]

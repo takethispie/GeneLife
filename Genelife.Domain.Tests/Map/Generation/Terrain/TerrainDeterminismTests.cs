@@ -19,7 +19,7 @@ public class TerrainDeterminismTests
     private static PassContext Context() =>
         PassContext.ForTerrainWorld(new MapOptions { Seed = 20261130, Width = Extent, Height = Extent });
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_coarse_model_is_identical_however_the_context_is_built()
     {
         var a = Context().Terrain!;
@@ -30,7 +30,7 @@ public class TerrainDeterminismTests
         Assert.Equal(a.Water, b.Water);
     }
 
-    [WorldTheory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(16)]
     [InlineData(32)]
     [InlineData(64)]
@@ -43,7 +43,7 @@ public class TerrainDeterminismTests
         Assert.Equal(whole, chunked);
     }
 
-    [WorldTheory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(ChunkOrder.ColumnMajor, 0UL)]
     [InlineData(ChunkOrder.Shuffled, 1UL)]
     [InlineData(ChunkOrder.Shuffled, 42UL)]
@@ -58,7 +58,7 @@ public class TerrainDeterminismTests
             $"{order} (seed {shuffleSeed}) produced a different world: {difference}");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_sampled_layer_is_the_coarse_biome_map()
     {
         var context = Context();

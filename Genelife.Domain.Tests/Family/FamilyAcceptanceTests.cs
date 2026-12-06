@@ -7,7 +7,7 @@ namespace Genelife.UnitTests.Family;
 
 public class FamilyAcceptanceTests
 {
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void TraitSeedProducesACompleteDistribution()
     {
         using var engine = Build(100, seed: 99);
@@ -21,7 +21,7 @@ public class FamilyAcceptanceTests
         Assert.All(status.Traits.Categories, category => Assert.NotEmpty(category.Values));
     }
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     [Trait("Category", "Scenario")]
     public void FamilyDecadeHasNoFailHealthAndKeepsTheMoneyLoopPositive()
     {
@@ -41,7 +41,7 @@ public class FamilyAcceptanceTests
             issue => issue.Level == "Fail");
     }
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void AdminOperationsRejectUnknownTargets()
     {
         using var engine = new SimulationEngine();

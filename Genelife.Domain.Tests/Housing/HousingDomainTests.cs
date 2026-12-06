@@ -12,7 +12,7 @@ namespace Genelife.UnitTests.Housing;
 
 public class HousingDomainTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Registry_move_in_and_out_keeps_caches_and_verification_clean()
     {
         var world = World.Create();
@@ -54,7 +54,7 @@ public class HousingDomainTests
         Assert.Empty(registry.Verify());
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Household_finance_pays_head_then_adults_then_savings_and_never_children()
     {
         var world = World.Create();
@@ -98,7 +98,7 @@ public class HousingDomainTests
         Assert.Equal(new Money(300_00), economy.Ledger.TotalRecorded - totalBefore);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Tier_ladder_is_ordered_and_purchase_price_uses_rent_multiple()
     {
         Assert.True(HousingTierPolicy.BaseRent(HousingTier.Basic) <

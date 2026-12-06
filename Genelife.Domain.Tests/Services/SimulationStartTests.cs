@@ -15,7 +15,7 @@ namespace Genelife.UnitTests.Services;
 /// </summary>
 public class SimulationStartTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Resolve_is_one_rule_for_every_creation_path()
     {
         // Absent count (POST /api/simulation/start has no body): the world's default.
@@ -31,7 +31,7 @@ public class SimulationStartTests
         Assert.Equal(WorldPopulation.Maximum, WorldPopulation.Resolve(WorldPopulation.Maximum + 1));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Start_creates_the_worlds_population_at_tick_zero()
     {
         var engine = new SimulationEngine();
@@ -49,7 +49,7 @@ public class SimulationStartTests
         Assert.Equal(SimulationEngine.WorldEpoch, manager.LastWorldStartTick);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Start_creates_the_requested_population()
     {
         var engine = new SimulationEngine();
@@ -60,7 +60,7 @@ public class SimulationStartTests
         Assert.Equal(64, manager.LivingPopulation);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Start_after_a_stopped_world_does_not_inherit_its_clock()
     {
         var engine = new SimulationEngine();
@@ -81,7 +81,7 @@ public class SimulationStartTests
         Assert.Equal(64, manager.LivingPopulation);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Start_without_a_population_is_never_silent_about_an_empty_world()
     {
         var engine = new SimulationEngine();
@@ -99,7 +99,7 @@ public class SimulationStartTests
         Assert.NotNull(manager.LastEmptyPopulationWarning);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task Boot_serves_a_saved_empty_world_loudly_rather_than_inventing_people()
     {
         var store = new InMemorySnapshotStore

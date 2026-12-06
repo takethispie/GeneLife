@@ -12,7 +12,7 @@ namespace Genelife.UnitTests.Family;
 
 public class HouseholdMergeTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void PartnersMergeIntoOneHouseholdAndReleaseTheSourceUnit()
     {
         var world = World.Create();
@@ -47,7 +47,7 @@ public class HouseholdMergeTests
         Assert.Empty(economy.Housing.Verify());
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void MergeIsRejectedWhenTargetCapacityWouldBeExceeded()
     {
         var world = World.Create();
@@ -78,7 +78,7 @@ public class HouseholdMergeTests
         Assert.Equal(3, economy.Housing.MemberCount(firstHousehold));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SplitCreatesANewHouseholdAndKeepsRegistryConsistent()
     {
         var world = World.Create();

@@ -9,7 +9,7 @@ namespace Genelife.UnitTests.Components;
 
 public class ComponentTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Needs_DefaultsToFull()
     {
         var needs = new Needs();
@@ -19,7 +19,7 @@ public class ComponentTests
         Assert.Equal(100f, needs.Bladder);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void CurrentAction_StoresTypeAndDuration()
     {
         var action = new CurrentAction(ActionType.Sleeping, 8f);
@@ -27,42 +27,42 @@ public class ComponentTests
         Assert.Equal(8f, action.TimeRemaining);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Wallet_DefaultsToZero()
     {
         var wallet = new Wallet();
         Assert.Equal(Money.Zero, wallet.Balance);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Wallet_StoresBalance()
     {
         var wallet = new Wallet(Money.FromUnits(123.45m));
         Assert.Equal(Money.FromUnits(123.45m), wallet.Balance);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Alive_DefaultConstructor_LeavesAgeZero()
     {
         var alive = new Alive();
         Assert.Equal(0, alive.Age);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Alive_StoresAge()
     {
         var alive = new Alive(42);
         Assert.Equal(42, alive.Age);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void GenName_StoresName()
     {
         var name = new GenName("Alice");
         Assert.Equal("Alice", name.Name);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Location_StoresCoordinates()
     {
         var loc = new Location(new System.Numerics.Vector2(1f, 2f));
@@ -70,7 +70,7 @@ public class ComponentTests
         Assert.Equal(2f, loc.Position.Y);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Location_ConstructorWithFloats_StoresCoordinates()
     {
         var loc = new Location(3f, 4f);
@@ -78,14 +78,14 @@ public class ComponentTests
         Assert.Equal(4f, loc.Position.Y);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void CompanyName_StoresName()
     {
         var name = new CompanyName("Acme");
         Assert.Equal("Acme", name.Name);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Office_StoresFields()
     {
         var world = World.Create();
@@ -96,7 +96,7 @@ public class ComponentTests
         Assert.Equal(25, office.Capacity);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Office_DefaultsCapacityToFifty()
     {
         var world = World.Create();
@@ -105,7 +105,7 @@ public class ComponentTests
         Assert.Equal(50, office.Capacity);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Employee_StoresFields()
     {
         var world = World.Create();
@@ -118,7 +118,7 @@ public class ComponentTests
         Assert.Equal(Money.FromUnits(5000m), employee.SalaryPerCycle);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void JobSeeker_DefaultConstructor_LeavesFieldsDefault()
     {
         var seeker = new JobSeeker();
@@ -127,7 +127,7 @@ public class ComponentTests
         Assert.Equal(Money.Zero, seeker.DesiredSalary);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void JobSeeker_StoresFields()
     {
         var seeker = new JobSeeker(false, Enums.Skill.Programming | Enums.Skill.Medical, Money.FromUnits(2500m));
@@ -136,7 +136,7 @@ public class ComponentTests
         Assert.Equal(Money.FromUnits(2500m), seeker.DesiredSalary);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void JobPosting_StoresFields()
     {
         var world = World.Create();
@@ -150,7 +150,7 @@ public class ComponentTests
         Assert.Equal(Enums.Skill.Programming, posting.Requirements);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void JobPosting_DefaultsRequirementsToEmpty()
     {
         var world = World.Create();
@@ -160,7 +160,7 @@ public class ComponentTests
         Assert.Equal(Enums.Skill.None, posting.Requirements);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void JobApplication_DefaultsToPending()
     {
         var world = World.Create();
@@ -173,7 +173,7 @@ public class ComponentTests
         Assert.Equal(0f, app.MatchScore);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void JobApplication_StoresMatchScore()
     {
         var world = World.Create();
@@ -183,7 +183,7 @@ public class ComponentTests
         Assert.Equal(0.75f, app.MatchScore);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void OpenPosition_StoresPosting()
     {
         var world = World.Create();

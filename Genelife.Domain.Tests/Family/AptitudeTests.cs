@@ -10,7 +10,7 @@ namespace Genelife.UnitTests.Family;
 
 public class AptitudeTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void StartingBonusMapsToExpectedSkillFamilies()
     {
         var science = new SkillProfile();
@@ -32,7 +32,7 @@ public class AptitudeTests
         Assert.Equal(0f, physical.Total);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void LearningMultiplierOnlyMatchesRelevantFamilies()
     {
         Assert.True(AptitudeSkills.LearningMultiplier(Aptitude.Science, Skill.Medical) > 1f);
@@ -41,7 +41,7 @@ public class AptitudeTests
         Assert.Equal(1f, AptitudeSkills.LearningMultiplier(Aptitude.Physical, Skill.Programming));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void EducationGainsMoreForMatchingAptitude()
     {
         var world = World.Create();

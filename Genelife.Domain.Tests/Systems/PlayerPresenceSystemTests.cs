@@ -13,7 +13,7 @@ namespace Genelife.UnitTests.Systems;
 /// </summary>
 public class PlayerPresenceSystemTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Update_MarksOwnedGenosesAbsentUntilTheirOwnerConnects()
     {
         var world = World.Create();
@@ -37,7 +37,7 @@ public class PlayerPresenceSystemTests
         Assert.Equal(11, world.Get<Absent>(owned).SinceTick);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Update_DerivesAbsenceForAGenosCreatedWhileItsOwnerIsAway()
     {
         // The offline-heir case: the player-owned entity appears AFTER the owner went
@@ -55,7 +55,7 @@ public class PlayerPresenceSystemTests
         Assert.True(world.Has<Absent>(heir));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Update_LeavesOwnerlessGenosPresent()
     {
         // A player-controlled genos with no owner id keeps its old behaviour: needs
@@ -70,7 +70,7 @@ public class PlayerPresenceSystemTests
         Assert.False(world.Has<Absent>(orphan));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Update_AllocatesZeroBytesPerTick()
     {
         var world = World.Create();

@@ -9,7 +9,7 @@ namespace Genelife.UnitTests.Persistence;
 
 public class TraitPersistenceTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void CaptureAndRestorePreserveTraitsExactly()
     {
         var options = new GeneticsOptions { MutationRate = 0.1m };
@@ -28,7 +28,7 @@ public class TraitPersistenceTests
         Assert.Equal(AttractionCoefficients.CurrentVersion, state.AttractionModelVersion);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void MigrationBackfillsTraitsDeterministicallyAndIsStableOnSecondRestore()
     {
         var options = new GeneticsOptions { MutationRate = 0.07m };
@@ -79,7 +79,7 @@ public class TraitPersistenceTests
         }
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void UndefinedStoredTraitFailsRestoreWithDescriptiveError()
     {
         var (state, _, _) = CreateCapturedState(new GeneticsOptions());

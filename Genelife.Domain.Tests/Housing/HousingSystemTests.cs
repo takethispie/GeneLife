@@ -16,7 +16,7 @@ namespace Genelife.UnitTests.Housing;
 
 public class HousingSystemTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Rent_charges_once_and_clears_arrears_after_full_payment()
     {
         var world = World.Create();
@@ -60,7 +60,7 @@ public class HousingSystemTests
         Assert.Equal(0, cleared.ArrearsCycles);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Maintenance_repairs_when_funded_and_decays_when_not()
     {
         var world = World.Create();
@@ -84,7 +84,7 @@ public class HousingSystemTests
         Assert.True(world.Get<Property>(property).Condition < before);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Housing_modifier_applies_tier_profile_and_homeless_penalty()
     {
         var world = World.Create();
@@ -106,7 +106,7 @@ public class HousingSystemTests
         Assert.True(world.Get<NeedsModifier>(genos).HealthDrift < 0f);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Eviction_ladder_relocates_before_homelessness()
     {
         var world = World.Create();
@@ -132,7 +132,7 @@ public class HousingSystemTests
         Assert.Contains(economy.DrainEvents(), e => e is Genelife.Messages.Events.TenantEvicted);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Market_index_falls_when_vacancy_is_high_and_rises_when_tight()
     {
         var world = World.Create();
@@ -155,7 +155,7 @@ public class HousingSystemTests
         Assert.True(economy.Housing.Market.Index > before);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Construction_pays_in_instalments_and_creates_units()
     {
         var world = World.Create();
@@ -182,7 +182,7 @@ public class HousingSystemTests
         Assert.Equal(2, economy.Housing.Market.CompletionsThisYear);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Purchase_transfers_ownership_and_requires_no_arrears()
     {
         using var engine = new SimulationEngine();
@@ -221,7 +221,7 @@ public class HousingSystemTests
             repository.Purchase(household.NetworkId, unit.NetworkId, 0));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Full_tick_path_runs_housing_systems_without_exceptions()
     {
         using var engine = new SimulationEngine { RandomSeed = 5 };
@@ -248,7 +248,7 @@ public class HousingSystemTests
         Assert.Empty(engine.Economy!.Housing.Verify());
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Persistence_round_trip_preserves_housing_and_verifies_registry()
     {
         using var engine = new SimulationEngine { RandomSeed = 42 };
@@ -284,7 +284,7 @@ public class HousingSystemTests
         Assert.Empty(restored.Economy.Housing.Verify());
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Old_snapshot_migration_assigns_existing_adults_to_housing()
     {
         using var engine = new SimulationEngine { RandomSeed = 9 };
@@ -322,7 +322,7 @@ public class HousingSystemTests
         return count;
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void EconomyContextsDoNotShareMutableHousingDefaults()
     {
         var first = new EconomyContext(World.Create());

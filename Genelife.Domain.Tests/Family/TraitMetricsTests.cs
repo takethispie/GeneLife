@@ -6,7 +6,7 @@ namespace Genelife.UnitTests.Family;
 
 public class TraitMetricsTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void MissingTraitsOnLivingGenosIsAFailure()
     {
         var world = World.Create();
@@ -18,7 +18,7 @@ public class TraitMetricsTests
         Assert.Contains(issues, issue => issue.Name == "traits.missing" && issue.Level == "Fail");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void UndefinedEnumIsAFailure()
     {
         var world = World.Create();
@@ -29,7 +29,7 @@ public class TraitMetricsTests
         Assert.Contains(issues, issue => issue.Name == "traits.invalid" && issue.Level == "Fail");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void DistributionCountsSumToTheLivingPopulationPerTrait()
     {
         var world = World.Create();
@@ -56,7 +56,7 @@ public class TraitMetricsTests
         Assert.InRange(distribution.FemaleShare, 0.3m, 0.7m);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void PopulationWithoutTraitsYieldsAWarning()
     {
         var world = World.Create();
@@ -68,7 +68,7 @@ public class TraitMetricsTests
         Assert.Contains(issues, issue => issue.Name == "traits.none" && issue.Level == "Warn");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void DeadGenosesAreExcludedFromTheLivingPopulation()
     {
         var world = World.Create();

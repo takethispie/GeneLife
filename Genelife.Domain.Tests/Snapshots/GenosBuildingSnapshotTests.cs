@@ -47,7 +47,7 @@ public class GenosBuildingSnapshotTests
         return (office, engine.NetworkIds.Allocate(office).Value);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void EmployedGenos_PointsAtItsOfficeBuilding()
     {
         using var engine = new SimulationEngine();
@@ -83,7 +83,7 @@ public class GenosBuildingSnapshotTests
         finally { engine.Shutdown(); }
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void UnemployedGenos_HasNullWorkplaceBuilding()
     {
         using var engine = new SimulationEngine();
@@ -109,7 +109,7 @@ public class GenosBuildingSnapshotTests
         finally { engine.Shutdown(); }
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void HousedGenos_PointsAtItsUnitBuilding()
     {
         using var engine = new SimulationEngine();
@@ -148,7 +148,7 @@ public class GenosBuildingSnapshotTests
         finally { engine.Shutdown(); }
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void HomelessGenos_HasNullHousingBuilding()
     {
         using var engine = new SimulationEngine();
@@ -174,7 +174,7 @@ public class GenosBuildingSnapshotTests
         finally { engine.Shutdown(); }
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void UnplacedOrDestroyedBuilding_YieldsNull_NotZero()
     {
         using var engine = new SimulationEngine();

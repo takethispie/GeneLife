@@ -11,7 +11,7 @@ namespace Genelife.UnitTests.Services;
 /// </summary>
 public class DocumentWriteCoordinatorTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task ExecuteAsync_NeverRunsTwoOperationsAtOnce()
     {
         var coordinator = new DocumentWriteCoordinator();
@@ -40,7 +40,7 @@ public class DocumentWriteCoordinatorTests
         Assert.Equal(1, maxObserved);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task ExecuteAsync_RetriesDeadlockUntilSuccess()
     {
         var coordinator = new DocumentWriteCoordinator();
@@ -57,7 +57,7 @@ public class DocumentWriteCoordinatorTests
         Assert.Equal(3, attempts);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task ExecuteAsync_RetriesSerializationFailure()
     {
         var coordinator = new DocumentWriteCoordinator();
@@ -74,7 +74,7 @@ public class DocumentWriteCoordinatorTests
         Assert.Equal(2, attempts);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task ExecuteAsync_DoesNotRetryNonTransientFailure()
     {
         var coordinator = new DocumentWriteCoordinator();
@@ -89,7 +89,7 @@ public class DocumentWriteCoordinatorTests
         Assert.Equal(1, attempts);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public async Task ExecuteAsync_GivesUpAfterMaxAttempts()
     {
         var coordinator = new DocumentWriteCoordinator();

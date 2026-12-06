@@ -19,7 +19,7 @@ namespace Genelife.UnitTests.Admin;
 /// </summary>
 public sealed class WealthGiniVarianceProbeTests
 {
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     [Trait("Category", "Scenario")]
     public void Year_end_gini_depends_on_the_instant_it_is_read()
     {

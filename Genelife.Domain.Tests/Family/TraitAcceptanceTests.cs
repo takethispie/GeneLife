@@ -8,7 +8,7 @@ namespace Genelife.UnitTests.Family;
 
 public class TraitAcceptanceTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void GeneratedPopulationHasOneValidTraitSetPerLivingGenos()
     {
         using var engine = new SimulationEngine();
@@ -36,7 +36,7 @@ public class TraitAcceptanceTests
         Assert.Empty(TraitInvariants.Verify(engine.World!));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SameSeedProducesIdenticalTraitsForIdenticalNetworkIds()
     {
         var first = GenerateTraits(seed: 99, genoses: 60);
@@ -50,7 +50,7 @@ public class TraitAcceptanceTests
         Assert.Contains(first, pair => different[pair.Key] != pair.Value);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void PlayerAndAdminCreationPathsAddTraits()
     {
         using var engine = new SimulationEngine();

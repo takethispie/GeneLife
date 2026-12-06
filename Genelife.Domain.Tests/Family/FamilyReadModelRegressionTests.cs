@@ -12,7 +12,7 @@ namespace Genelife.UnitTests.Family;
 
 public class FamilyReadModelRegressionTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void UnpartneredGenosReportsNoPartner()
     {
         using var engine = new SimulationEngine();
@@ -34,7 +34,7 @@ public class FamilyReadModelRegressionTests
         Assert.True(string.IsNullOrEmpty(genos.PartnerName));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void EndPartnershipMarksBothGenosesUnpaired()
     {
         using var engine = new SimulationEngine();
@@ -65,7 +65,7 @@ public class FamilyReadModelRegressionTests
         }
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ChildWithoutGuardianReportsNoGuardian()
     {
         using var engine = new SimulationEngine();
@@ -85,7 +85,7 @@ public class FamilyReadModelRegressionTests
         Assert.Null(child.GuardianNetworkId);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void EnsureGuardianAssignsStateCareWhenNoCandidateExists()
     {
         var world = World.Create();

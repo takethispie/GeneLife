@@ -24,7 +24,7 @@ public class SettlementSitingTests
         return SettlementSitingBuilder.Build(terrain, seed);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_siting_ladder_is_placed_in_rank_order()
     {
         var model = Build();
@@ -41,7 +41,7 @@ public class SettlementSitingTests
         Assert.Equal(0, counts[Rank.Metropolis]);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_siting_order_is_high_rank_first()
     {
         var model = Build();
@@ -51,7 +51,7 @@ public class SettlementSitingTests
             Assert.True(model.Settlements[i].Rank <= model.Settlements[i - 1].Rank);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Every_pair_respects_the_minimum_spacing_and_the_separation_belt()
     {
         var model = Build();
@@ -80,7 +80,7 @@ public class SettlementSitingTests
         }
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Built_up_areas_never_touch()
     {
         var model = Build();
@@ -96,7 +96,7 @@ public class SettlementSitingTests
         }
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_footprint_descriptor_is_not_a_disc()
     {
         var model = Build();
@@ -108,7 +108,7 @@ public class SettlementSitingTests
         Assert.All(model.Settlements, s => Assert.True(s.Nuclei.Length >= 1 && s.Aspect >= 1f && s.Radius > 0));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Siting_is_deterministic()
     {
         var a = Build();

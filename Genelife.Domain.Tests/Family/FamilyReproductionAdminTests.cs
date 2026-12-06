@@ -8,7 +8,7 @@ namespace Genelife.UnitTests.Family;
 
 public class FamilyReproductionAdminTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void PregnanciesChildrenAndGuardianshipsAreReadable()
     {
         using var engine = new SimulationEngine();

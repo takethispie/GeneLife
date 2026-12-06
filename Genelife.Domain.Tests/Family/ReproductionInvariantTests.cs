@@ -13,7 +13,7 @@ namespace Genelife.UnitTests.Family;
 
 public class ReproductionInvariantTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void DuplicateActivePregnancyIsAFailure()
     {
         var world = World.Create();
@@ -36,7 +36,7 @@ public class ReproductionInvariantTests
         Assert.Contains(issues, issue => issue.Name == "pregnancy.duplicate-active" && issue.Level == "Fail");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ChildEmploymentIsAFailure()
     {
         var world = World.Create();
@@ -50,7 +50,7 @@ public class ReproductionInvariantTests
         Assert.Contains(issues, issue => issue.Name == "child.employed" && issue.Level == "Fail");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void NewbornWithoutParentEdgesIsAFailure()
     {
         var world = World.Create();
@@ -67,7 +67,7 @@ public class ReproductionInvariantTests
         Assert.Contains(issues, issue => issue.Name == "newborn.parent-edges" && issue.Level == "Fail");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ParentEdgeInvariantAppliesToMinorsButNotAdults()
     {
         var world = World.Create();
@@ -96,7 +96,7 @@ public class ReproductionInvariantTests
             issue => issue.Detail.StartsWith($"Newborn {minor.Id} "));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void OvercrowdedHouseholdIsAWarning()
     {
         var world = World.Create();
@@ -117,7 +117,7 @@ public class ReproductionInvariantTests
         Assert.Contains(issues, issue => issue.Name == "housing.overcrowded" && issue.Level == "Warn");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void OvercrowdedHouseholdIsReportedOncePerHousehold()
     {
         var world = World.Create();

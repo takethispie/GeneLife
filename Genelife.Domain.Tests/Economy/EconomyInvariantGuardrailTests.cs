@@ -28,7 +28,7 @@ public class EconomyInvariantGuardrailTests
 {
     private const float DeltaTime = 1f / 20f;
 
-    [WorldTheory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(60, 21)]
     [InlineData(60, 99)]
     [InlineData(120, 7)]
@@ -52,7 +52,7 @@ public class EconomyInvariantGuardrailTests
         Assert.Equal(Money.Zero, conservationGap);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void NeedReachesFull_OnlyWhenTheActionCompletes()
     {
         var world = World.Create();
@@ -74,7 +74,7 @@ public class EconomyInvariantGuardrailTests
         Assert.Equal(100f, world.Get<Needs>(genos).Hunger);
     }
 
-    [WorldTheory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(ActionType.Eating, 5f)]
     [InlineData(ActionType.Sleeping, 8f)]
     [InlineData(ActionType.Showering, 3f)]
@@ -103,7 +103,7 @@ public class EconomyInvariantGuardrailTests
         Assert.Equal(100f, restored);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void RealRun_RestoresNeedsToFull()
     {
         using var engine = Seeded(120, seed: 21);
@@ -168,7 +168,7 @@ public class EconomyInvariantGuardrailTests
     /// design decision that moves with tuning, not an invariant that must never be violated. It is
     /// tagged rather than deleted or re-pinned: the number is a real measurement, it just is not a gate.
     /// </summary>
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     [Trait("Category", "Scenario")]
     public void RentBurden_And_Gini_MeetV5Targets()
     {

@@ -25,7 +25,7 @@ public class AttractionScorerTests
         Temperament = Temperament.Peaceful
     };
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ScoreIsSymmetricAndComponentsSumToTotal()
     {
         var first = Input(First, Second);
@@ -50,7 +50,7 @@ public class AttractionScorerTests
             forward.Components.Select(component => component.Name));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void IneligiblePairReturnsZeroAndTheReason()
     {
         var eligibility = EligibilityResult.Rejected("same-sex-not-allowed", "Only opposite-sex pairs.");
@@ -62,7 +62,7 @@ public class AttractionScorerTests
         Assert.Equal("Only opposite-sex pairs.", result.RejectionReason);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SimilarTraitsScoreHigherThanDifferentTraits()
     {
         var similar = Input(First, Second);
@@ -82,7 +82,7 @@ public class AttractionScorerTests
         Assert.True(similarScore.Score > differentScore.Score);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void AgeGapAndProximityChangeTheNamedComponents()
     {
         var close = Input(First, Second, ageA: 30, ageB: 31, distance: 2);
@@ -97,7 +97,7 @@ public class AttractionScorerTests
                     Component(farScore, AttractionScorer.ProximityName).Points);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void TraitDistanceIsBoundedAndSymmetric()
     {
         Assert.Equal(0, AttractionScorer.DistanceBp(EyeColor.Brown, EyeColor.Brown));

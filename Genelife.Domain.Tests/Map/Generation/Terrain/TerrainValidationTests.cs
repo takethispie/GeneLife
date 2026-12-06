@@ -29,7 +29,7 @@ public class TerrainValidationTests
 
     private static TerrainReport Report => ReportFor(20261130);
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void There_is_no_ocean_land_is_the_whole_world()
     {
         // The withdrawn criterion, restated as the ruling it became: no sea.
@@ -37,19 +37,19 @@ public class TerrainValidationTests
         Assert.True(Report.LandFraction > 0.95);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Highest_point_is_within_the_credible_band()
     {
         Assert.InRange(Report.HighestPointMetres, 1200, 2200);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Lake_cover_is_between_one_and_four_percent_of_land()
     {
         Assert.InRange(Report.LakeCoverPercent, 1.0, 4.0);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_river_network_matches_the_stated_drainage_density()
     {
         // §11: "300–900 headwaters (1 024 km²) ±25 %". The world is 256 km², so the
@@ -57,20 +57,20 @@ public class TerrainValidationTests
         Assert.InRange(Report.HeadwatersPer1024Km2, 225, 1125);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void River_width_stays_inside_the_hard_bounds()
     {
         Assert.InRange(Report.MinRiverWidthTiles, 3, 200);
         Assert.InRange(Report.MaxRiverWidthTiles, 3, 200);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_flow_graph_is_an_acyclic_forest()
     {
         Assert.True(Report.FlowGraphIsForest);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Every_water_body_has_one_spill_or_is_endorheic()
     {
         // §11: "Lakes | exactly 1 outlet, or endorheic | hard". §5.3 calls the alternative the
@@ -85,7 +85,7 @@ public class TerrainValidationTests
         Assert.True(Report.LakesWithOneOutlet > 0);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void No_land_biome_dominates_and_no_present_biome_is_invisible()
     {
         // §11's biome-area row, amended 2026-11-30 (PO ruling t_a4781f81 point 3): the floor is
@@ -98,7 +98,7 @@ public class TerrainValidationTests
             $"{Report.MinPresentBiome} is {Report.MinPresentBiomeSharePercent:F2} % of land — a PRESENT biome below the floor");
     }
 
-    [WorldTheory]
+    [Theory(Timeout = TestTimeouts.FastLoop)]
     [InlineData(20261130)]  // the canonical seed — passed before the amendment too
     [InlineData(2)]
     [InlineData(12345)]     // failed on all-declared biomes before the amendment (absent reads 0 %)
@@ -118,7 +118,7 @@ public class TerrainValidationTests
             $"biome below the floor; §8.3 merged away [{string.Join(",", report.MergedAwayBiomes)}]");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_floor_row_reports_the_biomes_the_cleanup_merged_away()
     {
         // "Keep reporting the merged-away biome ids so the behaviour is visible rather than silent."
@@ -138,7 +138,7 @@ public class TerrainValidationTests
         Assert.Equal(BiomeIds.Land.Length, report.BiomeShares.Count);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Speckle_is_measured_against_its_budget_with_the_islands_called_out()
     {
         // §11's speckle row, amended 2026-11-30 (PO ruling t_a4781f81 point 2): the row now names the
@@ -161,13 +161,13 @@ public class TerrainValidationTests
             "the water-isolated island count cannot exceed the literal count");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_palette_keeps_its_normal_vision_separation_floor()
     {
         Assert.True(Report.MinPairwiseDeltaE >= 10.0, $"closest pair {Report.MinDeltaEPair} is ΔE {Report.MinPairwiseDeltaE:F1}");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Greyscale_water_row_holds_at_the_coarse_tier()
     {
         // §11's greyscale row, amended 2026-11-30 (PO ruling t_a4781f81 point 1, option A).

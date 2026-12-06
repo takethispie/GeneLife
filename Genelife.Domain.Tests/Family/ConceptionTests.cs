@@ -12,7 +12,7 @@ namespace Genelife.UnitTests.Family;
 
 public class ConceptionTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void EligiblePairsConceiveAtConfiguredRate()
     {
         var context = new Context(seed: 123, pairCount: 200);
@@ -22,7 +22,7 @@ public class ConceptionTests
         Assert.InRange(context.PregnancyCount(), 8, 35);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ReplayingTheSameSeedProducesTheSamePregnancySet()
     {
         var first = new Context(seed: 77, pairCount: 60);
@@ -34,7 +34,7 @@ public class ConceptionTests
         Assert.Equal(first.PregnancyPairs(), second.PregnancyPairs());
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void IneligibleCarryingParentsNeverConceive()
     {
         var context = new Context(seed: 4, pairCount: 2);
@@ -52,7 +52,7 @@ public class ConceptionTests
         Assert.False(context.Pregnancies.TryGetActive(unhealthy.First, out _));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void LossCooldownBlocksConception()
     {
         var context = new Context(seed: 5, pairCount: 1);

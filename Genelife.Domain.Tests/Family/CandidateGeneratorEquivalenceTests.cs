@@ -21,7 +21,7 @@ namespace Genelife.UnitTests.Family;
 /// </summary>
 public class CandidateGeneratorEquivalenceTests
 {
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void RewrittenGeneratorMatchesTheReferenceAlgorithmForEveryGenos()
     {
         var fixture = BuildFixture(seed: 7, count: 400);
@@ -55,7 +55,7 @@ public class CandidateGeneratorEquivalenceTests
         Assert.Equal(fixture.Options.MaxCandidatesPerGenos, maxProduced);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void GenosOutsideThePairingPoolCanNeverProduceCandidates()
     {
         var fixture = BuildFixture(seed: 11, count: 90);
@@ -76,7 +76,7 @@ public class CandidateGeneratorEquivalenceTests
         }
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void PoolPrefilterAgreesOnTheRejectionSetForCandidatesItKeeps()
     {
         var fixture = BuildFixture(seed: 3, count: 60);

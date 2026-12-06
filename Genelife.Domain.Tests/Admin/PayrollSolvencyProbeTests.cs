@@ -21,7 +21,7 @@ namespace Genelife.UnitTests.Admin;
 /// </summary>
 public sealed class PayrollSolvencyProbeTests
 {
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     [Trait("Category", "Scenario")]
     public void The_town_s_wage_bill_against_its_cash_decides_the_posting_period()
     {

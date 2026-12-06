@@ -132,7 +132,7 @@ public sealed class PlayerActionServiceTests : IDisposable
 
     private static JsonElement Payload(object value) => JsonSerializer.SerializeToElement(value);
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ApplyForJob_CreatesOffer_ThenAcceptHiresThroughNormalPath()
     {
         var applied = actions.Apply("p1", genos, PlayerActionKind.ApplyForJob,
@@ -153,7 +153,7 @@ public sealed class PlayerActionServiceTests : IDisposable
         Assert.True(world.Get<JobPosting>(posting).IsClosed);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void BuyThenConsume_MovesMoneyAndFood_NoMoneyCreation()
     {
         var walletBefore = world.Get<Wallet>(genos).Balance;
@@ -176,7 +176,7 @@ public sealed class PlayerActionServiceTests : IDisposable
         Assert.Equal(1, world.Get<HouseholdPantry>(genos).FoodUnits);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void RequestThenAcceptLease_CreatesHouseholdAndLease()
     {
         var requested = actions.Apply("p1", genos, PlayerActionKind.RequestHousing,
@@ -197,7 +197,7 @@ public sealed class PlayerActionServiceTests : IDisposable
         Assert.True(world.Has<HouseholdPantry>(lease.Household));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void InvitePartner_ToAnotherPlayer_RequiresConsent_AndCreatesEdgeOnAccept()
     {
         var partner = world.Create(
@@ -235,7 +235,7 @@ public sealed class PlayerActionServiceTests : IDisposable
         Assert.Empty(relationships.PartnersOf(genos));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void ActionFromAnotherPlayer_IsRejectedAsNotOwner()
     {
         var other = world.Create(new GenName("Other"), new PlayerControlled("p2"), new Alive(30));

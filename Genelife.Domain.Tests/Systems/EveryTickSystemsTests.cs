@@ -16,7 +16,7 @@ public class EveryTickSystemsTests
     private const int Ticks = 20;
     private const float DeltaTime = 1f / 20f;
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void EveryTickPasses_AreDeterministic()
     {
         var first = Run();

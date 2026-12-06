@@ -43,7 +43,7 @@ public class WorldPersistenceTests
     /// captured state through JSON (the real serializer), restore into a fresh engine — the same tiles,
     /// the same per-chunk revision and the same global edit counter come back.
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Restart_survives_with_the_same_tiles_and_revisions()
     {
         using var original = NewEngine(seed: 31);
@@ -83,7 +83,7 @@ public class WorldPersistenceTests
     /// A baked chunk round-trips too: compact the edited chunk, save, restore, and the record bytes are
     /// exactly the pre-save bytes (the canonical encoding, not a re-encode that happens to agree).
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Baked_records_round_trip_byte_for_byte()
     {
         using var original = NewEngine(seed: 9);
@@ -111,7 +111,7 @@ public class WorldPersistenceTests
     /// restores with no edits and no error — exactly today's regenerate-from-spec behaviour. The payload
     /// is round-tripped through the real SQLite snapshot store, whose LoadLatest runs the migration.
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Schema_18_spec_only_save_restores_with_no_edits()
     {
         using var original = NewEngine(seed: 5);
@@ -176,7 +176,7 @@ public class WorldPersistenceTests
     /// The spec round-trips: what is written regenerates the identical canonical signature, and a single
     /// mutated field is refused <b>by name</b> — not with a bare "hash mismatch".
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Spec_round_trips_and_a_mutated_field_is_named()
     {
         using var engine = NewEngine(seed: 17);
@@ -205,7 +205,7 @@ public class WorldPersistenceTests
     /// the running build is refused with both named and told it must be regenerated. No seam, no
     /// per-chunk versioning.
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_different_generator_version_is_refused_naming_both_versions()
     {
         using var engine = NewEngine(seed: 4);
@@ -232,7 +232,7 @@ public class WorldPersistenceTests
     /// assertion is deliberately loose because tick cost is noisy, but a capture-per-tick regression would
     /// be orders of magnitude, not percent.
     /// </summary>
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Persistence_does_not_regress_the_tick()
     {
         using var plain = NewEngine(seed: 21);

@@ -36,7 +36,7 @@ public class LongRunContinuityGuardrailTests
     private const int Seed = 20261129;
     private const string OptInVar = "GENELIFE_LONG_RUN_GUARDRAIL";
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void Backstop_keeps_a_long_run_from_extinction()
     {
         RequireOptIn();
@@ -51,7 +51,7 @@ public class LongRunContinuityGuardrailTests
             $"[guardrail] backstop pop={population} years={years} min={min} final={run.Population[^1]} arrivals={run.Arrivals}");
     }
 
-    [ScenarioFact]
+    [Fact(Timeout = TestTimeouts.Scenario)]
     public void Guardrail_fails_loudly_on_a_deliberately_extincting_run()
     {
         RequireOptIn();

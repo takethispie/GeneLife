@@ -36,7 +36,7 @@ public class WorldMapSparseTests
         };
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Large_world_loads_without_materialising_the_dense_tile_array()
     {
         // A dense TileFlags[area] array would be 256 MB at the product extent
@@ -60,7 +60,7 @@ public class WorldMapSparseTests
         Assert.False(map.IsInBounds(new TileCoord(options.Bounds.MaxX + 1, 0)));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Occupancy_and_reservation_overlay_the_lazy_terrain()
     {
         var options = new MapOptions { Width = MapOptions.Default.Width, Height = MapOptions.Default.Height };
@@ -99,7 +99,7 @@ public class WorldMapSparseTests
         Assert.Equal(0, map.OccupiedTileCount);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Rebuild_clears_sparse_overlays_in_bounds_proportional_work()
     {
         using var world = World.Create();

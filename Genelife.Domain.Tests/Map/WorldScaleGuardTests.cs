@@ -61,7 +61,7 @@ public sealed class WorldScaleGuardTests
         "Genelife.Performance.Tests"
     ];
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Populated_worlds_are_created_at_the_product_density_not_a_cramped_one()
     {
         var offenders = new List<string>();

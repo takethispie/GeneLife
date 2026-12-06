@@ -30,7 +30,7 @@ public sealed class PlayerOnboardingReachTests
     private const long Tick = 200;
     private const string PlayerId = "reach-player";
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_first_life_stands_at_its_granted_homes_door()
     {
         var world = World.Create();
@@ -50,7 +50,7 @@ public sealed class PlayerOnboardingReachTests
         Assert.Equal(0, result!.UnitWalkTiles);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_home_is_chosen_so_the_seat_and_a_shop_are_both_within_the_walk_budget()
     {
         var world = World.Create();
@@ -80,7 +80,7 @@ public sealed class PlayerOnboardingReachTests
         Assert.True(result.ShopWalkTiles <= PlayerOnboarding.WalkBudgetTiles);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_seat_and_the_shop_are_measured_from_the_home_not_from_the_mint_tile()
     {
         var world = World.Create();
@@ -103,7 +103,7 @@ public sealed class PlayerOnboardingReachTests
         Assert.Equal(10, result.ShopWalkTiles);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_home_whose_door_cannot_be_stood_on_is_still_granted_and_its_walk_is_stated()
     {
         var world = World.Create();
@@ -122,7 +122,7 @@ public sealed class PlayerOnboardingReachTests
         Assert.Equal(-1, result!.UnitWalkTiles);                        // and there is no walk to that door
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_stocked_shop_beats_an_emptied_one_that_is_nearer()
     {
         var world = World.Create();
@@ -151,7 +151,7 @@ public sealed class PlayerOnboardingReachTests
         Assert.Equal(5, result.OfficeWalkTiles);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_world_with_no_shop_and_no_employer_says_so_in_numbers_not_prose()
     {
         var world = World.Create();
@@ -173,7 +173,7 @@ public sealed class PlayerOnboardingReachTests
         Assert.Equal(-1, result.OfficeWalkTiles);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_seat_is_the_nearest_office_the_player_can_walk_to()
     {
         var world = World.Create();
@@ -195,7 +195,7 @@ public sealed class PlayerOnboardingReachTests
         Assert.True(result.OfficeWalkTiles <= PlayerOnboarding.WalkBudgetTiles);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void This_worlds_own_numbers_are_what_the_bound_is_set_against()
     {
         // The two numbers the budget sits between, quoted from the code the walk really runs on.

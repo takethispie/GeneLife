@@ -23,7 +23,7 @@ public class InteriorPlanBuilderTests
         new(100, BuildingKind.Residential, width, height, revision,
             UnitNetworkId: 900, UnitTier: HousingTier.Basic, UnitCapacity: capacity);
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Every_room_type_is_one_of_the_nine()
     {
         foreach (var kind in Enum.GetValues<BuildingKind>())
@@ -35,7 +35,7 @@ public class InteriorPlanBuilderTests
         }
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_home_is_hall_living_kitchen_bath_bedroom_in_that_order()
     {
         var plan = InteriorPlanBuilder.Build(Residential(20, 20, capacity: 2));
@@ -46,7 +46,7 @@ public class InteriorPlanBuilderTests
         Assert.Equal(900UL, plan.UnitNetworkId);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Bedrooms_follow_the_unit_not_the_footprint()
     {
         // Same footprint, two different units: the room list follows the unit that is rented, not the
@@ -58,7 +58,7 @@ public class InteriorPlanBuilderTests
         Assert.Equal(2, large.Rooms.Count(room => room.RoomType == "bedroom"));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_repeated_room_follows_the_footprint_and_respects_its_cap()
     {
         // Office base is hall, storeroom, office; extra = clamp((area − 20) / 40, 0, cap − 1) and cap is 4,
@@ -72,7 +72,7 @@ public class InteriorPlanBuilderTests
         Assert.Equal("storeroom", medium.Rooms[1].RoomType);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Room_ids_are_stable_and_indexed_in_programme_order()
     {
         var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(1, BuildingKind.School, 40, 20, 2));
@@ -89,7 +89,7 @@ public class InteriorPlanBuilderTests
         Assert.Equal(plan.Rooms.Select(room => room.RoomId), again.Rooms.Select(room => room.RoomId));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void An_object_with_no_evaluable_affordance_is_geometry_not_a_hole()
     {
         // §2 rule: an object is published only when the server can evaluate an affordance — and when it
@@ -105,7 +105,7 @@ public class InteriorPlanBuilderTests
         Assert.All(kitchen.Objects, obj => Assert.Empty(obj.Affordances));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Occupancy_is_occupied_head_first_when_the_unit_has_a_household()
     {
         var occupants = new List<InteriorOccupantDto>
@@ -125,7 +125,7 @@ public class InteriorPlanBuilderTests
         Assert.Equal(new ulong[] { 9001, 9002, 9003 }, plan.Occupancy.Occupants.Select(member => member.GenosNetworkId));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_vacant_dwelling_is_vacant_never_zero_residents()
     {
         var plan = InteriorPlanBuilder.Build(Residential(20, 20, capacity: 2));
@@ -136,7 +136,7 @@ public class InteriorPlanBuilderTests
         Assert.NotEqual("0 residents", plan.Occupancy.State);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_non_dwelling_has_no_occupancy_field_at_all()
     {
         // Not an empty list, not a zero, not a placeholder: the field is null, which is the third state.
@@ -149,7 +149,7 @@ public class InteriorPlanBuilderTests
         }
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_store_venue_binds_its_table_to_the_shopfloor_not_to_a_venue_room()
     {
         // God's ruling 2026-12-04: venue furniture binds to the host building's PUBLIC room among the nine
@@ -168,7 +168,7 @@ public class InteriorPlanBuilderTests
         Assert.DoesNotContain(plan.Rooms, room => room.RoomType == "venue");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_civic_venue_binds_its_bench_to_the_hall()
     {
         var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
@@ -180,7 +180,7 @@ public class InteriorPlanBuilderTests
         Assert.Contains(bench.Affordances, affordance => affordance.AffordanceId == "sit");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_venue_on_a_host_with_no_public_floor_publishes_no_venue_furniture()
     {
         // An office or school has no public floor: the fact is that there is nowhere to put the furniture,
@@ -195,7 +195,7 @@ public class InteriorPlanBuilderTests
         }
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_non_venue_gets_no_venue_furniture()
     {
         var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(1, BuildingKind.Store, 40, 20, 1));
@@ -204,7 +204,7 @@ public class InteriorPlanBuilderTests
             obj => obj.ObjectType == "table" && obj.Affordances.Count > 0);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_shelter_with_no_play_game_publishes_no_play_game_tag()
     {
         // GLF-36: what a venue offers is the intersection of its mask and the bound object's affordances.
@@ -223,7 +223,7 @@ public class InteriorPlanBuilderTests
         Assert.Contains(bench.Affordances, affordance => affordance.AffordanceId == "cheer");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_cafe_with_share_meal_publishes_it()
     {
         var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
@@ -238,7 +238,7 @@ public class InteriorPlanBuilderTests
         Assert.Contains(table.Affordances, affordance => affordance.AffordanceId == "talk");
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_dwelling_publishes_the_pantry_that_is_already_persisted()
     {
         // GLF-19: HouseholdPantry is persisted but was published nowhere, so a home's larder had no
@@ -255,7 +255,7 @@ public class InteriorPlanBuilderTests
         Assert.Equal(new[] { "food", "household-goods" }, plan.Pantry.ItemIds);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_non_dwelling_publishes_no_pantry()
     {
         // A shop has no household and no larder: no field at all, like occupancy.
@@ -264,7 +264,7 @@ public class InteriorPlanBuilderTests
         Assert.Null(plan.Pantry);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_store_publishes_its_shelf_in_catalog_order()
     {
         // GLF-19 / G-5: store stock was admin-only, so the shopfloor's shelf and counter were inert.
@@ -285,7 +285,7 @@ public class InteriorPlanBuilderTests
         Assert.Equal(6, plan.Shop.Items[0].PriceCents);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_building_that_is_not_a_store_publishes_no_shelf()
     {
         var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(100, BuildingKind.Civic, 20, 20, 1));
@@ -293,7 +293,7 @@ public class InteriorPlanBuilderTests
         Assert.Null(plan.Shop);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Pantry_and_stock_never_move_the_spec_hash()
     {
         // The read rides beside the plan: a shop sale or a meal must not look like a new world, or every
@@ -315,7 +315,7 @@ public class InteriorPlanBuilderTests
         Assert.Equal(emptyStore.SpecHash, store.SpecHash);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void SpecHash_covers_structure_and_never_household_state()
     {
         var a = InteriorPlanBuilder.Build(Residential(20, 20, capacity: 2, revision: 7));
@@ -332,7 +332,7 @@ public class InteriorPlanBuilderTests
         Assert.NotEqual(a.SpecHash, InteriorPlanBuilder.Build(Residential(20, 20, capacity: 3, revision: 7)).SpecHash);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Occupants_do_not_move_the_spec_hash()
     {
         // The one that would thrash the cache: a household moving in or out must not look like a new world.
@@ -358,7 +358,7 @@ public class InteriorPlanBuilderTests
     private static int CountTags(InteriorPlanDto plan) =>
         plan.Rooms.SelectMany(room => room.Objects).Sum(obj => obj.Affordances.Count);
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_home_table_carries_eat_at_bound_to_food_the_pantry_can_serve()
     {
         // GLF-40: a home's table offers the meal it would actually commit — ConsumeItem of the pantry's food
@@ -382,7 +382,7 @@ public class InteriorPlanBuilderTests
         });
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void An_empty_larder_publishes_no_eat_at_and_household_goods_are_not_eaten()
     {
         // A tag the pantry cannot satisfy is an invented verb: with no food, the table shows geometry. And
@@ -393,7 +393,7 @@ public class InteriorPlanBuilderTests
         Assert.All(plan.Rooms.SelectMany(room => room.Objects), obj => Assert.Empty(obj.Affordances));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Read_stock_is_a_read_and_never_a_tag()
     {
         // GLF-40 ruling 3: read-stock has no PlayerActionKind, so it is rendered by the client off `Pantry`
@@ -412,7 +412,7 @@ public class InteriorPlanBuilderTests
                           affordance.ActionKind is null);
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_store_counter_carries_buy_for_stocked_rows_only()
     {
         var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
@@ -439,7 +439,7 @@ public class InteriorPlanBuilderTests
             affordance => affordance.AffordanceId.Contains("rice", StringComparison.Ordinal));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void An_empty_shelf_publishes_no_buy()
     {
         var plan = InteriorPlanBuilder.Build(new InteriorPlanSource(
@@ -449,7 +449,7 @@ public class InteriorPlanBuilderTests
         Assert.All(plan.Rooms.SelectMany(room => room.Objects), obj => Assert.Empty(obj.Affordances));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void A_tag_id_is_unique_on_the_object_that_carries_it()
     {
         // Two stocked rows on one counter would otherwise be two tags with the same id: indistinguishable to
@@ -479,7 +479,7 @@ public class InteriorPlanBuilderTests
             table.Affordances.Select(affordance => affordance.AffordanceId));
     }
 
-    [WorldFact]
+    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void The_affordances_never_move_the_spec_hash()
     {
         // A meal eaten moves what the objects offer, never the plan: the tags ride under a stable hash like
