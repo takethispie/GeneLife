@@ -30,8 +30,8 @@
          printed at all (which is why the runner's own -longRunning flag implies -diagnostics).
          The file is named after the assembly on purpose: xunit.v3 4.0.3's in-process console runner
          ignores a plain "xunit.runner.json" here (measured), and reads "<assembly>.xunit.runner.json".
-         The hard per-test bound is WorldFactAttribute's Timeout - xunit.v3 4.0.3 has no
-         assembly-level timeout. -->
+         The hard per-test bound is [Fact(Timeout = TestTimeouts.…)] on the test itself -
+         xunit.v3 4.0.3 has no assembly-level timeout. -->
     <None Update="Genelife.Domain.Tests.xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
