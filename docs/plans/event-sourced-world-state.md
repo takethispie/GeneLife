@@ -216,17 +216,18 @@ sampled chunk digests after an edit-heavy run. (b) Postgres maintenance: set and
 autovacuum/VACUUM policy for the snapshot and projection documents, which are rewritten every checkpoint
 cycle — a setting, not a measurement.
 
-## 6. Acceptance — by hand, by the owner
+## 6. Acceptance — by hand, for this work only
 
-The owner tests manually, and **only** these are checked:
+For this piece of work the owner tests manually and **only** these are checked (this is a decision
+about this plan's acceptance, not a team-wide rule):
 
 - **The server starts** on a world saved in this shape, and comes up with the world loaded.
 - **The client connects and the game does not crash** — the world draws, the HUD reads, it keeps running.
 - **A load that cannot produce a component refuses loudly**, naming the component and the entity, rather
   than starting with an entity that quietly has defaults.
 
-No automated tests, no timing runs, no benchmarks: everything else in this plan is an intended outcome,
-not a gate. The one check that is code rather than testing stays — the plane's digest and identity —
+No automated tests, no timing runs, no benchmarks for this work: everything else in this plan is an
+intended outcome, not a gate. The one check that is code rather than testing stays — the plane's digest and identity —
 because a corrupt save is refused, not repaired.
 
 ## 7. Risks, stated so they can be argued with
@@ -259,8 +260,8 @@ because a corrupt save is refused, not repaired.
 
 - **A whole-map digest-equality gate.** Cut by the owner; evidence is measured boot time plus sampled
   chunk digests.
-- **Automated tests.** None — the owner tests manually; the only checks are that the server starts, the
-  client connects and nothing crashes.
+- **Automated tests for this work.** None — the owner tests it manually; the only checks are that the
+  server starts, the client connects and nothing crashes.
 - **Archive partitions / cold-storage archiving** - compaction deletes folded events; it does not
   move them elsewhere. Keeping an archive is a separate decision nobody has asked for.
 - **Folding across aggregates** (one snapshot for many entities) - the snapshot is per stream, by the
