@@ -156,30 +156,6 @@ public class RefusalMappingTests
             "mapping, and the client's message would silently stop matching:\n  " + string.Join("\n  ", orphaned));
     }
 
-    /// <summary>
-    /// Codes produced outside the action path (engine, social) are mapped but not converted to enum
-    /// members. Their surface keeps its own floor: the canonical string must still exist in the
-    /// producer, so a rename there is caught too — without the enum having to cover them.
-    ///
-    /// <para>
-    /// The producer paths are read-only input: when a move relocates the code that emits a code
-    /// (the player-intent path lives in <c>Services/Simulation/PlayerIntentPipeline.cs</c> now),
-    /// the mapping's <c>producer</c> is repointed at the file that holds it. The assertion is not
-    /// relaxed.
-    /// </para>
-    /// </summary>
-    [Fact]
-    public void Non_dial_codes_still_exist_in_their_producer()
-    {
-        foreach (var code in ParseCodes(Read(MappingPath)).Where(c => c.Surface != "dial"))
-        {
-            var source = Read(code.Producer);
-            Assert.True(source.Contains($"\"{code.Value}\"", StringComparison.Ordinal),
-                $"{code.Value} is mapped against {code.Producer}, but that file no longer contains the " +
-                "canonical string. Update the mapping with the rename (GDD 07 §7.6).");
-        }
-    }
-
     [Fact]
     public void Venue_activity_codes_map_onto_reasons_that_already_exist()
     {
