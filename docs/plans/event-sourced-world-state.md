@@ -123,31 +123,28 @@ whole" ruling, and it is the right reversal: without it the log is the save and 
 a day at the current cadence); with it the log is the save and stays bounded, because folded events
 become a snapshot the loader reads in their place.
 
-**4.0 There is already an event-store maintenance service, and it DELETES.**
+**4.0 The existing event-store maintenance service is DELETED.**
 
-Found while implementing P0: `Genelife.Infrastructure/Persistence/EventStoreMaintenanceService.cs`
-(from #180, enabled by default, sweeping every 5 minutes) does two jobs:
+Found while implementing P0, then ruled on: `Genelife.Infrastructure/Persistence/EventStoreMaintenanceService.cs`
+(from #180, enabled by default, sweeping every five minutes) does two jobs - a growth guard that warns past
+`MaxEventsPerMinute` (20 000) or `MaxEvents` (10 000 000), written after the store reached **47 GB / 90M
+rows**; and **age-based retention that deletes events older than `RetentionDays` (7)** in bounded batches,
+then deletes the streams left empty.
 
-- a **growth guard** - warns when the store grows past `MaxEventsPerMinute` (20 000) or `MaxEvents`
-  (10 000 000), against the PO's "never a database that big that fast" requirement (the store once
-  reached **47 GB / 90M rows**, found by a human rather than by the system);
-- **age-based retention** - deletes events older than `RetentionDays` (**7**) in bounded batches, then
-  deletes the streams left empty.
+Under "events are the save" that second job is **silent world-state loss** - deleting an event older than
+seven days deletes state, and a stream whose events are gone cannot be loaded. **PO ruling, 2026-12-06:
+the service is deleted**, not reconciled: with it go `EventStoreMaintenanceOptions`,
+`EventStoreGrowthGuard`, the `EventStoreMaintenance` section in `appsettings.json` and the DI registration.
 
-**That second job contradicts "events are the save".** If the events are the state, deleting everything
-older than seven days deletes world state, and a stream whose events are gone is a stream that cannot be
-loaded. So this plan's ruling is not "turn on compaction alongside retention": it is **retention must
-become compaction's business**:
+What that leaves, and why nothing is lost by deleting it:
 
-- **age-based deletion is disabled** (or limited to events compaction has already retired) - a fold is
-  what makes an event safe to delete, and nothing else is;
-- the **growth guard stays** and gains the thresholds of the event-sourced model: the budget becomes
-  "one compaction interval's worth of live events plus snapshots", and a breach means compaction is not
-  running, which is exactly the alarm §4 asks for;
-- **one policy, not two.** The service must not have its own opinion about events the plan needs.
-
-Until that is reconciled, **the existing sweep is a live data-loss path for the new model** - P0 does not
-change it, but P3 must, and P0's merge note says so.
+- **the alarm it provided is replaced by compaction's own health.** §4 already requires compaction to be a
+  metric with an alert, because "compaction not running" is the failure that makes the log grow again.
+  That is the same signal the growth guard gave, tied to the thing that actually bounds the log;
+- **the 7-day delete is gone before it can delete a save** - no window in which a world loses state
+  because a sweep ran;
+- **nothing depends on its correctness.** Its own doc comment says so: the projections are inline, no
+  stream is ever reconstituted, and an unreachable database only logs and retries.
 
 **How it works, and what it needs first.**
 
@@ -212,6 +209,11 @@ Marten world documents, stale siblings); remove the schema-migration ladder rath
 schema 20 is **not backward compatible** and there is no migration — a world is regenerable from its
 spec and seed, which is the trade the owner accepted.
 
+**P0c — delete the event-store maintenance service.** `EventStoreMaintenanceService`,
+`EventStoreMaintenanceOptions`, `EventStoreGrowthGuard`, the `EventStoreMaintenance` config section and
+its DI registration (§4.0). Exit: no code deletes an event for age; compaction's health metric is the
+alarm that replaces the growth guard.
+
 **P0b — persistence off the read path.** Flip the five list routes to the engine/published snapshot; a
 route with no world answers "no world" rather than documents; nothing on a request path reads Postgres.
 Exit: zero document queries during a client session, and the observatory still live because it reads
@@ -235,11 +237,10 @@ the plane plus the small non-entity state that is not derivable (spec, seed, opt
 store and journal, metric histories — ~15–40 KB today). Exit: a save is kilobytes plus the plane
 reference, not 5.87 MB.
 
-**P3 — stream compaction, once per in-game month, and one retention policy.** One compaction pass per
-aggregate at the **month boundary** (`IsMonthBoundary`), after the month's save and off the tick thread:
-fold, replace the snapshot, delete the folded events, stamp `compacted_version`. Reconcile the existing
-`EventStoreMaintenanceService` with it (§4.0): age-based deletion off or rewritten as "delete only what
-compaction retired", the growth guard retuned to the event-sourced budget, one policy in one place.
+**P3 — stream compaction, once per in-game month.** One compaction pass per aggregate at the **month
+boundary** (`IsMonthBoundary`), after the month's save and off the tick thread: fold, replace the
+snapshot, delete the folded events, stamp `compacted_version`. Retention is now only this - the age-based
+sweep is deleted in its own phase (P0c, §4.0), so there is one policy and it is compaction's.
 Exit: a world runs across a month boundary, is restarted, and comes back — server starts, client
 connects, nothing crashes — and no sweep deletes an event compaction has not retired.
 
@@ -268,10 +269,10 @@ because a corrupt save is refused, not repaired.
 - **Compaction is a state operation, not a cache eviction.** The folded snapshot *is* the stream
   afterwards; a wrong fold destroys history irreversibly. It must be proven by fold-then-replay-tail
   against the pre-compaction world before it is switched on.
-- **A 7-day delete sweep is running today.** `EventStoreMaintenanceService` removes events older than
-  `RetentionDays` (7) every five minutes; under events-as-the-save that is silent state loss, and it is
-  live until P3 reconciles it. This is the most dangerous line in the plan and it must not be inherited
-  by default.
+- **The 7-day delete sweep is being removed now, not later.** Until P0c's commit lands,
+  `EventStoreMaintenanceService` is still deleting events older than `RetentionDays` (7) every five
+  minutes - silent state loss under this model. Deletion is a small, self-contained change and it comes
+  before any of the event-sourced work depends on the log.
 - **Compaction silently not running is the old world again.** If it stops, growth returns to ~1-2 GB a
   day and the replay tail grows without limit; that must be a metric with an alert.
 - **A monthly cadence means a long tail, and a long tail is boot time.** The four hours between
