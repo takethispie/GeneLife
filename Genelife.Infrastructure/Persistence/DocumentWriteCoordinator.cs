@@ -25,6 +25,12 @@ namespace Genelife.Api.Persistence;
 /// writer wait; the fixed-step loop never acquires the gate, and it reaches the
 /// store only through the bounded, non-blocking outbound channel
 /// (<c>SimulationEngine.OutboundEvents</c>, <c>DropWrite</c>).</para>
+///
+/// <para><b>It is also where a world-store reset serialises.</b> A reset
+/// (<see cref="IWorldStoreReset"/>, §5.1 of the plan) runs under this gate with a generation bump, so every
+/// write in flight finishes first and every write captured before the reset is discarded instead of landing
+/// in the store the reset re-created. That is what keeps a replaced world's facts off the next world's
+/// streams.</para>
 /// </summary>
 public interface IDocumentWriteCoordinator
 {
