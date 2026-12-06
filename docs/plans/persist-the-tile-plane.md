@@ -118,7 +118,38 @@ duplication to remove. Therefore a save becomes two halves:
   pair as one unit — plane + documents at the same epoch — and **refuses** a set whose marker does not
   match instead of booting half a world. This is the same discipline as the plane's digest.
 
-**3.2b The event store is the third consumer of that one disk budget.** Moving to one database also
+**3.2b The read path is the world, not the database.** The plan's premise is that persistence exists to
+store data and to load it on start, restart or recovery — **not** to answer queries while the world is
+running. Today that premise is only half true, and it is worth fixing here because P1b/P2 make the
+documents an increasingly load-bearing store:
+
+- **The game client's frame path is already right.** `GET /api/data` (the 2 Hz poll) goes
+  `SimulationManager.GetWorldData` → `engine.GetWorldData()`; `/api/genoses/positions`,
+  `/api/map/*`, `/api/player/me`, `/api/genos/{id}/day`, `/api/causes/{id}` and
+  `/api/family/genoses/{id}` all read the engine. Nothing there touches Postgres.
+- **Five list routes read Postgres FIRST**, with the engine only as a fallback: `/api/genoses`,
+  `/api/simulation/genoses`, `/api/simulation/status`, `/api/companies`, `/api/companies/{id}` — all
+  through `GetAllGenosesAsync` / `GetCompanyAsync` / `GetAllCompaniesAsync`, whose first branch is
+  `readModelStore.TryGet…`. `MartenReadModelStore` returns `null` only when the store is missing or
+  the query throws, so on a healthy server those routes answer from documents and never from the
+  world.
+- **The staleness is admitted in the engine's own comment** (`SimulationEngine.cs` ~957): needs were
+  deliberately taken out of event sourcing because they wrote ~1 500 rows/second (97 % of the store),
+  *"the read model's needs columns are refreshed by `WorldSaveService.Build` every 30 s, and the
+  browser client reads needs from the world snapshot, not from an event."* The comment and
+  `GetAllGenosesAsync` disagree: the stated intent is snapshot-first, the implementation is
+  Marten-first, and a caller of those five routes sees needs and position up to **~30 s behind** a
+  20-tick/s world, beside a live `tick`.
+- **`WorldRestoreService` is dead code.** It is DI-registered in `Program.cs` and never called — and
+  it is the only thing in the tree that would rebuild the ECS world from Marten documents, which is
+  exactly the shape persistence should have: load at start, nothing else.
+
+So this plan adds one rule and one cleanup: **while a world is loaded, every route reads the engine or
+the published snapshot, and Postgres is not consulted**; a route with no world answers "no world"
+rather than stale documents; and the unused document-restore path is deleted. That is what makes §3.2
+coherent — the documents become the save, and only the save.
+
+**3.2c The event store is the third consumer of that one disk budget.** Moving to one database also
 puts Marten's event store on the same disk as the snapshots and the plane, and it grows on its own
 schedule. Measured on the dev database today: **`mt_events` is 52 MB holding 129 160 rows** (~400 B
 per event) for a world of ~2 500 genoses — dominated by `rent_paid` (94 325 rows), then `rent_missed`
@@ -181,6 +212,12 @@ Postgres database so there is one store from schema 20 onward. This is an operat
 once plus one adapter swap, not a migration ladder, and together they are the whole upgrade story:
 there is no old save to keep readable and no second database left to disagree with the first.
 
+**P0b — make persistence write-only.** Flip the five list routes to read the engine or the published
+snapshot first, with no world answering "no world" instead of documents; delete `WorldRestoreService`.
+Exit: no client-facing or list route reads Postgres while a world is loaded, proven by the routes'
+sources and by a Marten query count of zero during a client session — and the observatory still shows
+live data, because it now reads the same engine the game client does.
+
 **P1 — format and codec, mandatory from the first save.** Define the plane payload, encode/decode
 beside the existing chunk RLE, digest it, bump the schema to 20 with the plane required, and write the
 plane at creation and on compaction. Remove the schema-migration ladder rather than adding a rung.
@@ -221,6 +258,10 @@ decision record.
 
 ## 5. Acceptance
 
+- **Persistence is not on the read path.** While a world is loaded, no client-facing or list route
+  reads Postgres — measured as zero document queries during a client session — and a route asked with
+  no world says so rather than serving the last saved documents.
+
 - **Boot is a parse, not a render.** On a world with a stored plane, a restart reaches `Now listening`
   in seconds, not minutes — measured on the same save that costs ~266 s today, both numbers reported.
 - **The world is the same world.** Same `specHash`, same dimensions, same chunk count, and **sampled
@@ -256,6 +297,9 @@ the small meta, and the entity state lives in documents that are upserted: per-c
   table, and it also means a projection can never again be rebuilt from full history — a rebuild comes
   from the save instead. That is a capability given up for a bounded disk, and it belongs in the
   decision record rather than being noticed the first time someone wants a replay.
+- **Removing the document fallback removes a fallback.** Those five routes lose the "answers even with
+  no world" property they have today; that property is what makes a client show a stale world as if it
+  were live, so losing it is the point. It must fail as "no world", not as an empty list.
 - **Deleting the saves is an act, not a fallback.** P0 wipes every world save once, and a corrupt save
   later is refused rather than repaired — which is only acceptable because a world is regenerable
   from its spec and seed. That is the same trade the owner already accepted twice today, and it must
