@@ -65,25 +65,58 @@ regenerable from its spec and seed, and today's live save has already been delet
 more than once. The migration ladder in `SnapshotMigrations` is **removed, not extended** — old
 schemas stop being readable, which is the point.
 
-**3.2 Where it is stored — one plane per world, never one per snapshot.** This is the constraint that
-makes or breaks the plan. Snapshots are written every ~600 ticks and the store is already unbounded
-(`SnapshotStore`, 9.53 GB observed, ticket 0003). A 10–20 MB blob duplicated into 174 snapshots would
-add **gigabytes** and make 0003 worse, not better. Therefore:
+**3.2 The blob survives — as the world plane, not as a copy of the world.** The `snapshot` blob keeps
+its job and its port; what changes is **what it carries**. Today a save re-serialises the entire
+world, and the entities are almost all of it (measured on the latest save, 5.87 MB):
 
-- **one database, Postgres.** The plane lives **once**, keyed by the world identity it belongs to
-  (`specHash` + `generatorVersion` + `passManifest`), in a plain table beside the snapshot table in
-  the same Postgres database Marten already uses. Not a Marten document — the payload is opaque runs
-  and nothing needs to query inside it — and **there is no SQLite store at all**: `simulation.db`
-  goes away with this decision, taking the second file, the second retention story and the second
-  failure mode with it;
-- the world snapshot itself moves to that same database if it has not already (owner ruling,
-  2026-12-05): the `ISnapshotStore` port stays exactly as it is, the SQLite adapter is replaced by a
-  Postgres one writing `snapshots` (tick, schema version, payload) beside the plane table, and
-  retention for both is one policy in one place;
-- a snapshot references it by that key; snapshot rows keep carrying spec + edits + simulation state
-  and stay the size they are today;
-- the plane is **written when it changes** — at creation, and after a compaction that changes the
-  baked set — not on every capture.
+| MB | share | collection | items |
+|---|---|---|---|
+| 4.133 | 70.5% | `genoses` | 1 650 |
+| 0.490 | 8.4% | `households` | 1 309 |
+| 0.456 | 7.8% | `housingUnits` | 1 970 |
+| 0.269 | 4.6% | `relationships` | 2 032 |
+| 0.263 | 4.5% | `householdMeters` | 1 309 |
+| 0.111 | 1.9% | `mortalityLog` | 1 116 |
+| 0.094 | 1.6% | `householdMembers` | 1 469 |
+| 0.020 | 0.3% | `estateQueue` | 88 |
+| 0.010 | 0.2% | `trusts` | 62 |
+| 0.002 | 0.0% | `map` (spec only, no tiles) | 17 |
+| **0.011** | **0.2%** | **everything else, all 45 remaining keys** | — |
+
+**Entity state is 99.3% of every save, and it is re-written in full ~120 times an hour.** That is the
+duplication to remove. Therefore a save becomes two halves:
+
+- **The plane, in the snapshot blob.** The blob is where the world's tiles live: the plane's run
+  payload plus the small non-entity state that cannot be derived from documents — the spec, seed,
+  option bags, tick, chunk store and journal (baked chunks + edit deltas), and the metric histories.
+  That remainder measures **~15–40 KB** today, against the 5.87 MB of entities beside it. It is
+  written **once per world identity** (`specHash` + `generatorVersion` + `passManifest`) and
+  re-written only when it changes — a terrain edit, a compaction that changes the baked set — so the
+  ~10–20 MB plane is never duplicated once per capture;
+- **Entity state, as Marten documents**, upserted in place rather than appended as history. One row
+  per genos, household, unit, meter, membership, relationship, estate, trust, property, office,
+  posting, application, loan, pregnancy, social edge. Steady state is the size of the world once
+  (~6 MB), not the size of the world once per save (~5.9 MB × 1 046 = 6.1 GB observed);
+- **one database, Postgres**, for both halves. The plane sits in its own plain table beside the
+  snapshot rows and the Marten document tables — not a Marten document, because the payload is opaque
+  runs and nothing queries inside it. **There is no SQLite store at all**: `simulation.db` goes away,
+  taking with it the second file, the second retention story and the second failure mode.
+
+**3.2a Coverage is the work, and the marker is the guarantee.**
+
+- A save is only correct if **every component of every entity** is in a document. The existing read
+  models are views, not save records: `GenosDocument` has 40 fields and misses what a save needs —
+  wallet and savings cents, `aptitude`, `morphotype`, `handedness`, `sex`, `temperament`,
+  `heightPotential`, traits migration flags, birth linkage, the whole move state, sub-tile position,
+  job-seeker fields — while carrying derived display fields (`Stage`, `Tenure`, `HousingTier`,
+  `Seniority`, `SkillTotal`). So the plan needs **per-entity state documents** (the save) alongside
+  the read models (the view), or the read models promoted to save records — the first is the honest
+  shape, and enumerating the component list is the bulk of P1's work. A component nobody lists is a
+  component silently lost on restore.
+- A blob is all-or-nothing; ~10 000 documents are not. So the snapshot row carries the **save marker**:
+  the tick and an epoch every document written for that save records on itself. Restore treats the
+  pair as one unit — plane + documents at the same epoch — and **refuses** a set whose marker does not
+  match instead of booting half a world. This is the same discipline as the plane's digest.
 
 **3.2b The event store is the third consumer of that one disk budget.** Moving to one database also
 puts Marten's event store on the same disk as the snapshots and the plane, and it grows on its own
@@ -97,9 +130,16 @@ into a table with no archival configured at all (`Program.cs` registers eight in
 nothing under `opts.Events`).
 
 That matters here for one reason: **a retention policy that prunes snapshots and not events is half
-a policy.** The snapshot blob grows ~1 GB/hour without pruning, the event table ~4 MB/hour without
-archival, and the plane once at 10–20 MB. All three share one disk from P3 onward, so all three need a
-stated policy.
+a policy.** Once §3.2 lands, the per-capture save is small (plane referenced, entities in documents),
+but the event table still grows ~4 MB/hour and the plane is rewritten whenever terrain changes. All of
+it shares one disk from P3 onward, so all of it needs a stated policy.
+
+One consequence of documents-as-state that belongs here rather than in a surprise later: **upserting
+~10 000 rows every save cycle is where Postgres bloat comes from.** The rows are the right size, but
+repeated updates leave dead tuples until autovacuum reclaims them, so the document tables can sit at a
+multiple of their logical size on disk unless autovacuum is tuned for this write rate. That is a real
+operational item, and it is measured in P5 like the rest (table size against logical size after a
+sustained run).
 
 What is safe to compact: the eight projections are `ProjectionLifecycle.Inline`, so every document is
 already current at the moment the event is appended — the API reads documents, never the log. The
@@ -113,14 +153,16 @@ full event history — a rebuild after that comes from the save, not from the lo
 of replayability, and it is the price of a bounded database; it goes in the decision record, not in a
 footnote.
 
-**3.3 Boot path.** Read and validate the spec (already happens before anything is built) → resolve the
-plane by world identity → verify its digest and dimensions → decode straight into the dense array,
-then replay baked chunks and journal deltas exactly as restore does today. **Generation is skipped
-entirely on a hit.**
+**3.3 Boot path.** Read the latest snapshot row and validate the spec (already happens before anything
+is built) → resolve the plane by world identity → verify its digest, dimensions and the **save marker**
+against the documents → decode the plane straight into the dense array → replay baked chunks and
+journal deltas exactly as restore does today → read the entity documents and build the ECS world from
+them, then rebuild the derived indices the way restore already does. **Generation is skipped entirely
+on a hit, and so is the per-entity blob parsing that a 5.9 MB save spends most of its bytes on.**
 
-On a miss — no plane, digest mismatch, wrong dimensions, wrong identity — the save is **refused**, with
-a message naming the check that failed and the action to take: delete the save and start a fresh
-world. There is no silent repair, no regenerate-and-rewrite, and no second path that produces a plane:
+On a miss — no plane, digest mismatch, wrong dimensions, wrong identity, or a document set whose marker
+does not match the snapshot — the save is **refused**, with a message naming the check that failed and
+the action to take: delete the save and start a fresh world. There is no silent repair, no regenerate-and-rewrite, and no second path that produces a plane:
 the plane is the save, and a save whose plane does not verify is a corrupt save. A slow boot is a bad
 day; a boot that quietly invents a different world is a bug.
 
@@ -145,14 +187,22 @@ plane at creation and on compaction. Remove the schema-migration ladder rather t
 Exit: every save schema 20 writes carries a verified plane, its encoded size is measured and reported,
 and a save without one is refused.
 
-**P2 — boot reads it.** Resolve the plane, verify it, decode, and skip generation entirely. A save that
-fails any check is refused with a named log line and no boot. Exit: measured boot time on the same
-save before/after, with `hasMap:true`, the same `specHash`, and the world ticking after.
+**P1b — entity state as documents.** Enumerate every component of every entity type, define the
+per-entity state document (the save) beside the existing read model (the view), and write them as
+upserts with the save marker on each. Exit: a save's entity payload is the world once (~6 MB steady
+state) instead of every collection in every capture; the component list is in the PR with the
+mismatches between it and the read models named; and the blob's entity collections are gone from the
+schema.
 
-**P3 — the storage shape.** Move the plane to one record per world identity and keep snapshot rows
-free of it. Exit: the store's growth per snapshot is unchanged from today, and the plane is written
-once for a world, not once per capture. Do this **before** any P2 deployment is called a win,
-otherwise the boot gets fast and the disk gets worse.
+**P2 — boot reads it.** Resolve the plane, verify it and the marker, decode, read the documents, rebuild
+the world and indices — no generation, no blob entity parsing. A save that fails any check is refused
+with a named log line and no boot. Exit: measured boot time on the same save before/after, with
+`hasMap:true`, the same `specHash`, and the world ticking after.
+
+**P3 — the storage shape.** One plane record per world identity, snapshot rows small and referencing
+it, documents upserted rather than accumulated. Exit: a per-capture save is kilobytes, not megabytes;
+the plane is written once per world and only when it changes. Do this **before** any P2 deployment is
+called a win, otherwise the boot gets fast and the disk gets worse.
 
 **P3b — compact the event store.** State and implement the archival policy for `mt_events`: what is
 archived (per stream, by tick, or by world identity), when it runs, and what dropping the archived
@@ -179,8 +229,12 @@ decision record.
 - **A bad blob never becomes terrain.** A missing plane, a digest mismatch, a wrong-dimension plane or
   a plane from another world identity each **refuse the save** and log which check failed; none of
   them serves a tile, and none of them quietly invents a different world.
-- **The snapshot store does not get worse.** Per-snapshot size is unchanged and the plane is written
-  once per world identity — measured against the same store that ticket 0003 measures.
+- **A save is kilobytes, not megabytes.** After P1b/P3, a snapshot row carries the plane reference and
+the small meta, and the entity state lives in documents that are upserted: per-capture write volume
+  falls from ~5.9 MB to the size of what actually changed, measured before/after over the same run.
+- **Documents are complete or the save is refused.** A save whose document set is missing a component,
+  or whose marker does not match the snapshot, is refused with the failing component or epoch named —
+  a component nobody listed must never turn into an entity that quietly comes back empty.
 - **One disk, three budgets, all bounded.** After a sustained run, the snapshot table, the plane table
   and `mt_events` are each within their stated policy, measured as table sizes before and after — not
   as an assertion, and not as a policy that names only the snapshots.
