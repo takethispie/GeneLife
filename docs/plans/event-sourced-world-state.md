@@ -769,7 +769,9 @@ first, then re-provisioned**, and Marten's schema is only ever touched through M
 4. `ISnapshotStore.InitializeAsync()` and `IMapPlaneStore.InitializeAsync()` — re-run exactly the DDL that a
    boot runs for those two tables (creating the schema-qualified table and its index), so the reset cannot
    drift from boot. **After the reset the store is usable with no manual Postgres step**: schema provisioned,
-   `snapshots` and `map_planes` present.
+   `snapshots` and `map_planes` present — including P4's per-table autovacuum policy, which those
+   `InitializeAsync` calls re-apply on every run, so a reset store inherits it rather than needing the
+   operator to set it.
 
 The reset runs under the process's **document-write gate** and bumps its generation
 (`IDocumentWriteCoordinator.ExecuteResetAsync`). The two writers that can be mid-flight during a reset — the
