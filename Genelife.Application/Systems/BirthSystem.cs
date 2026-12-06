@@ -109,7 +109,12 @@ public sealed class BirthSystem : ISimulationSystem
                     NetworkIdOf(newborn.Entity),
                     NetworkIdOf(pregnancy),
                     newborn.Name,
-                    tick));
+                    tick,
+                    world.Has<Traits>(newborn.Entity)
+                        ? TraitsPayload.From(
+                            world.Get<Traits>(newborn.Entity),
+                            Genelife.Appearance.AppearanceDescriptor.CurrentVersion)
+                        : null));
             }
 
             ChargeDelivery(household, tick);

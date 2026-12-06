@@ -1,6 +1,11 @@
 namespace Genelife.Messages.Events;
 
-public sealed record GenosAged(ulong GenosNetworkId, int Age, long AgeTicks);
+/// <summary>
+/// The genos aged (P1c): the new age, its tick count, and — added in P1c — the tick it aged at, which is
+/// <c>Lifecycle.LastAgedTick</c>. Without it the loader could not tell when a genos last aged, and the
+/// field would come from the world snapshot only.
+/// </summary>
+public sealed record GenosAged(ulong GenosNetworkId, int Age, long AgeTicks, long Tick = 0);
 
 public sealed record MaxAgeReached(ulong GenosNetworkId, int Age);
 
@@ -29,7 +34,22 @@ public sealed record ShiftEnded(ulong GenosNetworkId, ulong OfficeNetworkId, lon
 
 public sealed record ShiftInterrupted(ulong GenosNetworkId, string Reason, long Tick);
 
-public sealed record AttendanceRecorded(ulong GenosNetworkId, float Attendance, int ShiftsCompleted, int ShiftsExpected, long Tick);
+/// <summary>
+/// The month's attendance and performance review for one employee (P1c). Extended in P1c with the
+/// counters the loader needs to rebuild <c>EmploymentRecord</c>: the record's tenure, its consecutive
+/// low months, its high-performance months and its interruptions. They are computed in the same review
+/// loop that emits this event and stated by no other fact.
+/// </summary>
+public sealed record AttendanceRecorded(
+    ulong GenosNetworkId,
+    float Attendance,
+    int ShiftsCompleted,
+    int ShiftsExpected,
+    long Tick,
+    int TenureCycles = 0,
+    int ConsecutiveLowMonths = 0,
+    int HighPerformanceMonths = 0,
+    int Interruptions = 0);
 
 public sealed record PerformanceReview(ulong GenosNetworkId, float Performance, int Warnings, long Tick);
 

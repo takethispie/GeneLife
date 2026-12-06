@@ -82,6 +82,13 @@ public class UnemploymentBenefitSystem : ISimulationSystem
                 var careers = economy.Life.Careers;
                 var desired = salary.Multiply(0.9m).Max(careers.MinimumSalary);
                 world.Add(entity, new JobSeeker(true, profile.ToMask(), desired));
+                // P1c: the redundant genos starts looking for work.
+                economy.Emit(new JobSearchStateChanged(
+                    LifeSystemHelpers.NetworkIdOf(world, entity),
+                    true,
+                    desired.Cents,
+                    "redundant",
+                    tick));
             }
 
             var record = CreateRecord(entity, salary, tick);

@@ -307,9 +307,12 @@ public class CompanySolvencySystem : ISimulationSystem
                 });
             }
 
+            // P1c: the severance this liquidation could not pay is stated, so the claim survives a restart.
             economy.Emit(new EmployeeFired(
                 CompanyAccountService.NetworkIdOf(world, company),
-                CompanyAccountService.NetworkIdOf(world, entity)));
+                CompanyAccountService.NetworkIdOf(world, entity),
+                severance.Cents,
+                tick));
         }
 
         // 3. Pay claims in priority order: wages/severance, tax arrears, then public account.

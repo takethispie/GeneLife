@@ -1532,6 +1532,26 @@ private readonly NetworkIdRegistry networkIds = new();
                     : 0f;
             }
 
+            // The open shift (P1c): ShiftStarted/ShiftEnded are never persisted, so the checkpoint is the
+            // only carrier of WorkSchedule's live state and of the wage day that keeps GLF-67's one-wage-
+            // per-day rule from paying twice across a restart.
+            var isAtWork = false;
+            var shiftTicksRemaining = 0;
+            var lastShiftStartTick = 0L;
+            var lastShiftEndTick = 0L;
+            if (currentWorld.Has<WorkSchedule>(entity))
+            {
+                var schedule = currentWorld.Get<WorkSchedule>(entity);
+                isAtWork = schedule.IsAtWork;
+                shiftTicksRemaining = schedule.ShiftTicksRemaining;
+                lastShiftStartTick = schedule.LastShiftStartTick;
+                lastShiftEndTick = schedule.LastShiftEndTick;
+            }
+
+            var wagePaidDay = currentWorld.Has<WageDay>(entity)
+                ? currentWorld.Get<WageDay>(entity).LastPaidDay
+                : 0L;
+
             entries.Add(new GenosCheckpoint(
                 networkId.Value,
                 needs.Hunger,
@@ -1555,7 +1575,12 @@ private readonly NetworkIdRegistry networkIds = new();
                 toX,
                 toY,
                 progress,
-                isMoving));
+                isMoving,
+                isAtWork,
+                shiftTicksRemaining,
+                lastShiftStartTick,
+                lastShiftEndTick,
+                wagePaidDay));
         });
 
         if (entries.Count == 0)

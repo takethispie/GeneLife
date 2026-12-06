@@ -165,7 +165,11 @@ public sealed class HouseholdAssigner
 
         var id = networkIds.Allocate(entity);
         world.Add(entity, id);
-        economy.Emit(new GenosCreated(id.Value, name, age));
+        // No traits are generated on this path (the entity has none), so the creation fact states none and
+        // the document is written with TraitsMigrated = false: the restore derives them deterministically.
+        economy.Emit(new GenosCreated(id.Value, name, age, null, tick));
+        if (isAdult)
+            economy.Emit(new JobSearchStateChanged(id.Value, true, 1_000_00, "household-formed", tick));
         return entity;
     }
 

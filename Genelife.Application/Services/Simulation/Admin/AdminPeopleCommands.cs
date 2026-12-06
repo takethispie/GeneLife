@@ -64,7 +64,14 @@ internal sealed class AdminPeopleCommands : AdminCommandHandler
             {
                 var repository = new GenosRepository(world, networkIds, economy, mapContext);
                 var networkId = repository.Add(createGenos.Name, createGenos.Age).Value;
-                Emit(new GenosCreated(networkId, createGenos.Name, createGenos.Age));
+                // P1c: the creation fact states the traits the repository generated, so the loader reads
+                // them off the document instead of the snapshot.
+                var traits = networkIds.TryGetEntity(new NetworkId(networkId), out var created) &&
+                             world.Has<Traits>(created)
+                    ? TraitsPayload.From(world.Get<Traits>(created),
+                        Genelife.Appearance.AppearanceDescriptor.CurrentVersion)
+                    : null;
+                Emit(new GenosCreated(networkId, createGenos.Name, createGenos.Age, traits, tick));
                 return networkId;
             }
 

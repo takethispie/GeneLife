@@ -225,7 +225,18 @@ public class PopulationInflowSystem : ISimulationSystem
         }
 
         var networkId = LifeSystemHelpers.NetworkIdOf(world, genos);
-        economy.Emit(new GenosCreated(networkId, name, age));
+        economy.Emit(new GenosCreated(
+            networkId,
+            name,
+            age,
+            TraitsPayload.From(traits, Genelife.Appearance.AppearanceDescriptor.CurrentVersion),
+            tick));
+        if (world.Has<JobSeeker>(genos))
+        {
+            var seeker = world.Get<JobSeeker>(genos);
+            economy.Emit(new JobSearchStateChanged(
+                networkId, true, seeker.DesiredSalary.Cents, "immigrant", tick));
+        }
         if (policy.ImmigrantStartingCash.IsPositive)
         {
             economy.Ledger.Record(

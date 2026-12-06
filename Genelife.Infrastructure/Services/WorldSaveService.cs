@@ -94,8 +94,47 @@ public class WorldSaveService : IWorldPersistence
         {
             await using var session = documentStore.LightweightSession();
 
+            // P1c: the save REFRESHES a genos document, it does not replace it. A document is a projection
+            // of facts and the checkpoint (docs/plans/event-sourced-world-state.md §3.2), and the loader
+            // reads every genos component from it; a blind upsert of a freshly built row would blank the
+            // columns the projection owns (wallet, traits, lifecycle, employment, the checkpoint) once every
+            // 30 s, and the next load would read zeros. So the columns the save owns — the read model's
+            // display and household links — are copied onto the stored document and everything else is
+            // left as the projection wrote it.
+            var stored = (await session.Query<GenosDocument>().ToListAsync(cancellationToken))
+                .ToDictionary(document => document.Id);
+
             foreach (var doc in batch.Genoses)
-                session.Store(doc);
+            {
+                if (!stored.TryGetValue(doc.Id, out var current))
+                {
+                    session.Store(doc);
+                    continue;
+                }
+
+                current.Name = doc.Name;
+                current.IsPlayerControlled = doc.IsPlayerControlled;
+                current.PlayerId = doc.PlayerId;
+                current.HouseholdNetworkId = doc.HouseholdNetworkId;
+                current.HousingUnitNetworkId = doc.HousingUnitNetworkId;
+                current.HousingBuildingNetworkId = doc.HousingBuildingNetworkId;
+                current.WorkplaceBuildingNetworkId = doc.WorkplaceBuildingNetworkId;
+                current.JobPosition = doc.JobPosition;
+                current.HousingUnitNumber = doc.HousingUnitNumber;
+                current.Tenure = doc.Tenure;
+                current.HousingTier = doc.HousingTier;
+                current.SkinTone = doc.SkinTone;
+                current.FaceShape = doc.FaceShape;
+                current.HairColor = doc.HairColor;
+                current.HairStyle = doc.HairStyle;
+                current.EyeColor = doc.EyeColor;
+                current.BodyFrame = doc.BodyFrame;
+                current.HeightScale = doc.HeightScale;
+                current.AgeBand = doc.AgeBand;
+                current.Expression = doc.Expression;
+                current.UpdatedAt = doc.UpdatedAt;
+                session.Store(current);
+            }
 
             foreach (var doc in batch.Companies)
                 session.Store(doc);

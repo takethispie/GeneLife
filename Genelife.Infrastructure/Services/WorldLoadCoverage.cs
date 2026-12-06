@@ -72,37 +72,44 @@ public static class WorldLoadCoverage
         new EntityLoadCoverage(
             "genos",
             "GenosDocument",
-            "PersistedWorldState.Genoses",
+            "PersistedWorldState.Genoses (written, NOT read since P1c)",
             [
-                Document("NetworkId", "GenosDocument"),
-                Document("GenName", "GenosDocument"),
-                Document("Alive", "GenosDocument"),
+                Document("NetworkId", "GenosDocument (genos_created)"),
+                Document("GenName", "GenosDocument (genos_created)"),
+                Document("Alive", "GenosDocument (genos_died; absent means alive)"),
                 Checkpoint("Needs"),
                 Checkpoint("CurrentAction"),
                 Checkpoint("Location"),
                 Checkpoint("TilePosition"),
                 Checkpoint("MoveTarget"),
                 Checkpoint("MovementState"),
-                Snapshot("Traits", "PersistedGenos.TraitsMigrated + trait columns"),
-                Snapshot("Health", "PersistedGenos"),
-                Snapshot("Lifecycle", "PersistedGenos"),
-                Snapshot("SkillProfile", "PersistedGenos"),
-                Snapshot("Wallet", "PersistedGenos.WalletBalanceCents"),
-                Snapshot("SavingsAccount", "PersistedGenos.SavingsBalanceCents"),
-                Snapshot("ConsumptionState", "PersistedGenos"),
-                Snapshot("PensionAccount", "PersistedGenos"),
-                Snapshot("PlayerControlled", "PersistedGenos.PlayerId"),
-                Snapshot("Employee", "PersistedGenos.EmployerNetworkId"),
-                Snapshot("JobSeeker", "PersistedGenos.IsLookingForWork"),
-                Snapshot("BirthRecord", "PersistedGenos.BirthPregnancyNetworkId"),
-                Snapshot("HouseholdMember", "PersistedWorldState.HouseholdMembers"),
-                Snapshot("Residence", "PersistedWorldState.Households"),
+                Checkpoint("WorkSchedule"),
+                Document("Traits", "GenosDocument (genos_created / birth_recorded trait payload)"),
+                Document("Health", "GenosDocument (health_declined / health_restored / medical_care_purchased)"),
+                Document("Lifecycle", "GenosDocument (genos_aged / life_stage_changed / max_age_reached)"),
+                Document("SkillProfile", "GenosDocument (schooling_recorded)"),
+                Document("Enrollment", "GenosDocument (student_enrolled / student_unenrolled / schooling_recorded)"),
+                Document("Wallet", "GenosDocument (ledger_entry_recorded — a fold of transfers)"),
+                Document("SavingsAccount", "GenosDocument (savings_deposited / savings_withdrawn / savings_interest_paid)"),
+                Document("ConsumptionState", "GenosDocument (consumption_recorded)"),
+                Document("PensionAccount", "GenosDocument (pension_accrued)"),
+                Document("PlayerControlled", "GenosDocument (player column, refreshed by the world save)"),
+                Document("Employee", "GenosDocument (employee_hired / promotion_granted / demotion_applied / salary_adjusted / employee_fired / employee_resigned)"),
+                Document("EmploymentRecord", "GenosDocument (attendance_recorded / performance_review / employee_warned)"),
+                Document("WageClaim", "GenosDocument (wages_deferred / wage_arrears_settled / employee_fired severance)"),
+                Document("RetirementIncome", "GenosDocument (retired / pension_reduced)"),
+                Document("UnemploymentRecord", "GenosDocument (unemployment_started / benefit_paid / benefit_exhausted / unemployment_ended)"),
+                Document("JobSeeker", "GenosDocument (job_search_state_changed / student_graduated)"),
+                Document("BirthRecord", "GenosDocument (birth_recorded)"),
             ],
-            "Volatile components are checkpointed onto GenosDocument. Wallet, savings, consumption, " +
-            "pension, traits, birth linkage, employment and the seeker have NO document: no fact states " +
-            "them and the checkpoint does not carry them, so they still load from the snapshot. P2 must " +
-            "give them a document (or the checkpoint must carry them) before the blob stops carrying " +
-            "entities."),
+            "P1c: every genos component is produced by GenosDocument and the 600-tick checkpoint, and the " +
+            "loader reads no genos field from the world snapshot — the blob's genoses collection is still " +
+            "written (P2 removes it) but is no longer read at load. Two components that used to be declared " +
+            "here are the household family's, not the genos's: HouseholdMember and Residence are restored by " +
+            "RestoreHousing from PersistedWorldState.HouseholdMembers, and no load path reads them off the " +
+            "genos record (see the household and housing-unit entries). A document whose creation fact " +
+            "predates P1c carries TraitsMigrated = false and is loaded by the restore's deterministic " +
+            "migration path, counted in the load notes rather than silently defaulted."),
 
         new EntityLoadCoverage(
             "company",

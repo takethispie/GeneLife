@@ -117,9 +117,10 @@ public class RentSystem : ISimulationSystem
                 : monthlyRent.Multiply(1m / daysPerMonth);
 
             var landlord = registry.EffectiveOwner(unit);
-            var landlordNetworkId = landlord == Entity.Null
-                ? EconomyAccountIds.Government
-                : NetworkIdOf(landlord);
+            // P1c: the leg names the wallet that receives the rent — the landlord household's HEAD —
+            // because CreditLandlord credits that head's wallet and no other ledger leg records it. The
+            // credit and the debit are unchanged; only the recipient id the leg carries is the real one.
+            var landlordNetworkId = finance.PayeeNetworkId(landlord);
 
             var rentPaid = PayRent(tick, entity, rentDue, landlord, landlordNetworkId, "rent.current");
             var utilityPaid = utilityDue.IsPositive ? PayUtility(tick, entity, utilityDue) : Money.Zero;

@@ -31,9 +31,11 @@ public sealed record WorldCheckpoint(
 
 /// <summary>
 /// One genos' volatile state at a checkpoint tick: <c>Needs</c> (hunger/energy/hygiene/bladder), the
-/// current action and its remaining time, world position, tile and sub-tile position, and the move state
-/// (target, from, to, progress). Nothing here is derivable from a fact: these are the values the
-/// simulation recomputes every tick.
+/// current action and its remaining time, world position, tile and sub-tile position, the move state
+/// (target, from, to, progress), and — added in P1c — the open shift's state (<c>WorkSchedule</c>).
+/// Nothing here is derivable from a fact: these are the values the simulation recomputes every tick, and
+/// the shift's <c>ShiftStarted</c>/<c>ShiftEnded</c> facts are deliberately never persisted (they are
+/// ~38 000 rows a minute), so a checkpoint is the only carrier an open shift can have.
 /// </summary>
 public sealed record GenosCheckpoint(
     ulong NetworkId,
@@ -58,7 +60,12 @@ public sealed record GenosCheckpoint(
     int MoveToX,
     int MoveToY,
     float MoveProgress,
-    bool IsMoving);
+    bool IsMoving,
+    bool IsAtWork = false,
+    int ShiftTicksRemaining = 0,
+    long LastShiftStartTick = 0,
+    long LastShiftEndTick = 0,
+    long WagePaidDay = 0);
 
 /// <summary>
 /// The checkpoint's own constants, in the messages assembly so the engine that emits it and the writer

@@ -96,10 +96,19 @@ public static class LifeSystemHelpers
             1));
     }
 
-    public static void RemoveJobSearch(World world, Entity genos)
+    /// <summary>
+    /// Clears the job search, and — P1c — states it when an economy is given, because JobSeeker is an ECS
+    /// component the loader rebuilds. Every path that ends a search for a living genos passes one; the
+    /// death path does not need to (a dead genos's search is moot and its document is marked dead).
+    /// </summary>
+    public static void RemoveJobSearch(World world, Entity genos, EconomyContext? economy = null)
     {
         if (world.IsAlive(genos) && world.Has<JobSeeker>(genos))
+        {
             world.Remove<JobSeeker>(genos);
+            economy?.Emit(new JobSearchStateChanged(
+                NetworkIdOf(world, genos), false, 0, "search-ended", economy.Tick));
+        }
     }
 
     public static void EnsureWallet(World world, Entity genos, Money initial = default)

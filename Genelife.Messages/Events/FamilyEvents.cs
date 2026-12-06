@@ -62,11 +62,19 @@ public sealed record ChildBorn(
     ulong HouseholdNetworkId,
     long Tick);
 
+/// <summary>
+/// A child is born (P1c, <c>docs/plans/event-sourced-world-state.md</c> §5): the birth linkage the loader
+/// needs (<see cref="PregnancyNetworkId"/> and <see cref="Tick"/>) plus, since P1c, the traits the newborn
+/// was generated with. Those traits are created in <c>NewbornFactory</c> and stated by nothing else, so
+/// without them the child's appearance could only come from the world snapshot. <see cref="Traits"/> is
+/// optional: a birth recorded before P1c loads with the restore's deterministic migration path.
+/// </summary>
 public sealed record BirthRecorded(
     ulong ChildNetworkId,
     ulong PregnancyNetworkId,
     string Name,
-    long Tick);
+    long Tick,
+    GenosTraits? Traits = null);
 
 public sealed record GuardianshipAssigned(
     ulong ChildNetworkId,

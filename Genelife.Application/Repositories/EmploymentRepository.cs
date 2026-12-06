@@ -94,14 +94,27 @@ public sealed class EmploymentRepository
             }
         }
 
+        // P1c: the end states the severance that could not be paid (it becomes the claim the loader
+        // rebuilds) and the tick, and the freed genos starts looking for work.
+        var unpaidSeverance = severance.IsPositive && paid.IsZero ? severance.Cents : 0;
         economy?.Emit(new EmployeeFired(
             CompanyAccountService.NetworkIdOf(world, company),
-            genosNetworkId));
+            genosNetworkId,
+            unpaidSeverance,
+            tick));
 
         if (!companyInitiated)
             economy?.Emit(new EmployeeResigned(
                 CompanyAccountService.NetworkIdOf(world, company),
-                genosNetworkId));
+                genosNetworkId,
+                tick));
+
+        if (isWorkStage && world.Has<JobSeeker>(genos))
+        {
+            var seeker = world.Get<JobSeeker>(genos);
+            economy?.Emit(new JobSearchStateChanged(
+                genosNetworkId, true, seeker.DesiredSalary.Cents, "separated", tick));
+        }
 
         return true;
     }
