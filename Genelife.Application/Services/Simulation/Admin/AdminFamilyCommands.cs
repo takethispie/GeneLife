@@ -120,7 +120,7 @@ internal sealed class AdminFamilyCommands : AdminCommandHandler
                 var pregnancyId = GetNetworkId(world, pregnancy);
                 economy!.Emit(new PregnancyStarted(
                     pregnancyId, startPregnancy.CarryingParentId, startPregnancy.OtherParentId,
-                    tick, dueTick, tick));
+                    tick, dueTick, tick, health));
                 EmitFamilyAdminAction(
                     startPregnancy, "start-pregnancy", startPregnancy.CarryingParentId,
                     startPregnancy.OtherParentId, pregnancyId);

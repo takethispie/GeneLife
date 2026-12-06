@@ -93,7 +93,32 @@ public sealed record GenosDied(
     long WealthCents,
     long Tick);
 
-public sealed record EstateSettlementRequested(ulong GenosNetworkId, long Tick);
+/// <summary>
+/// An estate is queued for settlement (P1n): the <b>whole</b> <c>EstateRequest</c> the estate queue carries, not
+/// just the death it is for. Until P1n the fact named only the genos and the tick, so a load replayed the queue out
+/// of the world snapshot; the request is not derivable at load either — the heir list is the death pass's decision
+/// (<c>HeirResolver</c> resolves it after the partnerships have ended, so re-deriving it later would answer a
+/// different question) and the household's arrears are read once, at the death, as the estate's debts. Everything
+/// the settlement reads is stated here, and <see cref="EstateSettled"/> closes it.
+///
+/// <para>
+/// A defaulted field (a name of "", an arrears of 0) is a <i>stated</i> zero, not a missing one: the death pass
+/// always has these values, and the estate family is not a family where a zero is ambiguous (a household that owes
+/// nothing owes nothing).
+/// </para>
+/// </summary>
+public sealed record EstateSettlementRequested(
+    ulong GenosNetworkId,
+    long Tick,
+    ulong HouseholdNetworkId = 0,
+    ulong UnitNetworkId = 0,
+    ulong OwnedUnitNetworkId = 0,
+    string Name = "",
+    int Age = 0,
+    string Cause = "Other",
+    long HouseholdRentArrearsCents = 0,
+    long HouseholdUtilityArrearsCents = 0,
+    ulong[]? Heirs = null);
 
 public sealed record EstateSettled(
     ulong GenosNetworkId,

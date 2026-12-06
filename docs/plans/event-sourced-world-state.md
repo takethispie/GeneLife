@@ -411,6 +411,78 @@ refuses by name, the P0 trade every phase makes, and it refuses one more thing: 
 which is a row the world save wrote rather than the fold. The blob's `companies`, `offices`, `postings`, `applications`
 and `loans` are still written and no longer read; `PendingRevenue` stays in the snapshot as a stated P2 debt.
 
+**Correction, after P1n (estates, trusts, pregnancies, guardianship and state care — the last family, measured):** the
+family is **0.030 MB of the 5.87 MB** (`estateQueue` + `trusts`, plus `pregnancies`, `stateCare`, `familyInvitations` and
+`playerProfiles` inside the 0.011 MB the small keys share) and it now loads from `PregnancyDocument`, `TrustDocument`,
+`StateCareDocument`, `FamilyInvitationDocument`, `EstateDocument` and the players' own `PlayerDocument`s alone. It is the
+smallest family and it still had the most to say, because it is where the blob held **history** next to state:
+
+- **A trust's balance was already event-sourced and nobody had said so.** `TrustService` is the single writer of
+  `TrustAccount.Balance` and it writes a ledger entry for every movement, so the balance is a fold of the legs the trust
+  is a party to — the same finding P1g made for a company's cash. The old coverage entry's claim that "the balance
+  accrues per tick" was simply wrong. Split at the trust's own creation, the way `company_created`'s opening balance
+  already is: the deposit's leg is written *before* the trust exists, so `trust_opened` states the opening balance, and
+  each `TrustRelease` leg subtracts.
+- **`pregnancy_progressed` stated a risk and nothing else.** `PregnancyService.RecordCare` writes the care money, the
+  months, the missed months and the complications and no fact carried any of them, so five document columns had no
+  writer at all. The month's fact now carries their **after-values**, and it is emitted *before* the loss roll so a
+  pregnancy's final month still states the care it was given. `pregnancy_started` gained `HealthAtConception` (read from
+  the parent once, at conception, and restated by nothing). `ReadyToBirth` is **derived on purpose** from `DueTick` —
+  the comparison `PregnancySystem` sets it with is the one `BirthSystem` births on — and `ChildrenExpected` is one at
+  every creation site and moves nowhere.
+- **The estate queue is not a per-tick transient.** `DeathProcessingSystem` queues a request and
+  `EstateSettlementSystem` settles it on a **monthly** cadence, so a death's estate waits up to a month and a save can
+  catch it waiting — which is why the queue's contents had to be stated rather than dropped. `estate_settlement_requested`
+  carried only the genos and the tick; it now carries the whole `EstateRequest` (household, unit, owned unit, name, age,
+  cause, both arrears in cents, the heir list), because none of it is derivable at load: `HeirResolver` runs after the
+  partnerships have ended, and the arrears are read once, at the death, as the estate's debts.
+- **Two facts were ambiguous or absent.** `player_invited` is emitted both for the `FamilyInvitation` *entity* and for
+  the player-keyed `PlayerRelationshipInvitation` that has no entity at all, so it now carries the entity's network id
+  and the fold writes a document only for the non-zero one. And a trust's guardian pointer's replacement after a
+  guardian's death emitted **nothing** (`trust_guardian_reassigned` is new), so a reloaded trust pointed at a dead genos.
+- **`StateCare` is the child's component and `MonthlyCostCents` is a stated decision, not a policy read:** it is
+  `GuardianshipOptions.StateCareMonthlyCost` at the moment of the placement, and reading the option at load would
+  silently reprice every existing placement when the setting changed. `GuardianshipOptions` and `InheritanceOptions` are
+  **settings, not entity state**, and stay world-scoped snapshot fields.
+- **`PersistedPlayerProfile` folded into `PlayerDocument`**: it was a second row per player keyed by the player id, which
+  is exactly that document's identity (P1f's argument made again). Two of its columns hold findings rather than values:
+  `LastSequence` is written by **nothing** (always 0), and `LastGenosTraits` is derived from the last life's
+  `GenosDocument` instead of stored twice.
+- **The mortality log is world-scoped history and stays in the snapshot, for a reason that contradicts the obvious
+  reading:** not entity state, not a per-entity document, every field restated by `genos_died` — but it **is** read at
+  load (the population metrics' ages at death and cause counts, `/api/simulation/lifecycle`), so P2 cannot drop it
+  until those readers fold the death facts.
+
+**The P2 readiness statement, as measured after P1n** — the blob's **written-but-not-read** entity collections are now
+`genoses` (P1c), `households` + `householdMembers` (P1d), `properties` + `housingUnits` + `householdMeters` (P1e),
+`relationships` + `socialEdges` + `socialRequests` + `socialSettings` + `socialRestrictions` (P1f), `companies` +
+`offices` + `postings` + `applications` + `loans` (P1g), and `pregnancies` + `trusts` + `stateCare` + `estateQueue` +
+`playerProfiles` + `familyInvitations` (P1n). **Still read at load, and therefore still blocking P2**, with the reason:
+`mortalityLog` (world-scoped history the population metrics read), `pendingRevenue` (P1g's stated per-company buffer),
+`playerLives` and `playerRelationshipInvitations` (player-keyed state no document carries), `nutrition` and
+`storeInventories` (per-genos and per-store component state — **never claimed by any P1 phase**), `schools` (the
+education family's entity — never claimed) and `constructionProjects` (the housing-development family — named and left
+by P1e), `utilityNetworks` and `serviceLinks` (the city's and its buildings' utility state, world-scoped by P1e's
+ruling). The last seven are small — all 45 of the blob's remaining keys together were 0.011 MB — so the P2 decision is
+"give them a phase" or "rule them out", not a byte problem. `P2` is **not** unblocked by P1n alone.
+
+**P1n — estates, trusts, pregnancies, guardianship and state care (the last family).** The family loads from
+`PregnancyDocument`, `TrustDocument`, `StateCareDocument`, `FamilyInvitationDocument`, `EstateDocument` and the players'
+own `PlayerDocument`s alone, and the blob's `pregnancies`, `trusts`, `stateCare`, `estateQueue`, `familyInvitations` and
+`playerProfiles` are still **written** and no longer **read** at load. New facts: `trust_guardian_reassigned` (a trust's
+guardian pointer moved and nothing stated it) and `player_respawn_child_created` (the player's pointer at the respawn
+child it is waiting on — `child_born` and `birth_recorded` describe the child's parents, not the player). Extended:
+`pregnancy_started` (health at conception), `pregnancy_progressed` (the month's care after-values, emitted before the
+loss roll), `trust_opened` (the release age), `estate_settlement_requested` (the whole queue entry),
+`player_invited` (the entity's network id, which is what tells it from the player-keyed invitation). Derived on purpose:
+a pregnancy's `ReadyToBirth` (from `DueTick`), a trust's balance (the ledger fold, split at creation where
+`trust_opened` states the opening balance as `company_created` does), a profile's `LastGenosTraits` (the last life's own
+document) and a pregnancy's `ChildrenExpected` (one, always). The guard refuses by name: an unresolved pregnancy whose
+parent has no document, a trust whose beneficiary or guardian has no document, a state-care placement whose child has
+none, an estate whose genos has none, an invitation with no id — and any of the five the blob lists with no document. A
+**resolved** pregnancy whose parent was destroyed, and an invitation whose party was, are history and are counted and
+dropped. `MortalityLog` stays in the snapshot as world-scoped history with the reason written down.
+
 **P2 — the blob stops being a world copy.** Blocked until P1c–P1n land: dropping an entity collection
 before its facts and documents exist is deleting the only copy. Then entity collections leave the save
 schema; the blob carries

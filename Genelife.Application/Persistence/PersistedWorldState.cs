@@ -67,18 +67,69 @@ public sealed class PersistedWorldState
     /// (<c>docs/plans/event-sourced-world-state.md</c> §5).
     /// </summary>
     public List<PersistedRelationship> Relationships { get; set; } = [];
+    /// <summary>
+    /// P1n: <b>still written, no longer read at load.</b> A pregnancy loads from its <c>PregnancyDocument</c> and the
+    /// facts folded onto it; this collection is kept only to refuse when the blob lists a pregnancy the projection has
+    /// no document for. P2 removes it from the save schema (<c>docs/plans/event-sourced-world-state.md</c> §5).
+    /// </summary>
     public List<PersistedPregnancy> Pregnancies { get; set; } = [];
+
+    /// <inheritdoc cref="Pregnancies"/>
     public List<PersistedTrust> Trusts { get; set; } = [];
+
+    /// <inheritdoc cref="Pregnancies"/>
     public List<PersistedStateCare> StateCare { get; set; } = [];
+
+    /// <summary>
+    /// <b>Not P1n's family, and still read at load.</b> A construction project is the housing-development family's (the
+    /// plan left it out of P1e with "constructionProjects are projects, not units") and no P1 phase has claimed it, so
+    /// it is restored from this collection as before and <b>P2 cannot drop it</b> until that family gets its own phase.
+    /// </summary>
     public List<PersistedConstructionProject> ConstructionProjects { get; set; } = [];
     public List<PersistedHousingSnapshot> HousingMetricHistory { get; set; } = [];
     public PersistedHousingMarket HousingMarket { get; set; } = new();
+    /// <summary>
+    /// <b>Not P1n's family, and still read at load.</b> A school is the education family's server-side entity
+    /// (<c>RestoreOrganisations</c> rebuilds it), no P1 phase has claimed it, and it has no document — so P2 cannot drop
+    /// this collection without a phase of its own.
+    /// </summary>
     public List<PersistedSchool> Schools { get; set; } = [];
+
     public List<PersistedPopulationSnapshot> LifecycleMetricHistory { get; set; } = [];
+
+    /// <summary>
+    /// <b>World-scoped history, and still read at load (P1n's decision, stated).</b> A mortality record is not an entity
+    /// and gets no per-entity document: every field of one is restated by <c>genos_died</c> (tick, genos, name, age,
+    /// cause, wealth), so the log is a fold of the death facts capped at the last 2,000. It stays here anyway because it
+    /// <b>is</b> read at load — <c>RestoreEconomyState</c> fills <c>LifeContext.MortalityLog</c>, which the population
+    /// metrics (ages at death, cause counts) and <c>/api/simulation/lifecycle</c> read — so P2 cannot drop it until those
+    /// readers fold the death facts instead. Nothing about it is entity state.
+    /// </summary>
     public List<PersistedMortalityRecord> MortalityLog { get; set; } = [];
+
+    /// <inheritdoc cref="Pregnancies"/>
     public List<PersistedEstateRequest> EstateQueue { get; set; } = [];
+
+    /// <summary>
+    /// P1n: <b>still written, no longer read at load.</b> The player profile is the profile column set of the player's
+    /// own <c>PlayerDocument</c> — whose identity <i>is</i> the player id — so a player loads from that document alone;
+    /// this collection is kept only to refuse when the blob lists a player the projection has no document for. P2
+    /// removes it from the save schema.
+    /// </summary>
     public List<PersistedPlayerProfile> PlayerProfiles { get; set; } = [];
+
+    /// <summary>
+    /// <b>Not P1n's collection, and still read at load.</b> The player's <i>life</i> state (employment, the pantry, the
+    /// pending job and lease offers) is player-keyed state that no document carries yet, so it is restored from here as
+    /// before and P2 cannot drop it.
+    /// </summary>
     public List<PersistedPlayerLife> PlayerLives { get; set; } = [];
+
+    /// <summary>
+    /// P1n: <b>still written, no longer read at load.</b> A family invitation loads from its
+    /// <c>FamilyInvitationDocument</c>, keyed by the Guid the world mints. The player-keyed
+    /// <c>PlayerRelationshipInvitations</c> below are a different collection and stay read.
+    /// </summary>
     public List<PersistedFamilyInvitation> FamilyInvitations { get; set; } = [];
     public List<PersistedUtilityNetwork> UtilityNetworks { get; set; } = [];
     public List<PersistedServiceLink> ServiceLinks { get; set; } = [];
@@ -105,6 +156,12 @@ public sealed class PersistedWorldState
 
     /// <inheritdoc cref="SocialEdges"/>
     public List<PersistedSocialRestriction> SocialRestrictions { get; set; } = [];
+    /// <summary>
+    /// <b>Not P1n's collection, and still read at load.</b> Player-keyed relationship invitations ride the player
+    /// registry's own snapshot list (<c>RestorePlayers</c> hands them to <c>PlayerRelationshipService</c>), and P1n's
+    /// family-invitation document deliberately covers only the <c>FamilyInvitation</c> <i>entity</i> — see
+    /// <c>PlayerInvited.InvitationNetworkId</c>, which is what tells the two apart.
+    /// </summary>
     public List<PersistedPlayerRelationshipInvitation> PlayerRelationshipInvitations { get; set; } = [];
 }
 

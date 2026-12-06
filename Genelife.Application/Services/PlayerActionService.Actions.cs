@@ -1130,13 +1130,15 @@ public sealed partial class PlayerActionService
         var target = plan.Target;
         var invitation = CreateInvitation(genos, target, FamilyInvitationKind.Partnership, tick);
         var invitationId = world.Get<FamilyInvitation>(invitation).Id;
+        // P1n: the entity's network id, so this fact's invitation is told from the player-keyed one (which has none).
         economy.Emit(new PlayerInvited(
             NetworkIdOf(genos),
             NetworkIdOf(target),
             invitationId,
             FamilyInvitationKind.Partnership.ToString(),
             world.Get<FamilyInvitation>(invitation).ExpiresTick,
-            tick));
+            tick,
+            NetworkIdOf(invitation)));
 
         var consent = EvaluateNpcConsent(genos, target, tick);
         var data = world.Get<FamilyInvitation>(invitation);
@@ -1252,7 +1254,8 @@ public sealed partial class PlayerActionService
             id,
             FamilyInvitationKind.Conception.ToString(),
             world.Get<FamilyInvitation>(invitation).ExpiresTick,
-            tick));
+            tick,
+            NetworkIdOf(invitation)));
         return PlayerActionResult.Success("Consent requested.", new { invitationId = id, pendingConsent = true });
     }
 

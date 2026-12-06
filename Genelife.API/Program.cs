@@ -232,6 +232,16 @@ builder.Services.AddMarten(opts =>
     opts.Schema.For<Genelife.Api.Models.SocialRestrictionDocument>().Index(x => x.PlayerId);
     opts.Schema.For<Genelife.Api.Models.EstateDocument>().Identity(x => x.Id);
     opts.Schema.For<Genelife.Api.Models.EstateDocument>().Index(x => x.DeceasedNetworkId);
+    // P1n: the rest of the family — a trust keyed by its own network id, a state-care placement keyed by the child it
+    // belongs to (the component is the child's and has no id of its own), and a family invitation keyed by the Guid the
+    // world mints and the client answers with.
+    opts.Schema.For<Genelife.Api.Models.TrustDocument>().Identity(x => x.Id);
+    opts.Schema.For<Genelife.Api.Models.TrustDocument>().Index(x => x.TrustNetworkId);
+    opts.Schema.For<Genelife.Api.Models.TrustDocument>().Index(x => x.BeneficiaryNetworkId);
+    opts.Schema.For<Genelife.Api.Models.StateCareDocument>().Identity(x => x.Id);
+    opts.Schema.For<Genelife.Api.Models.StateCareDocument>().Index(x => x.ChildNetworkId);
+    opts.Schema.For<Genelife.Api.Models.FamilyInvitationDocument>().Identity(x => x.Id);
+    opts.Schema.For<Genelife.Api.Models.FamilyInvitationDocument>().Index(x => x.InvitationNetworkId);
     opts.Schema.For<Genelife.Api.Models.FamilyAdminActionDocument>().Identity(x => x.Id);
     opts.Schema.For<Genelife.Api.Models.FamilyAdminActionDocument>().Index(x => x.CommandId);
     opts.Schema.For<Genelife.Api.Models.SocialReportDocument>().Identity(x => x.Id);
@@ -263,6 +273,11 @@ builder.Services.AddMarten(opts =>
     opts.Projections.Add<Genelife.Api.Projections.SocialRequestProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.SocialRestrictionProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.EstateProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
+    // P1n: the estate family's other documents — a trust (its balance a fold of ledger legs), a state-care placement
+    // and a family invitation — plus the player profile, which folds onto the player's own document.
+    opts.Projections.Add<Genelife.Api.Projections.TrustProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
+    opts.Projections.Add<Genelife.Api.Projections.StateCareProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
+    opts.Projections.Add<Genelife.Api.Projections.FamilyInvitationProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.PlayerProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
 })
     .UseLightweightSessions();

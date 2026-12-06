@@ -111,7 +111,8 @@ public sealed class ConceptionSystem : ISimulationSystem
                     NetworkIdOf(other),
                     tick,
                     due,
-                    tick));
+                    tick,
+                    health));
                 economy.Emit(new ConceptionOccurred(
                     NetworkIdOf(carrying),
                     NetworkIdOf(other),

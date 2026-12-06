@@ -259,7 +259,22 @@ public class DeathProcessingSystem : ISimulationSystem
             household == Entity.Null ? 0UL : LifeSystemHelpers.NetworkIdOf(world, household),
             wealth.Cents,
             tick));
-        economy.Emit(new EstateSettlementRequested(networkId, tick));
+        // P1n: the fact carries the whole queue entry, not just the death. The estate settles on a monthly cadence, so
+        // a save can catch the estate waiting — and the request is not derivable at load: the heir list is this pass's
+        // decision (HeirResolver runs after the partnerships have ended) and the household's arrears are read once, here,
+        // as the estate's debts.
+        economy.Emit(new EstateSettlementRequested(
+            networkId,
+            tick,
+            household == Entity.Null ? 0UL : LifeSystemHelpers.NetworkIdOf(world, household),
+            unit == Entity.Null ? 0UL : LifeSystemHelpers.NetworkIdOf(world, unit),
+            ownedUnit == Entity.Null ? 0UL : LifeSystemHelpers.NetworkIdOf(world, ownedUnit),
+            name,
+            alive.Age,
+            cause.ToString(),
+            householdArrears.RentArrears.Cents,
+            householdArrears.UtilityArrears.Cents,
+            heirs.Select(heir => LifeSystemHelpers.NetworkIdOf(world, heir)).Where(id => id != 0).ToArray()));
 
         life.EstateQueue.Add(new EstateRequest
         {

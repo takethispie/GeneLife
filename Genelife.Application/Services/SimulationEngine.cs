@@ -1465,6 +1465,13 @@ private readonly NetworkIdRegistry networkIds = new();
             currentWorld.Add(child.Entity, new MovementState(MovementOptions.PlayerSpeedTilesPerSecond));
 
         profile.PendingRespawnGenosNetworkId = childNetworkId;
+        // P1n: the child's two facts describe the child (its parents, its household, its name); what a load needs is the
+        // PLAYER's pointer at it, which is a different owner — a child born to a pregnancy emits the same two facts.
+        events.Add(new PlayerRespawnChildCreated(
+            profile.PlayerId,
+            genosNetworkId,
+            childNetworkId,
+            tick));
         events.Add(new ChildBorn(
             childNetworkId,
             genosNetworkId,
