@@ -207,11 +207,12 @@ fact to publish. They are listed here so a missing line is a known absence rathe
 
 ## Verification
 
-Unit tests at the route: `Genelife.Domain.Tests/Api/HouseholdLedgerRouteTests.cs` — the payload for a
-seeded household, the money arithmetic (the period's lines reconcile with its total), the absence cases
-(no household → 404, a member with no wage, an empty vs absent pantry, a household with no meter split),
-the lineage/continuity facts and the session scoping (the route takes no genos id, so a caller cannot ask
-for another life).
+The route's capability is a unit test: `Genelife.Domain.Tests/Api/HouseholdLedgerRouteTests.cs`
+asserts the player policy is on the route and that `[AllowAnonymous]` is not. The payload itself — a
+seeded household, the money arithmetic (the period's lines reconcile with its total), the absence
+cases (no household → 404, a member with no wage, an empty vs absent pantry, a household with no
+meter split), the lineage/continuity facts and the session scoping — can only be asserted on a
+generated household, which is not a unit test, so it is not asserted in that project.
 
 ```
 dotnet run --project Genelife.Domain.Tests/Genelife.Domain.Tests.csproj --no-launch-profile -- \

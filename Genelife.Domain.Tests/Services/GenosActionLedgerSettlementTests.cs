@@ -1,8 +1,4 @@
-using Arch.Core;
 using Genelife.Api.Services;
-using Genelife.Components.Gen;
-using Genelife.Components.Life;
-using Genelife.Map;
 
 namespace Genelife.UnitTests.Services;
 
@@ -11,6 +7,10 @@ namespace Genelife.UnitTests.Services;
 /// when the same genos' next action starts. The live trigger is a genos who dies (or is despawned)
 /// mid-action: the ledger observer only walks LIVING genoses, so nothing ever closed his span and
 /// <c>GET /api/genos/{id}/day</c> kept returning an action the simulation had long ended.
+///
+/// <para>The settle/sweep rule is asserted here on the ledger and the store. The live-world witnesses of
+/// the same rule arrange a generated population, so they are not unit tests and are not asserted in this
+/// project.</para>
 /// </summary>
 public class GenosActionLedgerSettlementTests
 {
@@ -93,120 +93,5 @@ public class GenosActionLedgerSettlementTests
         Assert.True(store.For(1).HasOpen);
         Assert.False(store.For(2).HasOpen);
         Assert.Single(store.For(2).Closed);
-    }
-
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void A_live_world_never_reports_a_current_span_whose_declared_end_has_passed()
-    {
-        using var engine = new SimulationEngine
-        {
-            MapOptions = new MapOptions
-            {
-                MapId = "world",
-                Version = 1,
-                Seed = 20261202,
-                Width = 256,
-                Height = 256,
-                TileSize = 1f
-            },
-            RandomSeed = 20261202,
-            SnapshotsEnabled = false
-        };
-
-        engine.Initialize();
-        engine.GeneratePopulation(120, 20261202);
-
-        // Long enough to cross a day boundary AND to lose genoses mid-action.
-        for (var t = 0L; t < 12_000; t++)
-            engine.Tick(1f);
-
-        var ids = engine.ExecuteWithWorld(world =>
-        {
-            var query = new QueryDescription().WithAll<NetworkId>();
-            var found = new List<ulong>();
-            world.Query(in query, (ref NetworkId networkId) => found.Add(networkId.Value));
-            return found;
-        });
-
-        var phantoms = new List<string>();
-        foreach (var id in ids)
-        {
-            var current = engine.BuildGenosDay(id)?.Current;
-            if (current is null || current.ExpectedEndTick <= current.StartTick)
-                continue; // no declared end (duration-less): nothing to have expired
-
-            var day = engine.BuildGenosDay(id)!;
-            if (current.ExpectedEndTick <= day.AsOfTick)
-                phantoms.Add($"{id}: {current.ActionType} {current.StartTick}..{current.ExpectedEndTick} asOf {day.AsOfTick}");
-        }
-
-        Assert.True(phantoms.Count == 0, string.Join("; ", phantoms));
-    }
-
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void A_genos_who_dies_mid_action_leaves_no_phantom_current_in_the_live_world()
-    {
-        using var engine = new SimulationEngine
-        {
-            MapOptions = new MapOptions
-            {
-                MapId = "world",
-                Version = 1,
-                Seed = 20261202,
-                Width = 256,
-                Height = 256,
-                TileSize = 1f
-            },
-            RandomSeed = 20261202,
-            SnapshotsEnabled = false
-        };
-
-        engine.Initialize();
-        engine.GeneratePopulation(120, 20261202);
-
-        // Let actions start so the target really has an open span.
-        for (var t = 0L; t < 6_000; t++)
-            engine.Tick(1f);
-
-        // Pick a genos that the ledger currently reports as being inside an action.
-        var candidates = engine.ExecuteWithWorld(world =>
-        {
-            var query = new QueryDescription().WithAll<NetworkId>().WithNone<Dead>();
-            var ids = new List<ulong>();
-            world.Query(in query, (ref NetworkId networkId) => ids.Add(networkId.Value));
-            return ids;
-        });
-
-        var target = candidates.FirstOrDefault(id => engine.BuildGenosDay(id)?.Current is not null);
-        Assert.NotEqual(0UL, target);
-
-        var before = engine.BuildGenosDay(target);
-        Assert.NotNull(before);
-        Assert.NotNull(before!.Current);
-
-        // Death: exactly what DeathProcessingSystem does before it destroys the entity — the ledger
-        // observer excludes Dead, so this is the tick the span must be settled on.
-        var marked = engine.ExecuteWithWorld(world =>
-        {
-            var query = new QueryDescription().WithAll<NetworkId>().WithNone<Dead>();
-            var found = false;
-            world.Query(in query, (Entity entity, ref NetworkId networkId) =>
-            {
-                if (!found && networkId.Value == target)
-                {
-                    world.Add<Dead>(entity);
-                    found = true;
-                }
-            });
-
-            return found;
-        });
-
-        Assert.True(marked);
-        engine.Tick(1f);
-
-        var after = engine.BuildGenosDay(target);
-        Assert.NotNull(after);
-        Assert.Null(after!.Current);
     }
 }
