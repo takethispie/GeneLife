@@ -178,16 +178,22 @@ golden map tests.
   plane, a bad digest, wrong dimensions or another world's identity **refuse** the save, naming the check
   — no regeneration and no silent repair (P1).
 - **There is no migration ladder.** `PostgresSnapshotStore` (the `ISnapshotStore` port) **refuses** a
-  save at any schema version other than the current one, naming both versions and stating the action:
-  delete the save and start a fresh world. A world is regenerable from its spec and seed, which is the
-  trade that removed the ladder (§5).
+  save at any schema version other than the current one, naming both versions and stating the action. The
+  load path only refuses: to start a new world from an empty store, run the **world-store reset** —
+  `dotnet run --project Genelife.API -- --reset-world-store` (works with the API down, which is exactly when
+  a refused boot leaves you) or, with the API running, `POST /api/map/create` with `{"confirm": true}`. The
+  reset drops and re-provisions every document, every event and every table of the store
+  (`docs/plans/event-sourced-world-state.md` §5.1); a world is regenerable from its spec and seed, which is
+  the trade that removed the ladder (§5).
 - Read models are **Marten projections** (`GenosProjection`, `CompanyProjection`, `MapProjection`,
   `PlayerProjections`, `FamilyProjections`); when an event changes, its projection coverage test
   (`MapProjectionCoverageTests`) must move with it.
 - **Rule:** a feature that changes persisted state ships its projection coverage in the same change;
-  for the world snapshot a format change is a schema-version bump **and a wipe**, never a migration
-  function. A feature that changes a replicated DTO ships the equality update + its reflective test in
-  the same change.
+  for the world snapshot a format change is a schema-version bump **and a world-store reset**, never a
+  migration function. The reset (`--reset-world-store`, or a confirmed `POST /api/map/create`) drops and
+  re-provisions the whole store — documents, events, `snapshots` and `map_planes` — so no previous world's
+  document, stream or plane survives to be folded into the next one. A feature that changes a replicated
+  DTO ships the equality update + its reflective test in the same change.
 - **At the product extent** (`MapOptions.Default`) the world persists as a **spec** (seed + options +
   placements + reservations) plus a **pointer to its stored plane** — since schema 21 the tiles are
   neither regenerated on boot nor carried in the save; they are decoded from `map_planes`.

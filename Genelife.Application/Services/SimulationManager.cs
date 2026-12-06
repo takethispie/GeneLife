@@ -181,6 +181,9 @@ public class SimulationManager : IHostedService, IDisposable
         }
         catch (Exception ex)
         {
+            // Resets the SIMULATION, not the store: the loaded world could not be restored, so nothing is
+            // served — but no document, event, snapshot or table is touched here. A failed load only ever
+            // refuses; the world-store reset is a separate explicit operator action (§5.1).
             logger?.LogError(ex, "Failed to restore from snapshot; resetting simulation and starting fresh");
             engine.Shutdown();
         }
@@ -449,6 +452,18 @@ public class SimulationManager : IHostedService, IDisposable
             // still only REFUSES, and nothing here is reachable from a load path.
             if (worldStoreReset is not null)
             {
+                // The old world's facts that are still queued for the writer are discarded here, before the
+                // drop: they belong to the world that is about to be deleted, and the writer cannot tell them
+                // from the new world's once they leave the channel. The reset's generation bump covers the one
+                // batch the writer may already have dequeued.
+                var discarded = engine.DiscardQueuedEvents();
+                if (discarded > 0)
+                {
+                    logger?.LogInformation(
+                        "Discarded {DiscardedEvents} queued event(s) of the replaced world before the store reset",
+                        discarded);
+                }
+
                 logger?.LogWarning(
                     "Resetting the world store for a new world (issued by {IssuedBy}): every document, every event "
                     + "and every table of the store is dropped and re-provisioned before the new world is built",
@@ -518,8 +533,16 @@ public class SimulationManager : IHostedService, IDisposable
             // (t_2f5f2dff) — never silently, and never as an HTTP refusal.
             WarnIfNoPopulation("create");
 
-            foreach (var networkId in oldPlacementIds)
-                engine.Emit(new BuildingRemoved(oldMapId, oldMapVersion, networkId, engine.CurrentTick));
+            // With the reset above, the replaced world's buildings leave with the store: their BuildingDocuments
+            // are dropped and the new world mints its own network ids, so emitting their removal would write the
+            // old world's ids and map version into the new world's history. Without a reset service (a test, or a
+            // host with no document store) the removals are still the only thing that clears the projection, so
+            // they stay on that path.
+            if (worldStoreReset is null)
+            {
+                foreach (var networkId in oldPlacementIds)
+                    engine.Emit(new BuildingRemoved(oldMapId, oldMapVersion, networkId, engine.CurrentTick));
+            }
 
             // Drop the replaced world's snapshots before persisting the new one. The
             // store resolves LoadLatest() by the HIGHEST tick, and the fresh world's
