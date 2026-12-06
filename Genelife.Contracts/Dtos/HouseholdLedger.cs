@@ -60,7 +60,7 @@ public sealed record HouseholdLedgerStatus(
 /// <param name="TenancyAgeDays">The tenancy's age in whole in-game days — <c>(AsOfTick − TenancyStartTick) / TicksPerDay</c>, the same day arithmetic <c>RentSystem</c> and the payslip's <c>PeriodDay</c> use. Absent with <paramref name="TenancyStartTick"/>.</param>
 /// <param name="SharedCashCents">The pooled cash the household can spend NOW: <c>HouseholdFinanceService.Cash</c> — the sum of the adult members' <c>Wallet</c> balances, which is what rent and utilities are drawn from. Child wallets are excluded, as the pooling service excludes them.</param>
 /// <param name="SharedSavingsCents">The pooled savings <c>HouseholdFinanceService.Savings</c> — the fallback the same service debits when cash does not cover a charge.</param>
-/// <param name="RentPerMonthCents">The rent the household is charged per month: the lease figure (<c>Household.MonthlyRent</c>), the shelter fee for a <c>Sheltered</c> household, or <c>0</c> for an owner — exactly the figure <c>RentSystem</c> charges from.</param>
+/// <param name="RentPerMonthCents">The rent the household is charged per month: the lease figure (<c>Household.MonthlyRent</c>), the shelter fee for a <c>Sheltered</c> household, or <c>0</c> for an owner, a dependent household or one that holds no unit — exactly the figure <c>RentSystem</c> charges from.</param>
 /// <param name="RentPerDayCents">The daily posting <c>RentSystem</c> actually makes (GLF-67): <c>RentPerMonthCents / DaysPerMonth</c>, rounded by <c>Money.Multiply</c>.</param>
 /// <param name="RentArrearsCents">Rent posted but not paid (<c>Household.RentArrears</c>).</param>
 /// <param name="UtilityArrearsCents">Utilities posted but not paid (<c>Household.UtilityArrears</c>).</param>
@@ -257,13 +257,13 @@ public sealed record HouseholdLedgerLineageNode(
 /// </summary>
 /// <param name="PartnerGenosId">The partner's <c>NetworkId</c>.</param>
 /// <param name="PartnerName">The partner's published name.</param>
-/// <param name="SinceYear">The in-game year the edge was made — for a live partner edge, the year the pairing began (<c>Relationship.SinceTick</c>; <c>RelationshipService</c> converts an ended pairing's edge to <c>ExPartner</c> at the tick it ends).</param>
+/// <param name="SinceYear">The in-game year the pairing began (<c>Relationship.SinceTick</c>) on a LIVE partner edge; <c>null</c> on an ended one, because <c>RelationshipService</c> overwrites the edge's since-tick with the tick it ends and the begin year is then no longer held — see the doc's gaps.</param>
 /// <param name="EndedYear">The in-game year the pairing ended, read from the <c>ExPartner</c> edge's own since-tick; absent while the pairing is live.</param>
 /// <param name="PartnerDiedYear">The in-game year the partner died (<c>Dead.Tick</c>) — the fact behind "widowed"; absent while the partner is alive or already destroyed.</param>
 public sealed record HouseholdLedgerPartnership(
     ulong PartnerGenosId,
     string PartnerName,
-    int SinceYear,
+    int? SinceYear,
     int? EndedYear,
     int? PartnerDiedYear);
 

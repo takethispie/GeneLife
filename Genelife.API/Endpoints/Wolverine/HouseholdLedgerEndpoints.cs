@@ -33,6 +33,9 @@ public static class HouseholdLedgerEndpoints
     public static IResult Ledger(SimulationEngine engine, HttpContext http)
     {
         var playerId = http.User.GetPlayerId() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(playerId))
+            return Results.Unauthorized();
+
         var genosNetworkId = engine.GetPlayerGenosNetworkId(playerId);
         if (genosNetworkId == 0)
         {

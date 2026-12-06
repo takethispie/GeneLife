@@ -197,16 +197,21 @@ internal sealed class HouseholdLedgerQueries
 
     /// <summary>
     /// The month's rent as <c>RentSystem</c> charges it: the lease figure, the shelter fee, or nothing for an
-    /// owner — never the lease figure of a tenure the system does not charge.
+    /// owner — never the lease figure of a tenure the system does not charge. A household with no unit is not
+    /// charged at all (the rent pass skips it), so it publishes <c>0</c> rather than a lease figure nothing
+    /// collects.
     /// </summary>
     private static Money MonthlyRentCharge(World world, Household household, Entity unit) =>
-        household.Tenure switch
-        {
-            Tenure.Owner => Money.Zero,
-            Tenure.Sheltered when unit != Entity.Null && world.Has<HousingUnit>(unit) =>
-                HousingCostPolicy.ShelterFee(world.Get<HousingUnit>(unit).Tier),
-            _ => household.MonthlyRent
-        };
+        unit == Entity.Null
+            ? Money.Zero
+            : household.Tenure switch
+            {
+                Tenure.Owner => Money.Zero,
+                Tenure.Dependent => Money.Zero,
+                Tenure.Sheltered when world.Has<HousingUnit>(unit) =>
+                    HousingCostPolicy.ShelterFee(world.Get<HousingUnit>(unit).Tier),
+                _ => household.MonthlyRent
+            };
 
     private Money RentPerDay(long rentPerMonthCents) =>
         new Money(rentPerMonthCents).Multiply(1m / Math.Max(1, clock.DaysPerMonth));
@@ -246,12 +251,23 @@ internal sealed class HouseholdLedgerQueries
             actionLedgers.TryGet(networkId, out var ledger) &&
             ledger.HasOpen &&
             ledger.OpenExpectedEndTick > ledger.OpenStartTick)
-            return (ledger.OpenAction, ledger.OpenExpectedEndTick);
+            return ($"action:{ActionToken(world, member, ledger.OpenAction)}", ledger.OpenExpectedEndTick);
 
         return world.Has<Employee>(member)
             ? ("payday", clock.NextPayCycleBoundary(tick))
             : ("rent_due", clock.NextMonthBoundary(tick));
     }
+
+    /// <summary>
+    /// The action span's token in the schedule vocabulary the day ribbon publishes
+    /// (<c>ActionType</c>'s name, lower case — <c>work</c>, <c>eat</c>, …). The ledger records the same
+    /// span under its own words (<c>work</c>), so the live action's type is preferred and the ledger's
+    /// word is the fallback; both name the span that is in flight.
+    /// </summary>
+    private static string ActionToken(World world, Entity member, string recorded) =>
+        world.Has<CurrentAction>(member)
+            ? world.Get<CurrentAction>(member).Type.ToString().ToLowerInvariant()
+            : recorded;
 
     private HouseholdLedgerDwelling BuildDwelling(
         World world,
@@ -547,12 +563,17 @@ internal sealed class HouseholdLedgerQueries
             ? world.Get<Relationship>(edge).SinceTick
             : 0L;
 
+        var partnerAlive = world.IsAlive(partner);
+
+        // An ended pairing's begin year is NOT held: RelationshipService overwrites the edge's since-tick
+        // with the tick it ends. Publishing the end year under "since" would state a fact the record does
+        // not have, so an ended edge states its end year only.
         return new HouseholdLedgerPartnership(
             NetworkIdOf(world, partner),
-            world.Has<GenName>(partner) ? world.Get<GenName>(partner).Name : string.Empty,
-            clock.YearOf(sinceTick),
+            partnerAlive && world.Has<GenName>(partner) ? world.Get<GenName>(partner).Name : string.Empty,
+            kind == RelationshipKind.ExPartner ? null : clock.YearOf(sinceTick),
             kind == RelationshipKind.ExPartner ? clock.YearOf(sinceTick) : null,
-            world.Has<Dead>(partner) ? clock.YearOf(world.Get<Dead>(partner).Tick) : null);
+            partnerAlive && world.Has<Dead>(partner) ? clock.YearOf(world.Get<Dead>(partner).Tick) : null);
     }
 
     /// <summary>
