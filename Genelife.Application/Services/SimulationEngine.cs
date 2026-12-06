@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
@@ -164,6 +164,34 @@ public partial class SimulationEngine : IDisposable
 
         public void Dispose() => gate.ExitReadLock();
     }
+
+    /// <summary>
+    /// Composition seams for the collaborators this engine delegates to. They are plain
+    /// field reads: a collaborator is only ever called from inside a lock scope this class
+    /// already holds, and it must never take one of its own (@lock is private to the engine).
+    /// </summary>
+    internal World? WorldUnlocked => world;
+    internal EconomyContext? EconomyUnlocked => economy;
+    internal long TickUnlocked => Volatile.Read(ref tick);
+    internal MapContext? MapContextUnlocked => mapContext;
+    internal MovementIndex? MovementIndexUnlocked => movementIndex;
+    internal MapMetricsSystem? MapMetricsUnlocked => mapMetrics;
+    internal EmploymentIndex? EmploymentIndexUnlocked => employmentIndex;
+    internal PlayerRegistry PlayerRegistryUnlocked => playerRegistry;
+    internal NetworkIdRegistry NetworkIdsUnlocked => networkIds;
+    internal Genelife.Social.SocialGraphService SocialGraphUnlocked => socialGraph;
+    internal Genelife.Social.SocialPrivacyRegistry? SocialPrivacyUnlocked => socialPrivacy;
+    internal Genelife.Family.PlayerRelationshipService? PlayerRelationshipsUnlocked => playerRelationships;
+    internal RelationshipOptions RelationshipOptionsUnlocked => relationshipOptions;
+    internal ReproductionOptions ReproductionOptionsUnlocked => reproductionOptions;
+    internal FamilyHousingPolicy FamilyHousingPolicyUnlocked => familyHousingPolicy;
+    internal InheritanceOptions InheritanceOptionsUnlocked => inheritanceOptions;
+    internal GuardianshipOptions GuardianshipOptionsUnlocked => guardianshipOptions;
+    internal IWorldPersistence? WorldPersistenceUnlocked => worldPersistence;
+    internal ILogger<SimulationEngine>? LoggerUnlocked => logger;
+
+    /// <summary>The periodic world-save state machine; the tick advances one slice per tick.</summary>
+    private readonly WorldSnapshotCapture snapshotCapture;
 private readonly NetworkIdRegistry networkIds = new();
     private readonly SnapshotHistory history = new();
     private Thread? snapshotThread;
@@ -241,6 +269,7 @@ private readonly NetworkIdRegistry networkIds = new();
         this.socialPrivacy = socialPrivacy;
         recordSystemRun = result =>
             metrics.RecordSystem(result.Name, result.Milliseconds, result.AllocatedBytes);
+        snapshotCapture = new WorldSnapshotCapture(this);
     }
 
     public bool IsRunning { get { using (ReadLock()) { return isRunning; } } }
@@ -876,6 +905,75 @@ private readonly NetworkIdRegistry networkIds = new();
                     Interlocked.Increment(ref droppedEventCount);
             }
         }
+    }
+
+    /// <summary>
+    /// Entities materialised per tick while a periodic save is capturing. Small enough
+    /// that one slice stays far inside the tick budget, large enough that an 11k-entity
+    /// world is captured in a couple of seconds.
+    /// </summary>
+    public const int DefaultSnapshotSliceEntities = 256;
+
+    /// <summary>
+    /// Asks the tick thread to capture a snapshot. Returns a task that completes with the
+    /// finished snapshot, or <c>null</c> when a capture is already pending or running — the
+    /// caller must not queue: a save that is behind is skipped and recorded.
+    /// </summary>
+    public Task<WorldSaveSnapshot?>? TryRequestWorldSave(NetworkIdRegistry networkIds) =>
+        snapshotCapture.TryRequestWorldSave(networkIds);
+
+    /// <summary>
+    /// Drops a pending or in-flight capture (simulation stopping). The waiting caller
+    /// receives <c>null</c> and does not write anything.
+    /// </summary>
+    public void AbandonSnapshot() => snapshotCapture.AbandonSnapshot();
+
+    /// <summary>Entities materialised per tick by the periodic save.</summary>
+    public int SnapshotSliceEntities
+    {
+        get => snapshotCapture.SnapshotSliceEntities;
+        set => snapshotCapture.SnapshotSliceEntities = value;
+    }
+
+    /// <summary>
+    /// Saves the periodic timer asked for but could not start because the previous one
+    /// was still capturing or writing. Recorded rather than queued: a save that cannot
+    /// keep up is visible, not silently piled up behind the tick.
+    /// </summary>
+    public long SkippedSnapshots => snapshotCapture.SkippedSnapshots;
+
+    /// <summary>
+    /// Runs one bounded slice of the requested capture. Called by the tick thread at the
+    /// end of every tick, so the world lock is taken for a slice and never for the whole
+    /// world. No-op when nothing was requested.
+    /// </summary>
+    private void AdvanceSnapshotCapture()
+    {
+        // Hot path: a tick with no capture pending must not take a lock at all.
+        if (!snapshotCapture.HasWork)
+            return;
+
+        var capture = snapshotCapture.BeginSlice(world!, worldPersistence, employmentIndex);
+        if (capture is null)
+            return;
+
+        var sliceStart = Stopwatch.GetTimestamp();
+        bool finished;
+        try
+        {
+            using (WriteLock())
+            {
+                finished = capture.Step();
+            }
+        }
+        catch (Exception ex)
+        {
+            snapshotCapture.Fail(ex);
+            return;
+        }
+
+        capture.RecordSliceMilliseconds(Stopwatch.GetElapsedTime(sliceStart).TotalMilliseconds);
+        snapshotCapture.CompleteSlice(capture, finished);
     }
 
     /// <summary>
@@ -8395,7 +8493,7 @@ private readonly NetworkIdRegistry networkIds = new();
         return companies;
     }
 
-    private static ulong GetNetworkId(World world, Entity entity)
+    internal static ulong GetNetworkId(World world, Entity entity)
     {
         if (entity.Equals(Entity.Null))
             return 0UL;
@@ -8470,7 +8568,7 @@ private readonly NetworkIdRegistry networkIds = new();
             if (world == null || economy == null)
                 throw new InvalidOperationException("Simulation is not running");
 
-            var capture = new IncrementalSnapshot(this, world, networkIds, int.MaxValue, null, null);
+            var capture = new WorldSnapshotCapture.IncrementalSnapshot(this, world, networkIds, int.MaxValue, null, null);
             capture.Step();
             return capture.ToResult().State!;
         }
