@@ -8,9 +8,9 @@ using Npgsql;
 namespace Genelife.TestSupport;
 
 /// <summary>
-/// Hosts the API for tests in an isolated Marten schema and SQLite snapshot file.
-/// This prevents projection deadlocks and stale documents leaking between test
-/// classes that run in parallel.
+/// Hosts the API for tests in an isolated Marten schema. The world snapshot is a table in that
+/// same schema since P0, so one schema isolates both the documents and the snapshot. This prevents
+/// projection deadlocks and stale documents leaking between test classes that run in parallel.
 ///
 /// The DATABASE it runs against is owned by <see cref="TestDatabase"/> (t_88ad0c28): by default a
 /// genuinely temporary <c>genelife_test_&lt;guid&gt;</c> database, unique per run and dropped on
@@ -24,43 +24,36 @@ public sealed class TestApplicationFactory : WebApplicationFactory<Program>
     public const string AdminSecret = "integration-test-admin-secret";
 
     private readonly string schemaName;
-    private readonly string snapshotPath;
     private readonly bool cleanup;
 
-    /// <summary>The default: a fresh schema and snapshot file, both removed on dispose.</summary>
+    /// <summary>The default: a fresh schema, removed on dispose.</summary>
     public TestApplicationFactory()
-        : this(snapshotPath: null, schemaName: null, cleanup: true)
+        : this(schemaName: null, cleanup: true)
     {
     }
 
     /// <summary>
     /// A factory over caller-chosen storage, for tests that must <b>restart the process</b> and see the
-    /// same snapshot and Marten schema on the other side: construct the first host with
+    /// same Marten schema on the other side: construct the first host with
     /// <paramref name="cleanup"/>=<c>false</c>, dispose it, then construct the second over the same
-    /// <paramref name="snapshotPath"/> and <paramref name="schemaName"/> with <c>cleanup</c>=<c>true</c>.
+    /// <paramref name="schemaName"/> with <c>cleanup</c>=<c>true</c>.
     /// </summary>
-    private TestApplicationFactory(string? snapshotPath, string? schemaName, bool cleanup)
+    private TestApplicationFactory(string? schemaName, bool cleanup)
     {
-        this.snapshotPath = snapshotPath ?? Path.Combine(
-            Path.GetTempPath(),
-            $"genelife-tests-{Guid.NewGuid():N}.db");
         this.schemaName = schemaName ?? "test_" + Guid.NewGuid().ToString("N");
         this.cleanup = cleanup;
     }
 
     /// <summary>
     /// A host over caller-chosen storage, for restart tests: the first host takes
-    /// <paramref name="cleanup"/>=<c>false</c> and keeps its snapshot/schema, the second takes the same
-    /// storage with <c>cleanup</c>=<c>true</c>. A static factory rather than a public constructor because
+    /// <paramref name="cleanup"/>=<c>false</c> and keeps its schema, the second takes the same
+    /// schema with <c>cleanup</c>=<c>true</c>. A static factory rather than a public constructor because
     /// xUnit requires a single public constructor on an <c>IClassFixture</c>.
     /// </summary>
-    public static TestApplicationFactory OverStorage(string snapshotPath, string schemaName, bool cleanup) =>
-        new(snapshotPath, schemaName, cleanup);
+    public static TestApplicationFactory OverStorage(string schemaName, bool cleanup) =>
+        new(schemaName, cleanup);
 
-    /// <summary>The SQLite snapshot file this host reads and writes.</summary>
-    public string SnapshotPath => snapshotPath;
-
-    /// <summary>The Marten schema this host uses.</summary>
+    /// <summary>The Marten schema this host uses - and, since P0, the snapshot table in it.</summary>
     public string SchemaName => schemaName;
 
     /// <summary>The database this run uses - temporary per-run by default (see <see cref="TestDatabase"/>).</summary>
@@ -77,7 +70,6 @@ public sealed class TestApplicationFactory : WebApplicationFactory<Program>
         builder.UseEnvironment("Development");
         builder.UseSetting("ConnectionStrings:Postgres", ConnectionString);
         builder.UseSetting("Marten:SchemaName", schemaName);
-        builder.UseSetting("Persistence:DatabasePath", snapshotPath);
         // A world creation now writes a populated world (t_2f5f2dff): the event writer
         // and the shutdown save both go through the document write coordinator, and on
         // a loaded machine they can outlast the host's default shutdown budget. The
@@ -92,7 +84,6 @@ public sealed class TestApplicationFactory : WebApplicationFactory<Program>
             {
                 ["ConnectionStrings:Postgres"] = ConnectionString,
                 ["Marten:SchemaName"] = schemaName,
-                ["Persistence:DatabasePath"] = snapshotPath,
                 ["Auth:Jwt:Issuer"] = "genelife-tests",
                 ["Auth:Jwt:Audience"] = "genelife-tests",
                 ["Auth:Jwt:Key"] = JwtKey,
@@ -109,17 +100,6 @@ public sealed class TestApplicationFactory : WebApplicationFactory<Program>
         base.Dispose(disposing);
         if (!disposing || !cleanup)
             return;
-
-        try
-        {
-            if (File.Exists(snapshotPath))
-                File.Delete(snapshotPath);
-        }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine(
-                $"[TestApplicationFactory] WARNING: could not delete snapshot file '{snapshotPath}': {ex.Message}");
-        }
 
         try
         {

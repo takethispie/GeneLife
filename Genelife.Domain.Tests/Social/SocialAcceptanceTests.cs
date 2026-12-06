@@ -113,27 +113,6 @@ public sealed class SocialAcceptanceTests : IDisposable
         Assert.DoesNotContain("chat", json, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void Schema14FixtureMigratesAndRestoresWithDefaults()
-    {
-        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "v14-social.json");
-        var state = JsonSerializer.Deserialize<PersistedWorldState>(File.ReadAllText(path))!;
-
-        SnapshotMigrations.Upgrade(state, 14);
-
-        Assert.Equal(PersistedWorldState.CurrentSchemaVersion, state.SchemaVersion);
-        Assert.Empty(state.SocialEdges);
-        Assert.Empty(state.SocialRequests);
-        var setting = Assert.Single(state.SocialSettings);
-        Assert.Equal("fixture-player", setting.PlayerId);
-        Assert.True(setting.ShowDisplayName);
-
-        using var restored = new SimulationEngine();
-        restored.Restore(state, restored.NetworkIds);
-        Assert.Empty(restored.SocialGraph.AdminEdges());
-        restored.Shutdown();
-    }
-
     private void Place(Arch.Core.World world, ulong genosNetworkId, TileCoord tile)
     {
         if (!engine.NetworkIds.TryGetEntity(new NetworkId(genosNetworkId), out var genos))

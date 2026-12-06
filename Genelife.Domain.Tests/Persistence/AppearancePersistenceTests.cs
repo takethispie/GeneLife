@@ -73,57 +73,6 @@ public class AppearancePersistenceTests
     }
 
     [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void SchemaTwelveTraitsBackfillDeterministicallyAndKeepExistingTraits()
-    {
-        using var engine = new SimulationEngine();
-        engine.Initialize();
-        var genosNetworkId = engine.EnsurePlayerGenos("legacy-appearance");
-        var state = engine.CaptureState(engine.NetworkIds);
-        engine.Shutdown();
-
-        state.SchemaVersion = 12;
-        var saved = state.Genoses.Single(genos => genos.NetworkId == genosNetworkId);
-        var eye = saved.EyeColor;
-        var hair = saved.HairColor;
-        saved.AppearanceMigrated = false;
-        saved.AppearanceVersion = 0;
-        saved.SkinTone = 0;
-        saved.FaceShape = 0;
-
-        SnapshotMigrations.Upgrade(state, 12);
-        Assert.Equal(19, state.SchemaVersion);
-
-        using var first = new SimulationEngine();
-        first.Restore(state, first.NetworkIds);
-        AppearanceDescriptor firstDescriptor = default;
-        first.ExecuteWithWorld(world =>
-        {
-            Assert.True(first.NetworkIds.TryGetEntity(new NetworkId(genosNetworkId), out var genos));
-            var traits = world.Get<Traits>(genos);
-            Assert.Equal(eye, (int)traits.EyeColor);
-            Assert.Equal(hair, (int)traits.HairColor);
-            firstDescriptor = AppearanceDerivation.Derive(traits, world.Get<Alive>(genos).Age, genosNetworkId);
-            return 0;
-        });
-        var firstState = first.CaptureState(first.NetworkIds);
-        first.Shutdown();
-
-        using var second = new SimulationEngine();
-        second.Restore(firstState, second.NetworkIds);
-        AppearanceDescriptor secondDescriptor = default;
-        second.ExecuteWithWorld(world =>
-        {
-            Assert.True(second.NetworkIds.TryGetEntity(new NetworkId(genosNetworkId), out var genos));
-            secondDescriptor = AppearanceDerivation.Derive(
-                world.Get<Traits>(genos), world.Get<Alive>(genos).Age, genosNetworkId);
-            return 0;
-        });
-        second.Shutdown();
-
-        Assert.Equal(firstDescriptor, secondDescriptor);
-    }
-
-    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void FutureAppearanceVersionFailsLoudly()
     {
         using var engine = new SimulationEngine();

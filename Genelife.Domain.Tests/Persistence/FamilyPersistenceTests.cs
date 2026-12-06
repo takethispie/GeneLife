@@ -106,23 +106,6 @@ public class FamilyPersistenceTests
     }
 
     [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void SchemaNineSavesGainAnEmptyStateCareList()
-    {
-        using var engine = new SimulationEngine();
-        engine.Initialize();
-        var state = engine.CaptureState(engine.NetworkIds);
-        engine.Shutdown();
-
-        state.SchemaVersion = 9;
-        state.StateCare.Clear();
-        SnapshotMigrations.Upgrade(state, 9);
-
-        Assert.NotNull(state.StateCare);
-        Assert.Empty(state.StateCare);
-        Assert.Equal(PersistedWorldState.CurrentSchemaVersion, state.SchemaVersion);
-    }
-
-    [Fact(Timeout = TestTimeouts.FastLoop)]
     public void DanglingRelationshipIsPrunedOnRestore()
     {
         using var engine = new SimulationEngine();

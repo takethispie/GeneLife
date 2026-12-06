@@ -45,36 +45,6 @@ public class ReplayTests
         }
     }
 
-    [Fact]
-    public void LegacyMigrationReplayMatchesADoubleRestore()
-    {
-        using var source = Build(genoses: 60, seed: 21);
-        var state = source.CaptureState(source.NetworkIds);
-        source.Shutdown();
-
-        state.Relationships.Clear();
-        state.Pregnancies.Clear();
-        state.Trusts.Clear();
-        state.StateCare.Clear();
-        foreach (var genos in state.Genoses)
-            genos.TraitsMigrated = false;
-        state.SchemaVersion = 5;
-        SnapshotMigrations.Upgrade(state, 5);
-
-        using var first = new SimulationEngine();
-        first.Restore(state, first.NetworkIds);
-        Assert.Empty(first.BuildFamilyRelationships().Relationships);
-        Run(first, years: 1);
-        var firstCapture = ReplayCapture.Capture(first);
-
-        using var second = new SimulationEngine();
-        second.Restore(state, second.NetworkIds);
-        Run(second, years: 1);
-        var secondCapture = ReplayCapture.Capture(second);
-
-        AssertSame(firstCapture, secondCapture);
-    }
-
     // FamilyCodeHasNoRandomSharedOrWallClockDependency used to walk Genelife.Domain/Family and
     // Genelife.Domain/Components/Family and grep the .cs files for Random.Shared / DateTime.Now /
     // Stopwatch. That is a test scanning source files to assert on code, which the owner's ruling

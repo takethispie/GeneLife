@@ -14,8 +14,8 @@ namespace Genelife.UnitTests.Endpoints.Wolverine;
 /// <summary>
 /// P4's live-restart acceptance (<c>docs/plans/worldgen-rewrite/README.md</c> §4): an edit applied through
 /// <c>POST /api/map/edits</c> survives a process restart — the restarted host, a genuinely new service
-/// provider over the same SQLite snapshot and Marten schema, serves the <b>same tiles</b> and the
-/// <b>same chunk revision</b>. The old world was spec-only; this is the card that makes edits persist.
+/// provider over the same Marten schema (and, since P0, the same <c>snapshots</c> table in it), serves
+/// the <b>same tiles</b> and the <b>same chunk revision</b>.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class MapPersistenceRestartTests
@@ -38,8 +38,7 @@ public sealed class MapPersistenceRestartTests
     [Fact]
     public async Task An_edit_survives_a_process_restart_with_the_same_tiles_and_revision()
     {
-        // Shared storage across the "two processes": one snapshot file, one Marten schema.
-        var snapshotPath = Path.Combine(Path.GetTempPath(), $"genelife-p4-restart-{Guid.NewGuid():N}.db");
+        // Shared storage across the "two processes": one Marten schema, which holds the snapshot row.
         var schemaName = "test_" + Guid.NewGuid().ToString("N");
 
         MapChunkBatch beforeRestart;
@@ -47,7 +46,7 @@ public sealed class MapPersistenceRestartTests
         int chunkRevisionAfterEdit;
 
         // ---------------------------------------------------------------- process 1
-        using (var first = TestApplicationFactory.OverStorage(snapshotPath, schemaName, cleanup: false))
+        using (var first = TestApplicationFactory.OverStorage(schemaName, cleanup: false))
         {
             var admin = CreateClient(first, AdminToken(first));
             var start = await admin.PostAsync("/api/simulation/start", null, CancellationToken);
@@ -88,10 +87,8 @@ public sealed class MapPersistenceRestartTests
             Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         }
 
-        Assert.True(File.Exists(snapshotPath), "the save did not write the snapshot file");
-
         // ---------------------------------------------------------------- process 2
-        using (var second = TestApplicationFactory.OverStorage(snapshotPath, schemaName, cleanup: true))
+        using (var second = TestApplicationFactory.OverStorage(schemaName, cleanup: true))
         {
             var player = CreateClient(second, PlayerToken(second));
 

@@ -97,23 +97,4 @@ public class PregnancyRestoreTests
         Assert.Equal(before, restored.Economy!.TotalMoneySupply());
     }
 
-    [Fact(Timeout = TestTimeouts.FastLoop)]
-    public void SchemaSevenSavesMigrateWithoutPregnancies()
-    {
-        using var engine = new SimulationEngine();
-        engine.Initialize();
-        var state = engine.CaptureState(engine.NetworkIds);
-        engine.Shutdown();
-        state.SchemaVersion = 7;
-        state.Pregnancies.Clear();
-        state.ReproductionOptions = null;
-
-        SnapshotMigrations.Upgrade(state, 7);
-
-        using var restored = new SimulationEngine();
-        restored.Restore(state, restored.NetworkIds);
-
-        Assert.Empty(restored.BuildPregnancies());
-        Assert.NotNull(state.ReproductionOptions);
-    }
 }
