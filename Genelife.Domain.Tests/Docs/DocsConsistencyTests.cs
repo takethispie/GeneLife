@@ -157,3 +157,86 @@ public class DocsConsistencyTests
 
     private static Regex HarnessToken() => new(@"[A-Za-z_][A-Za-z0-9_]*Tests\b", RegexOptions.Compiled);
 }
+
+
+[Trait("Category", "Documentation")]
+public class CommandCoverageTests
+{
+    /// <summary>
+    /// Every file that may hold an <c>AdminCommand</c> apply case: the engine plus each of its
+    /// collaborators. The switch lives in <c>Services/Simulation/</c> now, so <b>this list is part
+    /// of the guard and has to grow with the directory</b> — a collaborator that is added and not
+    /// named here would hold cases the guard cannot see.
+    /// <see cref="Every_collaborator_is_covered_by_the_guard"/> fails on that drift, so the list
+    /// cannot silently fall behind the code.
+    /// </summary>
+    private static readonly string[] AdminCommandSources =
+    {
+        "Genelife.Application/Services/SimulationEngine.cs",
+        "Genelife.Application/Services/WorldSnapshotCapture.cs",
+        "Genelife.Application/Services/Simulation/AdminCommandExecutor.cs",
+        "Genelife.Application/Services/Simulation/DayTimelineQueries.cs",
+        "Genelife.Application/Services/Simulation/EconomyQueries.cs",
+        "Genelife.Application/Services/Simulation/FamilyQueries.cs",
+        "Genelife.Application/Services/Simulation/GenosSnapshotReadModels.cs",
+        "Genelife.Application/Services/Simulation/HousingQueries.cs",
+        "Genelife.Application/Services/Simulation/LifecycleQueries.cs",
+        "Genelife.Application/Services/Simulation/MapBuildingReaders.cs",
+        "Genelife.Application/Services/Simulation/MapTerrainReaders.cs",
+        "Genelife.Application/Services/Simulation/PlayerIdentity.cs",
+        "Genelife.Application/Services/Simulation/PlayerIntentPipeline.cs",
+        "Genelife.Application/Services/Simulation/PlayerQueries.cs",
+        "Genelife.Application/Services/Simulation/WorldRestore.cs",
+    };
+
+    [Fact]
+    public void Every_admin_command_has_an_apply_case()
+    {
+        var source = string.Concat(AdminCommandSources.Select(Read));
+        var cases = Regex.Matches(source, @"case\s+([A-Za-z0-9_]+Command)\s+[a-zA-Z_]")
+            .Select(match => match.Groups[1].Value)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var commands = typeof(AdminCommand).Assembly.GetTypes()
+            .Where(type => type.IsSubclassOf(typeof(AdminCommand)) && !type.IsAbstract)
+            .Select(type => type.Name)
+            .OrderBy(name => name)
+            .ToArray();
+
+        var missing = commands.Where(command => !cases.Contains(command)).ToArray();
+        Assert.Empty(missing);
+    }
+
+    /// <summary>
+    /// The file list above must name every collaborator on disk: a new file under
+    /// <c>Services/Simulation/</c> is a new place an apply case can live, and the guard has to
+    /// cover it. Adding a collaborator therefore fails this test until the list is extended.
+    /// </summary>
+    [Fact]
+    public void Every_collaborator_is_covered_by_the_guard()
+    {
+        var directory = Path.Combine(RepositoryRoot(), "Genelife.Application/Services/Simulation");
+        var onDisk = Directory.EnumerateFiles(directory, "*.cs")
+            .Select(Path.GetFileName)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+        var listed = AdminCommandSources
+            .Where(path => path.Contains("Services/Simulation/", StringComparison.Ordinal))
+            .Select(Path.GetFileName)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(onDisk, listed);
+    }
+
+    private static string Read(string relativePath) =>
+        File.ReadAllText(Path.Combine(RepositoryRoot(), relativePath));
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "GeneLife.sln")))
+            directory = directory.Parent;
+        return directory?.FullName ?? throw new InvalidOperationException("Repository root not found.");
+    }
+}
