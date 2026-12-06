@@ -196,7 +196,7 @@ public sealed class PlayerOnboarding
                         // GLF-86 "topped up as it is used": the claimed unit keeps its mark (it is still the
                         // reserve's unit), so the pool is one short — mark one more vacant unit for the next
                         // arrival. Outside any query here, which is the only safe place to add components.
-                        HousingReserve.TopUp(world, economy);
+                        HousingReserve.TopUp(world, economy, tick);
                     }
                 }
             }

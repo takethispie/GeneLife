@@ -18,9 +18,12 @@ namespace Genelife.Api.Models;
 ///
 /// <para>
 /// <b>What this document does not carry.</b> <c>HouseholdMeter</c> and the unit's rent tier belong to the
-/// housing-unit family (P1e); the meter is what the monthly utility read writes, and the household's
-/// <see cref="UtilityArrearsCents"/> is re-synced from it there. Until P1e lands, that entry stays
-/// snapshot-sourced and refusing.
+/// housing-unit family (P1e), and P1e has landed: the meter has its own
+/// <see cref="HouseholdMeterDocument"/> — keyed by this household's network id, because the component is
+/// attached to the household entity — and the unit's tier and rent are columns of
+/// <see cref="HousingUnitDocument"/>. This document still carries <see cref="UtilityArrearsCents"/> and
+/// <see cref="NoUtilities"/> because they are the household's own consequence of the utility facts;
+/// <c>UtilityConsumptionSystem</c> re-syncs the arrears from the meter every month, as it always did.
 /// </para>
 /// </summary>
 public sealed class HouseholdDocument

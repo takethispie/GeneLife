@@ -56,6 +56,20 @@ household's arrears. Where an amount could not be a delta, the fact that changed
 **after-value**, because a household settles its bills out of *pooled* cash and no replay of the inputs
 reproduces what a household with several wallets actually had left.
 
+**Correction, after P1e (housing, measured):** the family is **0.72 MB of the 5.87 MB** (`housingUnits`
+0.456 MB / 1 970 records, `householdMeters` 0.263 MB / 1 309 records, `properties` inside the 0.011 MB the
+45 remaining keys share) and it now loads from `PropertyDocument`, `HousingUnitDocument` and
+`HouseholdMeterDocument` alone. It needed **three new facts**, not one per residual: a unit's creation (the
+property's unit count cannot name the unit ids the network-id registry assigned), a unit's **monthly
+condition** (`HousingCostPolicy.ConditionDecayPerMonth` is a monthly move, and a repair and an admin condition
+edit are indistinguishable in the property's own fact), and the arrival reserve's marks. The property's
+condition folds from the after-value `maintenance_paid` / `maintenance_skipped` already fire monthly, the
+meter's usage from a monthly reading, and **nothing in this family goes into the 600-tick checkpoint**: a
+monthly condition in a 600-tick payload would be up to 600 ticks stale while the fact that moved it is exact,
+and a checkpoint row per unit per 30 s is the write the plan already ruled out (§3.1). `IsVacant`,
+`OccupantCount` and `Property.UnitCount` are **not** persisted at all — they are membership functions of the
+household facts, and `HousingRegistry.Rebuild` already recomputes all three on every restore.
+
 **What the event-shaped save costs instead**, same 600-tick cadence:
 
 | | per hour | note |
@@ -279,6 +293,25 @@ meters and properties; relationships and the social edges; companies, offices, p
 loans; estates, trusts, pregnancies and guardianship. For each: the facts that state its transitions, the
 projection that materialises it, the loader that reads it, and the coverage entry that refuses when it
 cannot be produced. One family per PR, each landing with the blob still authoritative for the rest.
+
+**P1e — housing units, properties and household meters.** `HousingUnit`, `Property`, `HouseholdMeter` and the
+`HeldForArrival` marker load from `HousingUnitDocument`, `PropertyDocument` and `HouseholdMeterDocument`
+alone: the unit's identity, siting, tier, capacity, rent, condition, price, owner and condemnation from
+`housing_unit_built` / `housing_unit_updated` / `unit_condition_assessed` / `unit_condemned` /
+`home_purchased` / `home_sold` / `units_held_for_arrival`, the property's from `property_created` /
+`property_updated` / `maintenance_paid` / `maintenance_skipped`, and the meter's from `utility_meter_read`
+and the utility facts that move its money. Three facts are new because nothing stated their transition —
+`housing_unit_built` (a unit's creation, and the ids a property's count cannot name), `unit_condition_assessed`
+(a unit's condition and condemnation after the monthly pass, a repair, or an eviction's damage) and
+`units_held_for_arrival` (the reserve's marks) — plus `utility_meter_read` for the meter's monthly reading; two
+existing facts are extended (`property_created` states the owner, condition, neighbourhood and upkeep creation
+gave the property, and `maintenance_paid` / `maintenance_skipped` state the property's condition after the
+pass). The generator, the admin repository and the construction-completion path now emit the facts the fold
+needs — before this a generated unit existed only in the ECS world and the blob, and a generated property's
+fact named no owner. `HouseholdMeter` is **per household**, where the component already lives. This is the
+half P1d deliberately left refusing — the unit's rent tier and the meter — and after P1e neither refuses.
+`UtilityNetwork` and the city-level utility state stay in the snapshot: they are world-scoped, not per entity.
+The blob's `properties`, `housingUnits` and `householdMeters` are still written and no longer read at load.
 
 **P2 — the blob stops being a world copy.** Blocked until P1c–P1n land: dropping an entity collection
 before its facts and documents exist is deleting the only copy. Then entity collections leave the save

@@ -197,6 +197,15 @@ builder.Services.AddMarten(opts =>
     opts.Schema.For<Genelife.Api.Models.HouseholdCompositionDocument>().Index(x => x.HouseholdNetworkId);
     opts.Schema.For<Genelife.Api.Models.HouseholdDocument>().Identity(x => x.Id);
     opts.Schema.For<Genelife.Api.Models.HouseholdDocument>().Index(x => x.NetworkId);
+    // P1e: the housing family's own documents — a property, its units, and the meter each household carries.
+    opts.Schema.For<Genelife.Api.Models.PropertyDocument>().Identity(x => x.Id);
+    opts.Schema.For<Genelife.Api.Models.PropertyDocument>().Index(x => x.NetworkId);
+    opts.Schema.For<Genelife.Api.Models.HousingUnitDocument>().Identity(x => x.Id);
+    opts.Schema.For<Genelife.Api.Models.HousingUnitDocument>().Index(x => x.NetworkId);
+    opts.Schema.For<Genelife.Api.Models.HousingUnitDocument>().Index(x => x.PropertyNetworkId);
+    // A meter has no network id of its own: HouseholdMeter is a component of the household entity, so the
+    // household's network id is the document's identity.
+    opts.Schema.For<Genelife.Api.Models.HouseholdMeterDocument>().Identity(x => x.HouseholdNetworkId);
     opts.Schema.For<Genelife.Api.Models.EstateDocument>().Identity(x => x.Id);
     opts.Schema.For<Genelife.Api.Models.EstateDocument>().Index(x => x.DeceasedNetworkId);
     opts.Schema.For<Genelife.Api.Models.FamilyAdminActionDocument>().Identity(x => x.Id);
@@ -218,6 +227,9 @@ builder.Services.AddMarten(opts =>
     opts.Projections.Add<Genelife.Api.Projections.HouseholdCompositionProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     // P1d: the household family's own state — identity, tenancy, arrears, notice ladder, debt and members.
     opts.Projections.Add<Genelife.Api.Projections.HouseholdProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
+    // P1e: the housing family's own state — properties, their units, and the meter each household carries.
+    opts.Projections.Add<Genelife.Api.Projections.HousingProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
+    opts.Projections.Add<Genelife.Api.Projections.HouseholdMeterProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.EstateProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
     opts.Projections.Add<Genelife.Api.Projections.PlayerProjection>(JasperFx.Events.Projections.ProjectionLifecycle.Inline);
 })

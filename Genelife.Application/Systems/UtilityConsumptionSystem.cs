@@ -98,6 +98,12 @@ public sealed class UtilityConsumptionSystem : ISimulationSystem
 
             meter.WaterUsage = Usage(occupants, options.WaterUsagePerOccupant, waterLevel);
             meter.ElectricityUsage = Usage(occupants, options.ElectricityUsagePerOccupant, electricityLevel);
+            // P1e: the meter's cut-off date was never written by anything — it was captured and restored and
+            // always 0. The fact that a service was cut off carries the tick, so the entity records it too and
+            // the fold reads it from there.
+            if ((meter.WaterLevel != waterLevel && waterLevel == ServiceLevel.CutOff) ||
+                (meter.ElectricityLevel != electricityLevel && electricityLevel == ServiceLevel.CutOff))
+                meter.LastCutOffTick = tick;
             meter.WaterLevel = waterLevel;
             meter.ElectricityLevel = electricityLevel;
             meter.LastReadingTick = tick;
@@ -106,6 +112,18 @@ public sealed class UtilityConsumptionSystem : ISimulationSystem
                 world.Get<HouseholdMeter>(entity) = meter;
             else
                 world.Add(entity, meter);
+
+            // P1e: the monthly reading itself. Usage is occupants x per-occupant x level, so the load could
+            // recompute it — but the per-occupant figure is an option bag, and state the simulation computed
+            // is stated by a fact, not re-derived by the loader.
+            economy.Emit(new UtilityMeterRead(
+                GetNetworkId(entity),
+                meter.WaterUsage,
+                meter.ElectricityUsage,
+                meter.WaterLevel.ToString(),
+                meter.ElectricityLevel.ToString(),
+                meter.LastReadingTick,
+                tick));
 
             var data = world.Get<Household>(entity);
             data.UtilityArrears = meter.Arrears;

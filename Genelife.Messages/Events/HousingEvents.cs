@@ -1,5 +1,20 @@
 namespace Genelife.Messages.Events;
 
+/// <summary>
+/// A property entity came into being, with the state it was created in. It is the property document's one
+/// creation fact (P1e, <c>docs/plans/event-sourced-world-state.md</c> §5), so every site that creates a
+/// <c>Property</c> emits it: <c>HousingBootstrap</c>, the admin repository, and
+/// <c>HousingDevelopmentSystem.CompleteProject</c> — which also keeps emitting
+/// <see cref="PropertyBuilt"/> for the construction record it already had.
+///
+/// <para>
+/// <b>P1e adds the values creation gives it.</b> <paramref name="OwnerId"/> was 0 on the generator's path
+/// (the property had an owner entity but the fact named nobody), and condition, neighbourhood and upkeep
+/// were stated nowhere — no later fact changes the last two, so a document could not carry them otherwise.
+/// <paramref name="Tier"/> is the property's tier name and is also what <c>Property.IsShelter</c> is
+/// derived from: every creation site sets the flag to exactly <c>Tier == Shelter</c>.
+/// </para>
+/// </summary>
 public record PropertyCreated(
     ulong PropertyId,
     ulong OwnerId,
@@ -7,9 +22,72 @@ public record PropertyCreated(
     string District,
     int Units,
     string Tier,
-    long Tick);
+    long Tick,
+    float Condition,
+    float Neighbourhood,
+    long MonthlyUpkeepCents);
 
 public record PropertyUpdated(ulong PropertyId, string Name, float Condition, long UpkeepCents);
+
+/// <summary>
+/// <b>P1e:</b> a housing unit came into being, with every value creation gave it. The units of a property
+/// are built in a loop and each gets its own network id from the registry, so
+/// <see cref="PropertyCreated"/>'s unit <i>count</i> cannot name them: a property states how many units it
+/// has, this fact states which ones exist. Emitted by <c>HousingBootstrap</c>, the admin repository and
+/// <c>HousingDevelopmentSystem.CompleteProject</c> (the construction-completion path).
+///
+/// <para>
+/// <b>What is deliberately not here:</b> <c>IsVacant</c> and <c>OccupantCount</c>. Both are membership
+/// functions of the household facts (<c>tenancy_started</c> / <c>household_relocated</c> /
+/// <c>tenant_evicted</c> / <c>household_member_joined</c> / <c>household_member_left</c>) and the loader
+/// derives them, which is what <c>HousingRegistry.Rebuild</c> already does to both on every restore.
+/// </para>
+/// </summary>
+public record HousingUnitBuilt(
+    ulong UnitId,
+    ulong PropertyId,
+    string UnitNumber,
+    string Tier,
+    int Capacity,
+    long BaseRentCents,
+    float Condition,
+    long PurchasePriceCents,
+    long Tick);
+
+/// <summary>
+/// <b>P1e:</b> a unit's condition (and its condemnation) after the monthly maintenance pass, after an
+/// owner-funded repair, and after the damage an eviction leaves. Monthly for the maintenance pass, which is
+/// the cadence <c>HousingCostPolicy.ConditionDecayPerMonth</c> assumes.
+///
+/// <para>
+/// <b>Why a fact per unit per month rather than a fold of the maintenance fact.</b> The delta is not one
+/// number: <c>MaintenanceSystem</c> moves every unit of a property by <c>+RepairPerMonth * 0.5</c> when the
+/// upkeep was paid in full and by <c>-decay * factor</c> when it was not, a repair moves every unit of the
+/// property by the same <c>RepairGain</c>, and an eviction moves <i>one</i> unit by <c>-0.05</c> — and a
+/// repair is not distinguishable from an admin condition edit in <see cref="PropertyUpdated"/>, which
+/// changes no unit at all. Carrying the after-value is the only fold that is exact for all three.
+/// </para>
+/// </summary>
+public record UnitConditionAssessed(
+    ulong UnitId,
+    ulong PropertyId,
+    float Condition,
+    bool IsCondemned,
+    long Tick);
+
+/// <summary>
+/// <b>P1e:</b> the units the arrival reserve (<c>HousingReserve.TopUp</c>) newly marked with
+/// <c>HeldForArrival</c>. Emitted at generation, when the pool is created, and again whenever a player's
+/// claim leaves the pool one short.
+///
+/// <para>
+/// The marker is never removed, and a marked unit that falls vacant rejoins the pool by itself, so the fact
+/// is a list of <i>additions</i> and nothing has to be folded back out. It is one fact for many units
+/// because one <c>TopUp</c> pass marks them together and the units belong to different properties; it stays
+/// on the <c>world</c> stream for that reason, and the mark itself lives on each unit's document.
+/// </para>
+/// </summary>
+public record UnitsHeldForArrival(IReadOnlyList<ulong> UnitIds, long Tick);
 
 public record HousingUnitUpdated(
     ulong UnitId,
@@ -85,19 +163,31 @@ public record UtilityArrearsRecorded(
     long ArrearsCents,
     long Tick);
 
+/// <summary>
+/// The monthly upkeep was paid in full: the paid amount and, since P1e, the property's condition after the
+/// pass (<paramref name="Condition"/>). <c>null</c> means the fact predates P1e and states no after-value.
+/// The property's condition decays or is repaired by this one fact per month, which is why it carries the
+/// after-value instead of a separate monthly condition fact.
+/// </summary>
 public record MaintenancePaid(
     ulong PropertyId,
     ulong PayerId,
     long AmountCents,
     bool IsMunicipality,
-    long Tick);
+    long Tick,
+    float? Condition = null);
 
+/// <summary>
+/// The monthly upkeep was short (or nothing) — the property decayed at twice the rate and gained nothing.
+/// <paramref name="Condition"/> is the property's condition after the pass (P1e); <c>null</c> predates it.
+/// </summary>
 public record MaintenanceSkipped(
     ulong PropertyId,
     ulong PayerId,
     long DueCents,
     long PaidCents,
-    long Tick);
+    long Tick,
+    float? Condition = null);
 
 public record UnitCondemned(ulong PropertyId, ulong UnitId, float Condition, long Tick);
 

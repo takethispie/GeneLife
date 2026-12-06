@@ -138,6 +138,11 @@ internal sealed class RestoreHousing : RestoreStep
             world.Add(entity, networkId);
             networkIds.AllocateWithValue(entity, networkId);
             unitEntities[unit.NetworkId] = entity;
+
+            // P1e: the arrival reserve's mark is a column on the unit's document, not a second answer from the
+            // blob — units_held_for_arrival is the fact that puts it there.
+            if (unit.IsHeldForArrival && !world.Has<Genelife.Components.Housing.HeldForArrival>(entity))
+                world.Add(entity, new Genelife.Components.Housing.HeldForArrival());
         }
 
         foreach (var household in state.Households)

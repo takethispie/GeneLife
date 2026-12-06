@@ -555,6 +555,13 @@ public sealed class PersistedHousingUnit
     public long PurchasePriceCents { get; set; }
     public int OccupantCount { get; set; }
     public bool IsCondemned { get; set; }
+
+    /// <summary>
+    /// P1e: the unit is in the arrival reserve (the <c>HeldForArrival</c> marker). The loader sets it from the
+    /// unit's document and <c>RestoreHousing</c> adds the component; it is a transport field of the load, not a
+    /// value the snapshot is read for.
+    /// </summary>
+    public bool IsHeldForArrival { get; set; }
 }
 
 public sealed class PersistedHousehold

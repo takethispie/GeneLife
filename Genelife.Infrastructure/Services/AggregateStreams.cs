@@ -148,6 +148,8 @@ public static class AggregateStreams
         LateFeeApplied e => Household(e.HouseholdId),
         UtilityBillPaid e => Household(e.HouseholdId),
         UtilityArrearsRecorded e => Household(e.HouseholdId),
+        // P1e: the meter is the household's, so its monthly reading is appended to the household's stream.
+        UtilityMeterRead e => Household(e.HouseholdNetworkId),
         UtilityServiceCutOff e => Household(e.HouseholdNetworkId),
         UtilityOutageApplied e => Household(e.HouseholdNetworkId),
         GroceryPurchase e => Household(e.HouseholdNetworkId),
@@ -164,6 +166,11 @@ public static class AggregateStreams
         // ---- unit-scoped facts --------------------------------------------------------------
         HousingUnitUpdated e => Unit(e.UnitId),
         UnitCondemned e => Unit(e.UnitId),
+        // P1e: a unit's creation and its monthly condition are the unit's own aggregate. The arrival reserve's
+        // mark is not: one TopUp pass marks units of several properties at once, so it stays on `world` (the
+        // default below) — the mark itself lives on each unit's document.
+        HousingUnitBuilt e => Unit(e.UnitId),
+        UnitConditionAssessed e => Unit(e.UnitId),
 
         // ---- company-scoped facts -----------------------------------------------------------
         CompanyCreated e => Company(e.NetworkId),

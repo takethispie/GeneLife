@@ -196,6 +196,16 @@ public class EvictionSystem : ISimulationSystem
             if (unit.Condition < HousingCostPolicy.UninhabitableThreshold)
                 unit.IsCondemned = true;
             world.Get<HousingUnit>(oldUnit) = unit;
+
+            // P1e: an eviction damages the unit it happened in. TenantEvicted names the unit but states nothing
+            // about it, so the unit's own condition fact carries the damage — otherwise a load would restore the
+            // unit undamaged and the next maintenance pass would decay it from the wrong place.
+            economy.Emit(new UnitConditionAssessed(
+                NetworkIdOf(oldUnit),
+                NetworkIdOf(unit.Property),
+                unit.Condition,
+                unit.IsCondemned,
+                tick));
         }
 
         registry.Market.EvictionsThisYear++;
