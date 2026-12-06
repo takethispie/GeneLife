@@ -99,7 +99,7 @@ public class StageProgressionSystem : ISimulationSystem
             case LifeStage.Education:
             default:
                 LifeSystemHelpers.RemoveEmployment(world, economy.Employment, economy, genos, tick);
-                LifeSystemHelpers.RemoveJobSearch(world, genos);
+                LifeSystemHelpers.RemoveJobSearch(world, genos, economy);
                 if (world.Has<RetirementIncome>(genos))
                     world.Remove<RetirementIncome>(genos);
                 world.SetOrAdd(genos, new Health(world.Has<Health>(genos) ? world.Get<Health>(genos).Value : 100f));
@@ -138,6 +138,9 @@ public class StageProgressionSystem : ISimulationSystem
         }
 
         world.Add(genos, new JobSeeker(true, profile.ToMask(), salary));
+        // P1c: StudentGraduated below states the wanted salary, but not that the search began — this does.
+        economy.Emit(new JobSearchStateChanged(
+            LifeSystemHelpers.NetworkIdOf(world, genos), true, salary.Cents, "graduated", tick));
         economy.Life.GraduatesThisYear++;
         economy.Emit(new StudentGraduated(
             LifeSystemHelpers.NetworkIdOf(world, genos),
@@ -154,7 +157,7 @@ public class StageProgressionSystem : ISimulationSystem
     private void EnterRetirement(Entity genos, long tick)
     {
         LifeSystemHelpers.RemoveEmployment(world, economy.Employment, economy, genos, tick, retire: true);
-        LifeSystemHelpers.RemoveJobSearch(world, genos);
+        LifeSystemHelpers.RemoveJobSearch(world, genos, economy);
         if (world.Has<UnemploymentRecord>(genos))
             world.Remove<UnemploymentRecord>(genos);
 
@@ -180,7 +183,7 @@ public class StageProgressionSystem : ISimulationSystem
     {
         if (!world.Has<Health>(genos))
             world.Add(genos, new Health(60f));
-        LifeSystemHelpers.RemoveJobSearch(world, genos);
+        LifeSystemHelpers.RemoveJobSearch(world, genos, economy);
     }
 
     private int CountEarners(Entity household)

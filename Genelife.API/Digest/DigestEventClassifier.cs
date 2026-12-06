@@ -34,6 +34,10 @@ public static class DigestEventClassifier
         // ambient per-tick noise collected into one event, and it belongs to the store, not the digest.
         typeof(WorldCheckpoint),
         typeof(LedgerEntryRecorded),
+        // P1c's state folds: the genos's schooling and consumption standing are state the loader reads,
+        // not changes a player would be told about.
+        typeof(SchoolingRecorded),
+        typeof(ConsumptionRecorded),
         typeof(EconomySnapshotTaken),
         typeof(HousingSnapshotTaken),
         typeof(ConsumptionMetricsRecorded),

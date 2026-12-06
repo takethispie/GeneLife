@@ -337,11 +337,18 @@ public class HiringSystem : ISimulationSystem
 
         index.Add(hire.Posting.Company, hire.Applicant);
 
+        // P1c: the hire states the office, the starting seniority band and the tick, which is what an
+        // Employee component needs and what no other fact carried.
         economy?.Emit(new EmployeeHired(
             CompanyAccountService.NetworkIdOf(world, hire.Posting.Company),
             CompanyAccountService.NetworkIdOf(world, hire.Applicant),
             hire.Posting.Position,
-            hire.Posting.SalaryPerCycle.Cents));
+            hire.Posting.SalaryPerCycle.Cents,
+            CompanyAccountService.NetworkIdOf(world, employee.Office),
+            employee.Seniority.ToString(),
+            tick));
+        economy?.Emit(new JobSearchStateChanged(
+            CompanyAccountService.NetworkIdOf(world, hire.Applicant), false, 0, "hired", tick));
 
         return true;
     }

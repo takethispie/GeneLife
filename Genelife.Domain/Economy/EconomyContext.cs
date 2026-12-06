@@ -9,6 +9,7 @@ using Genelife.Family;
 using Genelife.Consumption;
 using Genelife.Housing;
 using Genelife.Life;
+using Genelife.Messages.Events;
 using Genelife.Values;
 
 namespace Genelife.Economy;
@@ -80,6 +81,21 @@ public sealed class EconomyContext
                 Bank.Balance,
                 "bank.capital");
         }
+
+        // P1c: the ledger's sink is the event stream. Every money transfer the simulation makes is written
+        // to this ledger (CompanyAccountService: "single mutation point ... every debit/credit also writes a
+        // ledger entry"), so wiring the sink turns the ledger into a fact fold: the genos projection sums
+        // the transfers a genos is a party to and the wallet/savings columns follow, with no checkpointed
+        // balances anywhere (docs/plans/event-sourced-world-state.md §5, P1c).
+        Ledger.Sink = entry => Emit(new LedgerEntryRecorded(
+            entry.TransactionId,
+            entry.Tick,
+            entry.Kind.ToString(),
+            entry.FromNetworkId,
+            entry.ToNetworkId,
+            entry.Amount.Cents,
+            entry.Reference,
+            entry.Memo));
     }
 
     public World World { get; }

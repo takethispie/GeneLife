@@ -6,6 +6,7 @@ using Genelife.Components.Life;
 using Genelife.Economy;
 using Genelife.Enums;
 using Genelife.Life;
+using Genelife.Messages.Events;
 using Genelife.Values;
 
 namespace Genelife.Application.Systems;
@@ -77,6 +78,13 @@ public class JobSeekerSystem : ISimulationSystem
             var salary = profile.Total > 0f ? careers.SalaryForSkills(profile.Total) : Money.FromUnits(1_000m);
 
             world.Add(entity, new JobSeeker(true, profile.ToMask(), salary));
+            // P1c: the search starts — stated, because JobSeeker is an ECS component the loader rebuilds.
+            economy?.Emit(new JobSearchStateChanged(
+                LifeSystemHelpers.NetworkIdOf(world, entity),
+                true,
+                salary.Cents,
+                "seeking",
+                economy?.Tick ?? 0));
         }
     }
 }

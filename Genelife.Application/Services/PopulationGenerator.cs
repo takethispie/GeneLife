@@ -265,7 +265,14 @@ public sealed class PopulationGenerator
         world.Get<SkillProfile>(entity) = profile;
         if (map is not null)
             MapSpawner.PlaceGenos(world, entity, map, networkId.Value);
-        economy.Emit(new GenosCreated(networkId.Value, name, age));
+        // P1c: the creation fact states the traits the genos was generated with (and the tick), because no
+        // later fact carries Sex/Temperament/Aptitude/genes and the loader needs them off the document.
+        economy.Emit(new GenosCreated(
+            networkId.Value,
+            name,
+            age,
+            TraitsPayload.From(traits, Genelife.Appearance.AppearanceDescriptor.CurrentVersion),
+            tick));
 
         if (cash.IsPositive)
         {
@@ -280,8 +287,12 @@ public sealed class PopulationGenerator
         }
 
         if (lookingForWork)
-            world.Add(entity, new JobSeeker(true, profile.ToMask(),
-                economy.Life.Careers.SalaryForSkills(profile.Total)));
+        {
+            var desired = economy.Life.Careers.SalaryForSkills(profile.Total);
+            world.Add(entity, new JobSeeker(true, profile.ToMask(), desired));
+            economy.Emit(new JobSearchStateChanged(
+                networkId.Value, true, desired.Cents, "generated", tick));
+        }
 
         if (retired)
         {
@@ -446,7 +457,11 @@ public sealed class PopulationGenerator
                 world.Add(worker, new EmploymentRecord(tick));
                 world.Add(worker, new WorkSchedule(posting.Office));
                 if (world.Has<JobSeeker>(worker))
+                {
                     world.Remove<JobSeeker>(worker);
+                    economy.Emit(new JobSearchStateChanged(
+                        LifeSystemHelpers.NetworkIdOf(world, worker), false, 0, "pre-hired", tick));
+                }
 
                 employmentIndex.Add(posting.Company, worker);
                 OfficeSeatAccounting.RefreshUsedSeats(world, posting.Office);

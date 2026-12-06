@@ -246,7 +246,11 @@ internal sealed class PlayerIdentity
             0,
             household != Entity.Null ? GetNetworkId(world, household) : 0,
             tick));
-        economy.Emit(new BirthRecorded(childNetworkId, 0, child.Name, tick));
+        var childTraits = world.Has<Traits>(child.Entity)
+            ? TraitsPayload.From(world.Get<Traits>(child.Entity),
+                Genelife.Appearance.AppearanceDescriptor.CurrentVersion)
+            : null;
+        economy.Emit(new BirthRecorded(childNetworkId, 0, child.Name, tick, childTraits));
 
         return AttachRespawnChild(playerId, profile, child.Entity);
     }
@@ -308,10 +312,18 @@ internal sealed class PlayerIdentity
         var repository = new GenosRepository(world, networkIds, economy, mapContext);
         var name = playerId.Length > 20 ? $"Player-{playerId[..20]}" : $"Player-{playerId}";
         var networkId = repository.Add(name, 25, playerId);
-        Emit(new GenosCreated(networkId.Value, name, 25));
-
         if (!networkIds.TryGetEntity(networkId, out var entity) || !world.IsAlive(entity))
+        {
+            Emit(new GenosCreated(networkId.Value, name, 25, null, tick));
             return null;
+        }
+
+        // P1c: the creation fact states the traits the repository generated.
+        var traits = world.Has<Traits>(entity)
+            ? TraitsPayload.From(world.Get<Traits>(entity),
+                Genelife.Appearance.AppearanceDescriptor.CurrentVersion)
+            : null;
+        Emit(new GenosCreated(networkId.Value, name, 25, traits, tick));
 
         RegisterPlayerGenos(playerId, entity);
         return entity;

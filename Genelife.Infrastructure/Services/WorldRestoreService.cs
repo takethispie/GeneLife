@@ -6,15 +6,19 @@ using Microsoft.Extensions.Logging;
 namespace Genelife.Api.Services;
 
 /// <summary>
-/// <b>The load path</b> (P1b, <c>docs/plans/event-sourced-world-state.md</c> §3.2 and §3.4): turns the
-/// projection's documents plus the snapshot's non-entity state into the state the engine builds the ECS
-/// world from, and enforces the coverage contract on the way.
+/// <b>The load path</b> (P1b/P1c, <c>docs/plans/event-sourced-world-state.md</c> §3.2, §3.4 and §5): turns the
+/// projection's documents plus the snapshot's non-entity state into the state the engine builds the ECS world
+/// from, and enforces the coverage contract on the way.
 ///
 /// <para>
-/// It used to be an unwired prototype that turned <see cref="GenosDocument"/> / <see cref="CompanyDocument"/>
-/// into "entity blueprints" nothing consumed. It is now the step <c>SimulationManager.StartAsync</c> calls
-/// before <c>SimulationEngine.Restore</c>, and what it produces is the state restore already knows how to
-/// apply — so the load path and the restore cannot drift into two different worlds.
+/// <b>P1c: a genos loads from its document and the checkpoint alone.</b> The world snapshot's
+/// <c>Genoses</c> collection is still <b>written</b> (P2 removes it from the save schema), but this load
+/// <b>does not read it</b> for genos state: no field of a loaded genos comes from the blob. The genoses the
+/// engine restores are built here, from <see cref="GenosDocument"/> — identity and age from
+/// <c>genos_created</c>, needs/action/position/move state from the 600-tick checkpoint folded by
+/// <see cref="Projections.GenosProjection"/>, and traits, appearance, birth linkage, lifecycle, health,
+/// schooling, wallet and savings, consumption, pension, employment, claims, retirement, unemployment and job
+/// search from the facts P1c folds (<c>Genelife.Infrastructure/Projections/GenosProjection.Residuals.cs</c>).
 /// </para>
 ///
 /// <para>
@@ -24,20 +28,18 @@ namespace Genelife.Api.Services;
 /// <list type="number">
 /// <item>read the entity documents the inline projections maintain;</item>
 /// <item>verify the coverage enumeration is coherent (<see cref="WorldLoadCoverage.Validate"/>);</item>
-/// <item>for every genos and company the world has, verify a declared carrier produces each required
-/// component — and <b>refuse</b> naming the component and the entity when none does;</item>
-/// <item>take the volatile components from a checkpointed document when the document is <b>newer</b> than
-/// the snapshot (the documents are folded continuously; the blob is written every 30 s), so a load never
-/// regresses values the projection already knows;</item>
+/// <item>build every genos from its document, refusing — naming the component and the entity — when the
+/// document cannot produce one (no document, no name, no folded checkpoint);</item>
+/// <item>verify the company documents the same way they were verified in P1b;</item>
 /// <item>hand the state to the engine, which builds the world and rebuilds the derived indices.</item>
 /// </list>
 ///
 /// <para>
-/// <b>What is deliberately not done here.</b> No entity is invented: a genos or company that exists only in
-/// the documents cannot be built, because the components no document carries (wallet, savings, traits,
-/// birth linkage, employment, cycle counters) are stated by no fact and by no checkpoint. That case
-/// <b>refuses</b> rather than dropping the entity or defaulting those components, and the message says
-/// exactly which component is missing and why.
+/// <b>One stated non-refusal.</b> A document whose <c>TraitsMigrated</c> is false comes from a creation fact
+/// written before P1c, which states no traits. That is not a gap hidden behind a default: the restore's
+/// existing migration path derives the trait set deterministically from the world seed and the network id
+/// (<c>TraitsGenerator.Create(seed, networkId, TraitSource.Migration)</c>), so the same world always yields
+/// the same traits. Every such document is counted in the load's notes.
 /// </para>
 /// </summary>
 public sealed class WorldRestoreService : IWorldLoader
@@ -80,76 +82,11 @@ public sealed class WorldRestoreService : IWorldLoader
         var genosById = IndexByNetworkId(genosDocuments, document => document.NetworkId, notes, "GenosDocument");
         var companiesById = IndexByNetworkId(companyDocuments, document => document.NetworkId, notes, "CompanyDocument");
 
-        var mergedFromCheckpoints = 0;
-        var genosesSnapshotOnly = 0;
+        var genoses = BuildGenoses(snapshot, genosById, notes, out var derivedTraits, out var uncheckpointed);
+
         var companiesSnapshotOnly = 0;
 
-        // ---- genoses -------------------------------------------------------------------------------
-        var genosIds = new HashSet<long>(snapshot.Genoses.Select(genos => (long)genos.NetworkId));
-        foreach (var id in genosById.Keys)
-            genosIds.Add(id);
-
-        var genosByNetworkId = new Dictionary<long, PersistedGenos>(snapshot.Genoses.Count);
-        foreach (var genos in snapshot.Genoses)
-            genosByNetworkId.TryAdd((long)genos.NetworkId, genos);
-
-        foreach (var networkId in genosIds)
-        {
-            genosByNetworkId.TryGetValue(networkId, out var record);
-            genosById.TryGetValue(networkId, out var document);
-            var name = document?.Name ?? record?.Name ?? string.Empty;
-            var entity = DescribeGenos(networkId, name);
-
-            var hasCheckpoint = document is { CheckpointTick: > 0 };
-            if (record is null && !hasCheckpoint)
-            {
-                throw new WorldLoadCoverageException(
-                    "genos",
-                    entity,
-                    "Needs",
-                    "there is no snapshot record and no checkpointed document for it, so no carrier " +
-                    "produces its needs, action, position or move state");
-            }
-
-            if (record is null)
-            {
-                // The document is the only source, and it cannot produce the components no fact states.
-                throw new WorldLoadCoverageException(
-                    "genos",
-                    entity,
-                    "Wallet",
-                    "the snapshot has no record of it and no document carries Wallet (nor savings, " +
-                    "consumption, pension, traits, birth linkage or employment) — those components are " +
-                    "stated by no fact and by no checkpoint, so this entity cannot be built from the " +
-                    "projection alone");
-            }
-
-            if (document is null)
-            {
-                // Still loadable: the snapshot carries every component. But the two sources disagree
-                // about who exists, and that is exactly the silent kind of divergence to surface.
-                genosesSnapshotOnly++;
-                logger?.LogWarning(
-                    "World load: {Entity} is in the snapshot and has no projection document; loading it " +
-                    "from the snapshot. The projection and the world save disagree about who exists.",
-                    entity);
-                continue;
-            }
-
-            if (string.IsNullOrWhiteSpace(document.Name))
-            {
-                throw new WorldLoadCoverageException(
-                    "genos", entity, "GenName", "its projection document carries no name");
-            }
-
-            if (hasCheckpoint && document.CheckpointTick > snapshot.Tick)
-            {
-                ApplyCheckpoint(record, document);
-                mergedFromCheckpoints++;
-            }
-        }
-
-        // ---- companies -----------------------------------------------------------------------------
+        // ---- companies (unchanged since P1b: the document carries identity and account, the snapshot the rest)
         var companyIds = new HashSet<long>(snapshot.Companies.Select(company => (long)company.NetworkId));
         foreach (var id in companiesById.Keys)
             companyIds.Add(id);
@@ -191,19 +128,23 @@ public sealed class WorldRestoreService : IWorldLoader
             }
         }
 
-        if (genosDocuments.Count == 0 && snapshot.Genoses.Count > 0)
+        // The genos half of the state is replaced, not merged: the document is the carrier. The snapshot's
+        // Genoses collection is deliberately not consulted (P1c) and is not handed to the engine.
+        var snapshotGenoses = snapshot.Genoses.Count;
+        snapshot.Genoses = genoses;
+
+        if (genosDocuments.Count == 0 && snapshotGenoses > 0)
         {
             logger?.LogCritical(
-                "World load: the snapshot carries {GenosCount} genoses and there is not one GenosDocument. " +
-                "The inline projections have not run over this store, so every volatile value would come " +
-                "from the snapshot alone — which is complete today, and will not be once P2 stops the " +
-                "blob carrying entities.",
-                snapshot.Genoses.Count);
+                "World load: the world snapshot carries {GenosCount} genoses and there is not one " +
+                "GenosDocument. P1c loads genoses from their documents only, so this load refuses: the " +
+                "inline projections have not run over this store.",
+                snapshotGenoses);
         }
 
-        notes.Add($"genoses: {snapshot.Genoses.Count} snapshot record(s), {genosDocuments.Count} document(s), " +
-                  $"{mergedFromCheckpoints} volatile merge(s) from a checkpoint newer than the snapshot, " +
-                  $"{genosesSnapshotOnly} snapshot-only");
+        notes.Add($"genoses: {genoses.Count} built from GenosDocument and the checkpoint, " +
+                  $"{snapshotGenoses} snapshot record(s) not read, {derivedTraits} with deterministically " +
+                  $"derived traits (creation fact before P1c), {uncheckpointed} without a folded checkpoint");
         notes.Add($"companies: {snapshot.Companies.Count} snapshot record(s), {companyDocuments.Count} document(s), " +
                   $"{companiesSnapshotOnly} snapshot-only");
 
@@ -211,45 +152,235 @@ public sealed class WorldRestoreService : IWorldLoader
             notes.Add("coverage " + line);
 
         logger?.LogInformation(
-            "World load: {GenosCount} genoses ({Merged} volatile merge(s) from a checkpoint newer than the " +
-            "snapshot, {SnapshotOnly} snapshot-only), {CompanyCount} companies; entity documents were read " +
-            "and the coverage guard passed",
-            snapshot.Genoses.Count,
-            mergedFromCheckpoints,
-            genosesSnapshotOnly + companiesSnapshotOnly,
+            "World load: {GenosCount} genoses built from their documents (the snapshot's {SnapshotGenos} " +
+            "genos record(s) were not read), {CompanyCount} companies; the coverage guard passed",
+            genoses.Count,
+            snapshotGenoses,
             snapshot.Companies.Count);
 
         return new WorldLoadResult(snapshot, notes);
     }
 
     /// <summary>
-    /// Copies the checkpointed volatile components onto the snapshot record. Only used when the document is
-    /// <b>newer</b> than the snapshot (the blob is written every 30 s, the projection continuously), so this
-    /// can only move a value forward in time.
+    /// Builds the genoses the engine restores, from the projection documents alone (P1c). The snapshot
+    /// supplies nothing here except the set of ids it thinks exist: a genos the blob lists and the projection
+    /// does not is a <b>refusal</b>, because the blob is no longer a carrier and silently dropping the entity
+    /// would be the failure §3.4 exists to prevent.
     /// </summary>
-    private static void ApplyCheckpoint(PersistedGenos record, GenosDocument document)
+    private static List<PersistedGenos> BuildGenoses(
+        PersistedWorldState snapshot,
+        IReadOnlyDictionary<long, GenosDocument> documents,
+        List<string> notes,
+        out int derivedTraits,
+        out int uncheckpointed)
     {
-        record.Hunger = document.Hunger;
-        record.Energy = document.Energy;
-        record.Hygiene = document.Hygiene;
-        record.Bladder = document.Bladder;
-        record.ActionType = document.CurrentAction;
-        record.TimeRemaining = document.ActionTimeRemaining;
-        record.X = document.X;
-        record.Y = document.Y;
-        record.HasTilePosition = document.HasTilePosition;
-        record.TileX = document.TileX;
-        record.TileY = document.TileY;
-        record.SubTileX = document.SubTileX;
-        record.SubTileY = document.SubTileY;
-        record.HasMoveTarget = document.HasMoveTarget;
-        record.MoveTargetX = document.MoveTargetX;
-        record.MoveTargetY = document.MoveTargetY;
-        record.MoveFromX = document.MoveFromX;
-        record.MoveFromY = document.MoveFromY;
-        record.MoveToX = document.MoveToX;
-        record.MoveToY = document.MoveToY;
-        record.MoveProgress = document.MoveProgress;
+        derivedTraits = 0;
+        uncheckpointed = 0;
+
+        var genoses = new List<PersistedGenos>(documents.Count);
+        var seen = new HashSet<long>(documents.Count);
+
+        foreach (var document in documents.Values)
+        {
+            var entity = DescribeGenos(document.NetworkId, document.Name);
+
+            if (document.NetworkId == 0)
+            {
+                throw new WorldLoadCoverageException(
+                    "genos", entity, "NetworkId", "its projection document carries no network id");
+            }
+
+            if (string.IsNullOrWhiteSpace(document.Name))
+            {
+                throw new WorldLoadCoverageException(
+                    "genos", entity, "GenName", "its projection document carries no name");
+            }
+
+            if (document.CheckpointTick <= 0)
+            {
+                // Not a refusal: a genos created (or born) after the last checkpoint has no checkpoint rows
+                // yet, and the creation fact states the volatile state creation gave it — full needs, no
+                // action, the spawn position. It is a bounded, stated staleness of under one cadence
+                // (§3.3), not a default standing in for a value nobody produced.
+                uncheckpointed++;
+            }
+
+            if (!document.TraitsMigrated)
+                derivedTraits++;
+
+            genoses.Add(ToPersisted(document));
+            seen.Add(document.NetworkId);
+        }
+
+        foreach (var record in snapshot.Genoses)
+        {
+            var networkId = (long)record.NetworkId;
+            if (seen.Contains(networkId))
+                continue;
+
+            throw new WorldLoadCoverageException(
+                "genos",
+                DescribeGenos(networkId, record.Name),
+                "every component",
+                "the world snapshot lists this genos and the projection has no GenosDocument for it. " +
+                "Since P1c a genos is loaded from its document and the checkpoint alone — the snapshot is " +
+                "written but not read — so a genos with no document cannot be built at all");
+        }
+
+        if (genoses.Count != documents.Count)
+            notes.Add($"GenosDocument: {documents.Count - genoses.Count} document(s) could not be built");
+
+        return genoses;
+    }
+
+    /// <summary>
+    /// The document → <see cref="PersistedGenos"/> mapping: every field the engine's restore reads, from the
+    /// column its fact folded into. Nothing is read from the snapshot here.
+    /// </summary>
+    private static PersistedGenos ToPersisted(GenosDocument document)
+    {
+        return new PersistedGenos
+        {
+            NetworkId = (ulong)document.NetworkId,
+            Name = document.Name,
+            Age = document.Age,
+
+            // the checkpoint
+            Hunger = document.Hunger,
+            Energy = document.Energy,
+            Hygiene = document.Hygiene,
+            Bladder = document.Bladder,
+            ActionType = document.CurrentAction,
+            TimeRemaining = document.ActionTimeRemaining,
+            X = document.X,
+            Y = document.Y,
+            HasTilePosition = document.HasTilePosition,
+            TileX = document.TileX,
+            TileY = document.TileY,
+            SubTileX = document.SubTileX,
+            SubTileY = document.SubTileY,
+            HasMoveTarget = document.HasMoveTarget,
+            MoveTargetX = document.MoveTargetX,
+            MoveTargetY = document.MoveTargetY,
+            MoveFromX = document.MoveFromX,
+            MoveFromY = document.MoveFromY,
+            MoveToX = document.MoveToX,
+            MoveToY = document.MoveToY,
+            MoveProgress = document.MoveProgress,
+
+            // traits and appearance (genos_created / birth_recorded / appearance facts)
+            TraitsMigrated = document.TraitsMigrated,
+            AppearanceMigrated = document.AppearanceMigrated,
+            Sex = document.Sex,
+            Temperament = document.Temperament,
+            Aptitude = document.Aptitude,
+            Morphotype = document.Morphotype,
+            Handedness = document.Handedness,
+            HeightPotential = document.HeightPotential,
+            EyeColor = document.EyeColorTrait,
+            HairColor = document.HairColorTrait,
+            SkinTone = document.SkinToneTrait,
+            FaceShape = document.FaceShapeTrait,
+            AppearanceVersion = document.AppearanceVersion ?? 1,
+
+            // birth linkage
+            BirthPregnancyNetworkId = (ulong)document.BirthPregnancyNetworkId,
+            BirthTick = document.BirthTick,
+
+            // lifecycle
+            Stage = document.Stage,
+            AgeTicks = document.AgeTicks,
+            StageEnteredTick = document.StageEnteredTick,
+            StageCause = document.StageCause,
+            LastAgedTick = document.LastAgedTick,
+            MaxAgeFlagged = document.MaxAgeFlagged,
+            IsDead = document.IsDead,
+            DeathTick = document.DeathTick,
+            DeathCause = document.DeathCause,
+
+            // health
+            HealthValue = document.Health,
+            HealthDeclineRate = document.HealthDeclineRate,
+            HealthLastCareTick = document.HealthLastCareTick,
+            ChronicConditions = document.ChronicConditions,
+
+            // schooling
+            SkillProgramming = document.SkillProgramming,
+            SkillArt = document.SkillArt,
+            SkillCooking = document.SkillCooking,
+            SkillMedical = document.SkillMedical,
+            SkillEngineering = document.SkillEngineering,
+            SkillSales = document.SkillSales,
+            EnrollmentSchoolNetworkId = (ulong)document.EnrollmentSchoolNetworkId,
+            EnrollmentAttendance = document.EnrollmentAttendance,
+            EnrollmentMonths = document.EnrollmentMonths,
+            IsUnenrolled = document.IsUnenrolled,
+
+            // money
+            HasWallet = document.HasWallet,
+            WalletBalanceCents = document.WalletCents,
+            SavingsBalanceCents = document.SavingsCents,
+
+            // consumption and pension
+            UnmetDemandCents = document.UnmetDemandCents,
+            LastSpendCents = document.LastCycleSpentCents,
+            ConsumptionLifetimeCents = document.ConsumptionLifetimeCents,
+            PensionEmployeeCents = document.PensionEmployeeCents,
+            PensionEmployerCents = document.PensionEmployerCents,
+            PensionCycles = document.PensionCycles,
+
+            // employment
+            EmployerNetworkId = (ulong)document.EmployerNetworkId,
+            OfficeNetworkId = (ulong)document.OfficeNetworkId,
+            WorkOfficeNetworkId = (ulong)document.OfficeNetworkId,
+            Position = document.Position,
+            SalaryCents = document.SalaryCents,
+            Seniority = document.Seniority,
+            HiredAtTick = document.HiredAtTick,
+            WagePaidDay = document.WagePaidDay,
+            EmploymentAttendance = document.EmploymentAttendance,
+            EmploymentPerformance = document.EmploymentPerformance,
+            EmploymentTenureCycles = document.EmploymentTenureCycles,
+            EmploymentWarnings = document.EmploymentWarnings,
+            EmploymentShiftsCompleted = document.EmploymentShiftsCompleted,
+            EmploymentShiftsExpected = document.EmploymentShiftsExpected,
+            EmploymentInterruptions = document.EmploymentInterruptions,
+            EmploymentConsecutiveLowMonths = document.EmploymentConsecutiveLowMonths,
+            EmploymentHighPerformanceMonths = document.EmploymentHighPerformanceMonths,
+            EmploymentLastReviewTick = document.EmploymentLastReviewTick,
+
+            // the open shift (checkpoint) and the claim an ended employment leaves (payroll facts)
+            IsAtWork = document.IsAtWork,
+            ShiftTicksRemaining = document.ShiftTicksRemaining,
+            LastShiftStartTick = document.LastShiftStartTick,
+            LastShiftEndTick = document.LastShiftEndTick,
+            WorkShiftsCompleted = document.EmploymentShiftsCompleted,
+            WorkShiftsInterrupted = document.EmploymentInterruptions,
+            ClaimCompanyNetworkId = (ulong)document.ClaimCompanyNetworkId,
+            UnpaidGrossCents = document.UnpaidGrossCents,
+            UnpaidNetCents = document.UnpaidNetCents,
+            SeveranceCents = document.SeveranceCents,
+            ClaimCycles = document.ClaimCycles,
+            ClaimFirstTick = document.ClaimFirstTick,
+
+            // retirement and unemployment
+            RetirementMonthlyCents = document.RetirementMonthlyCents,
+            RetirementStartedTick = document.RetirementStartedTick,
+            RetirementReduced = document.RetirementReduced,
+            RetirementMeansTested = document.RetirementMeansTested,
+            RetirementFund = document.RetirementFund,
+            UnemploymentStartedTick = document.UnemploymentStartedTick,
+            UnemploymentBenefitCents = document.UnemploymentBenefitCents,
+            UnemploymentCyclesClaimed = document.UnemploymentCyclesClaimed,
+            UnemploymentMaxCycles = document.UnemploymentMaxCycles,
+            UnemploymentEligible = document.UnemploymentEligible,
+            UnemploymentUnpaidCycles = document.UnemploymentUnpaidCycles,
+
+            // player control and the job search
+            PlayerId = document.PlayerId,
+            IsLookingForWork = document.IsLookingForWork,
+            DesiredSalaryCents = document.DesiredSalaryCents
+        };
     }
 
     private static Dictionary<long, T> IndexByNetworkId<T>(

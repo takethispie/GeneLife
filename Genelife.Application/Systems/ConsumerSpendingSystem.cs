@@ -189,6 +189,16 @@ public class ConsumerSpendingSystem : ISimulationSystem
         else
             world.Add(genos, state);
 
+        // P1c: the genos's consumption standing. No fact states it — PurchaseBooked is declared but never
+        // emitted, and the batch events are household/world aggregates — and the loader rebuilds
+        // ConsumptionState from it.
+        economy.Emit(new ConsumptionRecorded(
+            CompanyAccountService.NetworkIdOf(world, genos),
+            state.UnmetDemand.Cents,
+            state.LastCycleSpent.Cents,
+            state.LifetimeSpent.Cents,
+            tick));
+
         return (spent, unmet);
     }
 
@@ -358,6 +368,13 @@ public class ConsumerSpendingSystem : ISimulationSystem
                 world.Add(entity, state);
 
             total += budget;
+
+            economy.Emit(new ConsumptionRecorded(
+                CompanyAccountService.NetworkIdOf(world, entity),
+                state.UnmetDemand.Cents,
+                state.LastCycleSpent.Cents,
+                state.LifetimeSpent.Cents,
+                tick));
         }
 
         if (genoses.Count > 0)

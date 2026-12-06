@@ -8,18 +8,52 @@ namespace Genelife.Api.Projections;
 
 public partial class GenosProjection : EventProjection
 {
+    /// <summary>
+    /// A genos comes into being. Since P1c the creation fact also states the trait set the genos was
+    /// generated with, and this is the only event that can: no later fact carries <c>Sex</c>,
+    /// <c>Temperament</c>, <c>Aptitude</c>, <c>Morphotype</c>, <c>Handedness</c>, <c>HeightPotential</c> or
+    /// the colour genes. A creation fact written before P1c carries none, so the document keeps
+    /// <c>TraitsMigrated = false</c> and the restore derives them deterministically from the world seed
+    /// (its existing migration path), rather than loading zeroed traits.
+    /// </summary>
     public GenosDocument Create(GenosCreated e)
     {
-        return new GenosDocument
+        var document = new GenosDocument
         {
             Id = DocumentIds.ForNetworkId(e.NetworkId),
             NetworkId = (long)e.NetworkId,
             Name = e.Name,
             Age = e.Age,
             Stage = LifecycleClassifier.Classify(e.Age).ToString(),
+            // The creation-time volatile state (see the newborn path): a genos younger than one checkpoint
+            // cadence has no checkpoint rows, and these are the values creation gives it.
+            Hunger = 100f,
+            Energy = 100f,
+            Hygiene = 100f,
+            Bladder = 100f,
+            CurrentAction = "Idle",
             CreatedAt = DateTimeOffset.UtcNow,
             UpdatedAt = DateTimeOffset.UtcNow
         };
+
+        if (e.Traits is { } traits)
+        {
+            document.TraitsMigrated = true;
+            document.AppearanceMigrated = true;
+            document.Sex = traits.Sex;
+            document.Temperament = traits.Temperament;
+            document.Aptitude = traits.Aptitude;
+            document.Morphotype = traits.Morphotype;
+            document.Handedness = traits.Handedness;
+            document.HeightPotential = traits.HeightPotential;
+            document.EyeColorTrait = traits.EyeColor;
+            document.HairColorTrait = traits.HairColor;
+            document.SkinToneTrait = traits.SkinTone;
+            document.FaceShapeTrait = traits.FaceShape;
+            document.AppearanceVersion = (byte)Math.Clamp(traits.AppearanceVersion, 1, byte.MaxValue);
+        }
+
+        return document;
     }
 
     public async Task Project(GenosActionStarted e, IDocumentOperations ops)
@@ -98,6 +132,13 @@ public partial class GenosProjection : EventProjection
             doc.MoveToY = checkpoint.MoveToY;
             doc.MoveProgress = checkpoint.MoveProgress;
             doc.IsMoving = checkpoint.IsMoving;
+            // The open shift (P1c): ShiftStarted/ShiftEnded are deliberately never persisted, so a
+            // checkpoint is the only carrier WorkSchedule's live state can have.
+            doc.IsAtWork = checkpoint.IsAtWork;
+            doc.ShiftTicksRemaining = checkpoint.ShiftTicksRemaining;
+            doc.LastShiftStartTick = checkpoint.LastShiftStartTick;
+            doc.LastShiftEndTick = checkpoint.LastShiftEndTick;
+            doc.WagePaidDay = checkpoint.WagePaidDay;
             doc.CheckpointTick = e.Tick;
             doc.UpdatedAt = DateTimeOffset.UtcNow;
             ops.Store(doc);
@@ -113,11 +154,19 @@ public partial class GenosProjection : EventProjection
         });
     }
 
+    /// <summary>
+    /// The lifecycle's stage edge (P1c): the stage, the tick it was entered at, and the cause — the three
+    /// values <c>Lifecycle</c> carries that no other fact states. The parser tolerates an unknown cause, so
+    /// a cause string added to the enum later still loads.
+    /// </summary>
     public async Task Project(LifeStageChanged e, IDocumentOperations ops)
     {
         await UpdateByNetworkId(ops, e.GenosNetworkId, doc =>
         {
             doc.Stage = e.To;
+            doc.StageEnteredTick = e.Tick;
+            if (!string.IsNullOrWhiteSpace(e.Cause))
+                doc.StageCause = e.Cause;
             doc.UpdatedAt = DateTimeOffset.UtcNow;
         });
     }
@@ -127,6 +176,7 @@ public partial class GenosProjection : EventProjection
         await UpdateByNetworkId(ops, e.GenosNetworkId, doc =>
         {
             doc.Health = e.Health;
+            doc.HealthDeclineRate = e.DeclineRate;
             doc.UpdatedAt = DateTimeOffset.UtcNow;
         });
     }
@@ -140,11 +190,19 @@ public partial class GenosProjection : EventProjection
         });
     }
 
+    /// <summary>
+    /// A graduate: the education stage ends and the job search starts, at the salary the fact states. P1c
+    /// folds the second half, because <c>JobSeeker</c> is an ECS component the loader must produce and no
+    /// other fact states that a search began.
+    /// </summary>
     public async Task Project(StudentGraduated e, IDocumentOperations ops)
     {
         await UpdateByNetworkId(ops, e.GenosNetworkId, doc =>
         {
             doc.Stage = "Work";
+            doc.IsLookingForWork = true;
+            if (e.DesiredSalaryCents > 0)
+                doc.DesiredSalaryCents = e.DesiredSalaryCents;
             doc.UpdatedAt = DateTimeOffset.UtcNow;
         });
     }
@@ -154,6 +212,8 @@ public partial class GenosProjection : EventProjection
         await UpdateByNetworkId(ops, e.GenosNetworkId, doc =>
         {
             doc.Seniority = e.To;
+            if (e.SalaryCents > 0)
+                doc.SalaryCents = e.SalaryCents;
             doc.UpdatedAt = DateTimeOffset.UtcNow;
         });
     }
@@ -163,6 +223,8 @@ public partial class GenosProjection : EventProjection
         await UpdateByNetworkId(ops, e.GenosNetworkId, doc =>
         {
             doc.Seniority = e.To;
+            if (e.SalaryCents > 0)
+                doc.SalaryCents = e.SalaryCents;
             doc.UpdatedAt = DateTimeOffset.UtcNow;
         });
     }

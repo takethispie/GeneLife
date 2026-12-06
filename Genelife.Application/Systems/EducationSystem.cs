@@ -47,6 +47,7 @@ public class EducationSystem : ISimulationSystem
     {
         var milestones = new List<(Entity Entity, Skill Skill, float Value)>();
         var missingProfiles = new List<Entity>();
+        var schooling = new List<(Entity Entity, SkillProfile Profile, Enrollment Enrollment, int Months)>();
 
         world.Query(in query, (Entity entity, ref Lifecycle lifecycle, ref Enrollment enrollment, ref SkillProfile profile) =>
         {
@@ -90,6 +91,7 @@ public class EducationSystem : ISimulationSystem
             }
 
             world.Get<SkillProfile>(entity) = profile;
+            schooling.Add((entity, profile, enrollment, enrollment.MonthsAttended));
         });
 
         world.Query(in new QueryDescription().WithAll<Lifecycle>().WithNone<SkillProfile, Dead>(),
@@ -103,6 +105,26 @@ public class EducationSystem : ISimulationSystem
         {
             if (world.IsAlive(entity) && !world.Has<SkillProfile>(entity))
                 world.Add(entity, new SkillProfile());
+        }
+
+        // P1c: the schooling record. The profile and the month counters are advanced right here and stated
+        // by no other fact (SkillMilestoneReached announces threshold crossings only), so this is the fact
+        // the loader folds onto the document to rebuild SkillProfile and Enrollment.
+        foreach (var (entity, profile, enrollment, months) in schooling)
+        {
+            economy.Emit(new SchoolingRecorded(
+                LifeSystemHelpers.NetworkIdOf(world, entity),
+                profile.Programming,
+                profile.Art,
+                profile.Cooking,
+                profile.Medical,
+                profile.Engineering,
+                profile.Sales,
+                months,
+                enrollment.Attendance,
+                enrollment.IsUnenrolled,
+                LifeSystemHelpers.NetworkIdOf(world, enrollment.School),
+                tick));
         }
 
         foreach (var (entity, skill, value) in milestones)

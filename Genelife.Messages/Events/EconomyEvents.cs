@@ -45,7 +45,8 @@ public record WageArrearsSettled(
     long AmountCents,
     long Tick);
 
-public record EmployeeResigned(ulong CompanyId, ulong GenosId);
+/// <summary>An employment ends by resignation (P1c adds the tick, so the loader can date the end).</summary>
+public record EmployeeResigned(ulong CompanyId, ulong GenosId, long Tick = 0);
 
 public record BasicIncomeBatchPaid(int Recipients, long TotalCents, long Tick);
 

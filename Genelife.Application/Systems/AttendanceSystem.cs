@@ -98,12 +98,18 @@ public class AttendanceSystem : ISimulationSystem
             var expectedShifts = record.ShiftsExpected;
             record.ResetMonthCounters();
             world.Get<EmploymentRecord>(entity) = record;
+            // P1c: the review states the counters EmploymentRecord carries, because the loader rebuilds
+            // that component and nothing else states tenure, the low-month streak or interruptions.
             events.Add(new AttendanceRecorded(
                 LifeSystemHelpers.NetworkIdOf(world, entity),
                 record.Attendance,
                 completed,
                 expectedShifts,
-                tick));
+                tick,
+                record.TenureCycles,
+                record.ConsecutiveLowMonths,
+                record.HighPerformanceMonths,
+                record.Interruptions));
             events.Add(new PerformanceReview(
                 LifeSystemHelpers.NetworkIdOf(world, entity),
                 record.Performance,
