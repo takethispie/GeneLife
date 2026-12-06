@@ -44,7 +44,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Genelife.Api.Services;
 
-public partial class SimulationEngine : IDisposable
+public class SimulationEngine : IDisposable
 {
     private World? world;
     private Metrics metrics = new();
