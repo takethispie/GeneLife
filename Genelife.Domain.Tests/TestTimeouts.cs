@@ -26,8 +26,8 @@ public static class TestTimeouts
     public const int FastLoop = 60_000;
 
     /// <summary>
-    /// The bound for a <c>Scenario</c> test, which builds the product extent (16,000²): generation alone
-    /// is 213-217 s of CPU, so 15 minutes is a generous multiple of that, not a target.
+    /// The bound for a <c>Scenario</c> test: a long run (years of ticks, or a generated population over
+    /// many simulated days) that the fast loop excludes. 15 minutes is a generous bound, not a target.
     /// </summary>
     public const int Scenario = 900_000;
 

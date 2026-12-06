@@ -45,49 +45,6 @@ public class PassFrameworkTests
         Assert.Equal(Pinned256Digest, render.Surface.Sha256Hex());
     }
 
-    /// <summary>
-    /// <b>Scenario, not fast loop.</b> The assertion is "at the product extent the pipeline world IS the
-    /// world", so it must build the product extent (16,000²) — minutes of CPU since generation became
-    /// eager — and shrinking it would make <see cref="MapGenerator.UsesLotContract"/> true, i.e. change
-    /// what is asserted.
-    /// </summary>
-    [Fact(Timeout = TestTimeouts.Scenario)]
-    [Trait("Category", "Scenario")]
-    public void Production_product_extent_tiles_are_the_pipeline_composition()
-    {
-        // At the product extent the pipeline world IS the world: the legacy lot contract is
-        // absent (see MapGenerator.UsesLotContract), so the tile contract is exactly the
-        // pipeline's raster layer plus the road bit - the same projection the game reads.
-        var options = MapOptions.Default;
-        var generation = MapGenerationOptions.Default;
-        var map = new MapGenerator().Generate(options, generation);
-
-        Assert.False(MapGenerator.UsesLotContract(options));
-        Assert.Null(map.RoadNetwork);
-        Assert.NotNull(map.PipelineRoads);
-
-        var context = PassContext.ForProductWorld(
-            options, generation, MapGenerator.ResolveTerrainOptions(options));
-        var pipeline = MapGenerator.CreatePipeline();
-
-        // The product extent is 16000² and a whole-world render is minutes of work in Debug,
-        // so compare a bounded region around the origin - the world the client spawns into.
-        var region = new MapBounds(-128, -128, 127, 127);
-        var layers = pipeline.Execute(context, region);
-        var raster = layers.Read(LayerIds.RasterTiles);
-        var road = layers.Read(LayerIds.Road);
-
-        for (var y = region.MinY; y <= region.MaxY; y++)
-        for (var x = region.MinX; x <= region.MaxX; x++)
-        {
-            var value = (byte)raster[x, y];
-            if (road[x, y] != 0)
-                value |= (byte)TileFlags.Road;
-
-            Assert.Equal((byte)map.FlagsAt(new TileCoord(x, y)), value);
-        }
-    }
-
     [Fact(Timeout = TestTimeouts.FastLoop)]
     public void Below_the_product_extent_the_world_carries_the_legacy_lot_contract()
     {

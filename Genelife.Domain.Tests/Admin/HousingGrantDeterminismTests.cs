@@ -17,8 +17,7 @@ namespace Genelife.UnitTests.Admin;
 /// ABSENT. Together those say: the grant has no coin to toss; if two runs disagree, they are two different
 /// worlds.</para>
 ///
-/// <para>It is deliberately fast (the scaffold world) so it can run in the unit gate: the product-extent
-/// measurement is <c>HousingCapacityProbeTests</c>.</para>
+/// <para>It is deliberately fast (the scaffold world) so it can run in the unit gate.</para>
 /// </summary>
 public sealed class HousingGrantDeterminismTests
 {

@@ -74,7 +74,7 @@ public sealed class GeneratedMap
     /// still holds a town — and nothing throws, which is the trap this comment exists to stop.
     /// Measured on world <c>4F7ED00A…</c> over the town window
     /// (-7360,4160)..(-6849,4671): 23,693 road tiles, 9.04% of the rect, exactly the generator's
-    /// own road count. <c>MapChunkTileContractTests</c> pins that equality.
+    /// own road count.
     /// </para>
     /// </summary>
     public TileFlags FlagsAt(TileCoord tile) => Tiles[tile];

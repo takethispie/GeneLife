@@ -15,7 +15,7 @@ namespace Genelife.UnitTests.Player;
 /// <para><b>Why a percentage was rejected, as a measurement rather than an opinion.</b>
 /// <see cref="HousingOptions.SeedVacancyRate"/> is 1.00 %, i.e. <c>ceil(1950 × 1.01) = 1970</c> units →
 /// <b>exactly 20 spare</b>, and each arriving life permanently claimed one, so the margin was gone by
-/// arrival #20 (GLF-92's `HousingCapacityProbeTests`). Doubling it only moves the wall to #40. A fixed
+/// arrival #20 (GLF-92's measurement). Doubling it only moves the wall to #40. A fixed
 /// pool that is <i>topped up as it is used</i> is a promise instead of a runway.</para>
 ///
 /// <para><b>What the two halves are.</b> Homes: units marked <see cref="HeldForArrival"/>, skipped by the
