@@ -10,3 +10,4 @@ the status is one of `open`, `in-progress`, `blocked`, `done`, and the PR is `#<
 | snapshot-store-grows-without-bound | open | — |
 | land-use-zone-edges-still-rectangular | open | — |
 | bulk-map-generation-at-creation | done | #339 |
+| intent-dial-wheel-on-r | open | — |
