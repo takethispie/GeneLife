@@ -38,6 +38,10 @@ public static class DigestEventClassifier
         // not changes a player would be told about.
         typeof(SchoolingRecorded),
         typeof(ConsumptionRecorded),
+        // P1d's state folds: the rent-burden counter is monthly state the loader reads, not a change a
+        // household would be told about. A rent adjustment and an estate settling arrears are real changes
+        // to a household's month, so those two stay in the digest.
+        typeof(HouseholdOverburdenRecorded),
         typeof(EconomySnapshotTaken),
         typeof(HousingSnapshotTaken),
         typeof(ConsumptionMetricsRecorded),
